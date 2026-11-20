@@ -1,0 +1,15 @@
+repos:
+  - repo: https://github.com/JohnnyMorganz/StyLua
+    rev: v2.6.0
+    hooks:
+      - id: stylua-github
+        args: [--check]
+  # The official lua-language-server-check hook builds 3.16.0 from its rockspec with luarocks.
+  - repo: local
+    hooks:
+      - id: lua-language-server
+        name: lua-language-server
+        entry: lua-language-server --check .
+        language: system
+        types: [lua]
+        pass_filenames: false
