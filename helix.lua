@@ -5,15 +5,1045 @@
 -- and a soft-wrapped view, set up like ~/.config/helix/config.toml. One process, no syntax tree,
 -- no language servers, no splits and no colors.
 
-local keymap = require('gauchito.keymap')
-local Prompt = require('gauchito.prompt')
-local Picker = require('gauchito.picker')
-local History = require('gauchito.history')
-local languages = require('gauchito.languages')
-local View = require('gauchito.view')
-local TextObject = require('gauchito.textobject')
-local File = require('gauchito.file')
-local ui = require('gauchito.ui')
+-- Pieces of a screen. Each draws into the frame or region it is given, from its corner, and knows
+-- nothing about modes, documents or keys; what they show and where is the config's.
+local ui = {}
+do
+    local width = gauchito.width
+
+    -- `text` and spaces after it, `w` cells in all.
+    function ui.pad(text, w) return text .. string.rep(' ', math.max(w - width(text), 0)) end
+
+    -- Row `y` across `f` in `style`, with `left` from its left edge and `right` against the right
+    -- one. Where they meet, `left` shows.
+    function ui.bar(f, y, left, right, style)
+        f:region(0, y, f.w, 1):clear()
+        f:text(0, y, string.rep(' ', f.w), style)
+        if right then f:text(math.max(f.w - width(right), 0), y, right, style) end
+        f:text(0, y, left, style)
+    end
+
+    -- A line border around `f` with `title` on its top edge. Answers the region inside it.
+    function ui.box(f, title)
+        title = title or ''
+        local inner = math.max(f.w - 2, 0)
+        f:clear()
+        f:text(0, 0, '┌' .. title .. string.rep('─', inner - width(title)) .. '┐')
+        for y = 1, f.h - 2 do f:text(0, y, '│' .. string.rep(' ', inner) .. '│') end
+        if f.h > 1 then f:text(0, f.h - 1, '└' .. string.rep('─', inner) .. '┘') end
+        return f:region(1, 1, inner, math.max(f.h - 2, 0))
+    end
+
+    -- `count` items one per row from `offset`, scrolled so `cursor` shows. `row(r, i, chosen)`
+    -- draws item `i` into its one-row region `r`. Answers the offset, for the next draw to keep.
+    function ui.list(f, count, cursor, offset, row)
+        offset = math.max(math.min(offset or 0, cursor - 1), cursor - f.h, 0)
+        for y = 0, f.h - 1 do
+            local i = offset + y + 1
+            if i > count then break end
+            row(f:region(0, y, f.w, 1), i, i == cursor)
+        end
+        return offset
+    end
+
+    -- A `w` by `h` region of `f` next to cell `x`, `y`: under it when it fits, over it otherwise,
+    -- and moved left as far as it takes to stay inside.
+    function ui.popup(f, x, y, w, h)
+        w, h = math.min(w, f.w), math.min(h, f.h)
+        local top = y + 1 + h <= f.h and y + 1 or math.max(y - h, 0)
+        return f:region(math.max(math.min(x, f.w - w), 0), top, w, h)
+    end
+
+    -- The rows of `view` from its top, into `f` past a gutter `opts.gutter` cells wide. Answers the
+    -- cell where byte `opts.at` landed, when it shows.
+    --
+    -- `opts.spans(n)` styles line `n`, `opts.left` is how many columns are scrolled off a view that
+    -- doesn't wrap, `opts.number(g, n, k)` draws row `k` of line `n` into its gutter region `g`,
+    -- and `opts.decorate(text, n, k, row, y)` draws over the text region after each row.
+    function ui.pane(f, view, opts)
+        local buf, gw, left = view.buf, opts.gutter or 0, opts.left or 0
+        local text = f:region(gw, 0, math.max(f.w - gw, 0), f.h)
+        local line = opts.at and buf:line_at(opts.at)
+        local n, k = view:top()
+        local cx, cy
+        for y = 0, f.h - 1 do
+            if n >= buf:line_count() then break end
+            local rows = view:rows(n)
+            local row = rows[k]
+            if opts.number then opts.number(f:region(0, y, gw, 1), n, k) end
+            local w = math.max(k == #rows and text.w - row.x or row.to - row.from, 0)
+            local spans = opts.spans and opts.spans(n)
+            local x = text:line(row.x, y, w, buf, n, row.from + left, view.tab_width, spans, n == line and opts.at or nil)
+            if x then cx, cy = gw + x, y end
+            if opts.decorate then opts.decorate(text, n, k, row, y) end
+            k = k + 1
+            if k > #rows then n, k = n + 1, 1 end
+        end
+        return cx, cy
+    end
+end
+
+-- Keys to commands. A menu is a list of { keys, target } entries, where keys are the names of the
+-- keys that reach it, separated by spaces, and the target is a command, which the keymap never
+-- looks into, or another menu. A reader is fed one key at a time and says when a command is ready.
+local keymap = {}
+do
+    local BASES = { space = 'space', enter = 'ret' }
+
+    -- Helix's notation, which its keymaps and vim's read alike: modifiers in the order S-, A-, C-,
+    -- and a char carries its own shift, so shift-a is `A` and shift-tab is `S-tab`.
+    function keymap.name(key)
+        local base = key.code == 'char' and (key.ch == '-' and 'minus' or key.ch)
+            or BASES[key.code] or key.code:gsub('^f(%d)', 'F%1')
+        return (key.shift and key.code ~= 'char' and 'S-' or '')
+            .. (key.alt and 'A-' or '')
+            .. (key.ctrl and 'C-' or '')
+            .. base
+    end
+
+    local function is_menu(target) return type(target) == 'table' and target.map ~= nil end
+
+    -- A sticky menu stays open after a command, until esc or a key it doesn't have.
+    function keymap.menu(title, entries, sticky)
+        local node = { title = title, entries = entries, map = {}, sticky = sticky }
+        for _, entry in ipairs(entries) do
+            for name in entry[1]:gmatch('%S+') do node.map[name] = entry end
+        end
+        return node
+    end
+
+    -- `over` wins key by key; where both have a menu on the same key, the two menus merge.
+    function keymap.merge(base, over)
+        local entries = {}
+        local replaced = {}
+        for _, entry in ipairs(over.entries) do
+            for name in entry[1]:gmatch('%S+') do replaced[name] = entry end
+        end
+        for _, entry in ipairs(base.entries) do
+            local first = entry[1]:match('%S+')
+            local o = replaced[first]
+            if o and is_menu(o[2]) and is_menu(entry[2]) then
+                table.insert(entries, { entry[1], keymap.merge(entry[2], o[2]) })
+            elseif not o then
+                local kept = {}
+                for name in entry[1]:gmatch('%S+') do
+                    if not replaced[name] then table.insert(kept, name) end
+                end
+                if #kept > 0 then table.insert(entries, { table.concat(kept, ' '), entry[2] }) end
+            end
+        end
+        for _, entry in ipairs(over.entries) do
+            local first = entry[1]:match('%S+')
+            local exists = false
+            for _, e in ipairs(entries) do
+                if e[1]:match('%S+') == first then exists = true end
+            end
+            if not exists then table.insert(entries, entry) end
+        end
+        return keymap.menu(base.title, entries, base.sticky)
+    end
+
+    -- What an infobox lists for a menu: `label(names)` spells the keys of an entry, and
+    -- `describe(command)` what a command does. A menu is described by its title.
+    function keymap.info(node, describe, label)
+        label = label or function(names) return table.concat(names, ', ') end
+        local items = {}
+        for _, entry in ipairs(node.entries) do
+            local names = {}
+            for name in entry[1]:gmatch('%S+') do table.insert(names, name) end
+            local text = is_menu(entry[2]) and entry[2].title or describe(entry[2])
+            table.insert(items, { label(names), text })
+        end
+        return { title = node.title, items = items }
+    end
+
+    -- A reader walks menus as keys arrive. With `count`, digits before the first key say how many
+    -- times, as in Helix and Vim.
+    --
+    -- `feed(root, key)` answers nil while it waits for more keys, false for a key nothing is bound
+    -- to, and otherwise { command, count, has_count, keys }, with every key it took. While it
+    -- waits, `typed` has the names so far and `node` the menu it is in.
+    local Reader = {}
+    Reader.__index = Reader
+
+    function keymap.reader(opts)
+        return setmetatable({ count_keys = opts and opts.count }, Reader)
+    end
+
+    function Reader:reset()
+        self.typed, self.keys, self.node, self.count, self.counting = nil, nil, nil, nil, nil
+    end
+
+    function Reader:feed(root, key)
+        local name = keymap.name(key)
+        if not self.typed then
+            self.typed, self.keys, self.node, self.counting = {}, {}, root, self.count_keys
+        end
+        table.insert(self.keys, key)
+        if self.counting and name:match(self.count and '^%d$' or '^[1-9]$') then
+            self.count = (self.count or 0) * 10 + tonumber(name)
+            self.typed = { tostring(self.count) }
+            return nil
+        end
+        self.counting = false
+        local node = self.node
+        local entry = node.map[name]
+        if not entry then
+            self:reset()
+            -- Out of a sticky menu a key starts over from the root, and esc only closes it.
+            if node.sticky and name ~= 'esc' then return self:feed(root, key) end
+            return false
+        end
+        if is_menu(entry[2]) then
+            self.node = entry[2]
+            table.insert(self.typed, name)
+            return nil
+        end
+        local hit = { command = entry[2], count = self.count or 1, has_count = self.count ~= nil, keys = self.keys }
+        if node.sticky then
+            self.keys = {}
+        else
+            self:reset()
+        end
+        return hit
+    end
+end
+
+-- A line of text edited with readline's keys, after a `label`. It is fed one key at a time and says
+-- when the line is accepted or cancelled.
+--
+-- `history` is a list the prompt reads with up and down and adds an accepted line to.
+-- `complete(text)` gives what tab cycles through, put in place of the last word, and
+-- `change(text)` runs on every edit.
+local Prompt = {}
+do
+    Prompt.__index = Prompt
+
+    function Prompt.new(opts)
+        local text = opts.text or ''
+        local p = setmetatable({
+            label = opts.label or '',
+            text = text,
+            pos = #text,
+            history = opts.history or {},
+            complete = opts.complete,
+            change = opts.change,
+        }, Prompt)
+        p.hist = #p.history + 1
+        p.completions = p.complete and p.complete(p.text) or nil
+        return p
+    end
+
+    local function back(text, pos) return utf8.offset(text, -1, pos + 1) - 1 end
+    local function forward(text, pos) return utf8.offset(text, 2, pos + 1) - 1 end
+
+    function Prompt:edit(text, pos)
+        self.text, self.pos, self.choice = text, pos, nil
+        if self.change then self.change(text) end
+    end
+
+    function Prompt:browse(dir)
+        local at = self.hist + dir
+        if self.history[at] or at == #self.history + 1 then
+            self.hist = at
+            local text = self.history[at] or ''
+            self:edit(text, #text)
+        end
+    end
+
+    function Prompt:cycle(dir)
+        local list = self.completions or {}
+        if #list == 0 then return end
+        local choice = ((self.choice or 0) + dir - 1) % #list + 1
+        local text = (self.text:match('^(.*%s)') or '') .. list[choice]
+        self.text, self.pos, self.choice = text, #text, choice
+        if self.change then self.change(text) end
+    end
+
+    local KEYS = {
+        esc = 'cancel', ['C-c'] = 'cancel', ret = 'accept',
+        backspace = 'delete_back', ['C-h'] = 'delete_back',
+        ['C-w'] = 'delete_word', ['A-backspace'] = 'delete_word',
+        ['C-u'] = 'delete_start', ['C-k'] = 'delete_end',
+        left = 'left', ['C-b'] = 'left', right = 'right', ['C-f'] = 'right',
+        home = 'start', ['C-a'] = 'start', ['end'] = 'end', ['C-e'] = 'end',
+        up = 'older', ['C-p'] = 'older', down = 'newer', ['C-n'] = 'newer',
+        tab = 'next', ['S-tab'] = 'previous',
+    }
+
+    local ACTIONS = {
+        delete_back = function(p)
+            if p.pos > 0 then
+                local start = back(p.text, p.pos)
+                p:edit(p.text:sub(1, start) .. p.text:sub(p.pos + 1), start)
+            end
+        end,
+        delete_word = function(p)
+            local start = p.text:sub(1, p.pos):find('[^%s]*%s*$') - 1
+            p:edit(p.text:sub(1, start) .. p.text:sub(p.pos + 1), start)
+        end,
+        delete_start = function(p) p:edit(p.text:sub(p.pos + 1), 0) end,
+        delete_end = function(p) p:edit(p.text:sub(1, p.pos), p.pos) end,
+        left = function(p) if p.pos > 0 then p.pos = back(p.text, p.pos) end end,
+        right = function(p) if p.pos < #p.text then p.pos = forward(p.text, p.pos) end end,
+        start = function(p) p.pos = 0 end,
+        ['end'] = function(p) p.pos = #p.text end,
+        older = function(p) p:browse(-1) end,
+        newer = function(p) p:browse(1) end,
+        next = function(p) p:cycle(1) end,
+        previous = function(p) p:cycle(-1) end,
+    }
+
+    function Prompt:feed(key)
+        local action = KEYS[keymap.name(key)]
+        if action == 'cancel' then return 'cancel' end
+        if action == 'accept' then
+            if self.text ~= '' then table.insert(self.history, self.text) end
+            return 'accept'
+        end
+        if action then
+            ACTIONS[action](self)
+        elseif key.ch and not key.ctrl and not key.alt then
+            self:edit(self.text:sub(1, self.pos) .. key.ch .. self.text:sub(self.pos + 1), self.pos + #key.ch)
+        end
+        self.completions = self.complete and self.complete(self.text) or nil
+    end
+
+    -- Into row 0 of `f`, across it, in `style`. Answers the cell of the cursor.
+    function Prompt:draw(f, style)
+        ui.bar(f, 0, self.label .. self.text, nil, style)
+        return gauchito.width(self.label) + gauchito.width(self.text:sub(1, self.pos)), 0
+    end
+end
+
+-- A list filtered by what is typed, one key at a time. Items are tables with a `label`, ranked by
+-- the host's fuzzy matcher, with `paths` for file paths; `search`, when given, replaces the items on
+-- every change of the query instead of filtering them. Fed a key, it answers 'accept' with the item
+-- under the cursor, 'cancel', or nil. `matches` are the items shown, best first, each match's
+-- `positions` the bytes of its label that matched; `total` is how many match. `page` is how many
+-- rows a page up or down moves, which `draw` sets to the rows it shows.
+--
+-- `columns`, when given, are { name, text } with `text(item)` the item's cell, ranked by column
+-- `primary`, the way Helix's picker columns are: with more than one a header names them, and each
+-- is as wide as its name or the widest cell drawn so far, one cell apart.
+local Picker = {}
+do
+    -- More than a screen can show, few enough to rank fast.
+    local LIMIT = 10000
+
+    Picker.__index = Picker
+
+    function Picker.new(opts)
+        local p = setmetatable({ query = '', items = opts.items or {}, search = opts.search, columns = opts.columns, page = 1 }, Picker)
+        if p.columns then
+            local primary = p.columns[opts.primary or 1]
+            for _, item in ipairs(p.items) do item.label = primary.text(item) end
+            p.widths = {}
+            for i, column in ipairs(p.columns) do p.widths[i] = gauchito.width(column.name) end
+        end
+        if not p.search then p.matcher = Picker.matcher(p.items, opts.paths) end
+        p:filter()
+        return p
+    end
+
+    function Picker.matcher(items, paths)
+        local labels = {}
+        for i, item in ipairs(items) do labels[i] = item.label end
+        return gauchito.matcher.new(labels, { paths = paths })
+    end
+
+    function Picker:filter()
+        self.cursor = 1
+        if self.search then
+            self.items = self.search(self.query)
+            self.matches, self.positions, self.total = self.items, {}, #self.items
+            return
+        end
+        local hits, total = coroutine.yield({ 'match', self.matcher, self.query, LIMIT })
+        self.matches, self.positions, self.total = {}, {}, total
+        for i, hit in ipairs(hits) do
+            self.matches[i] = self.items[hit.index]
+            self.positions[i] = hit.positions
+        end
+    end
+
+    function Picker:move(to)
+        if #self.matches > 0 then self.cursor = (to - 1) % #self.matches + 1 end
+    end
+
+    function Picker:feed(key)
+        local name, n = keymap.name(key), #self.matches
+        if name == 'esc' or name == 'C-c' then
+            return 'cancel'
+        elseif name == 'ret' then
+            return 'accept', self.matches[self.cursor]
+        elseif name == 'up' or name == 'C-p' or name == 'S-tab' then
+            self:move(self.cursor - 1)
+        elseif name == 'down' or name == 'C-n' or name == 'tab' then
+            self:move(self.cursor + 1)
+        elseif name == 'pageup' or name == 'C-u' then
+            self.cursor = math.max(self.cursor - self.page, 1)
+        elseif name == 'pagedown' or name == 'C-d' then
+            self.cursor = math.max(math.min(self.cursor + self.page, n), 1)
+        elseif name == 'home' then
+            self.cursor = 1
+        elseif name == 'end' then
+            self.cursor = math.max(n, 1)
+        elseif name == 'backspace' then
+            if self.query ~= '' then
+                self.query = self.query:sub(1, utf8.offset(self.query, -1) - 1)
+                self:filter()
+            end
+        elseif name == 'C-w' then
+            self.query = self.query:gsub('[^%s]*%s*$', '')
+            self:filter()
+        elseif key.ch and not key.ctrl and not key.alt then
+            self.query = self.query .. key.ch
+            self:filter()
+        end
+    end
+
+    -- One row of cells, each padded to its column.
+    function Picker:row(cell)
+        local cells = {}
+        for i, column in ipairs(self.columns) do cells[i] = ui.pad(cell(column), self.widths[i]) end
+        return table.concat(cells, ' ')
+    end
+
+    -- Into `f`: the query and how many match over a rule, the header if any, and the matches under
+    -- it, the one under the cursor in `style`. Answers the cell of the cursor in the query.
+    function Picker:draw(f, style)
+        local counter = self.total .. '/' .. #self.items
+        f:text(1, 0, self.query)
+        f:text(math.max(f.w - 1 - gauchito.width(counter), 0), 0, counter)
+        f:text(0, 1, string.rep('─', f.w))
+        local top = self.columns and #self.columns > 1 and 3 or 2
+        local rows = f:region(0, top, f.w, math.max(f.h - top, 0))
+        self.page = math.max(rows.h, 1)
+        local function text(item) return self.columns and self:row(function(c) return c.text(item) end) or item.label end
+        if self.columns then
+            -- The rows on screen widen the columns first, so every row of this frame lines up.
+            ui.list(rows, #self.matches, self.cursor, self.offset, function(_, i)
+                for k, column in ipairs(self.columns) do
+                    self.widths[k] = math.max(self.widths[k], gauchito.width(column.text(self.matches[i])))
+                end
+            end)
+            if top == 3 then f:text(0, 2, '   ' .. self:row(function(c) return c.name end)) end
+        end
+        self.offset = ui.list(rows, #self.matches, self.cursor, self.offset, function(r, i, chosen)
+            r:text(0, 0, ui.pad(' ' .. (chosen and '> ' or '  ') .. text(self.matches[i]), r.w), chosen and style or nil)
+        end)
+        return 1 + gauchito.width(self.query), 0
+    end
+end
+
+-- A linear undo history over one buffer and one selection. Edits go through `edit`, which remembers
+-- how to undo them, and pile up in an open step until `commit`. A step restores the selection it
+-- started from on undo, and the one it ended with on redo.
+--
+-- `index` is how many steps are applied, and `open` the step still collecting edits, if any.
+--
+-- Each step keeps a mark over the change Helix would call its last edit (History::last_edit_pos):
+-- the one that touches the primary range the step started from, or the first. It grows at both
+-- edges, so typing at its end stays inside, as Helix composes a step into one change.
+local History = {}
+do
+    History.__index = History
+
+    function History.new(buf, sel)
+        return setmetatable({ buf = buf, sel = sel, steps = {}, index = 0, saved = 0, ns = gauchito.ns() }, History)
+    end
+
+    -- Remembers this point as the one on disk. Undoing back to it, or redoing to it, isn't a
+    -- change.
+    function History:mark_saved()
+        self:commit()
+        self.saved = self.index
+    end
+
+    function History:modified() return self.open ~= nil or self.index ~= self.saved end
+
+    local function apply(buf, list, by)
+        local splices = {}
+        for i, c in ipairs(list) do splices[i] = gauchito.splice.new(c[1], c[2], c[3]) end
+        buf:apply(splices, by)
+    end
+
+    -- `changes` are { from, to, text } over the text before any of them, in any order, by `by` (a
+    -- selection, or nobody). Answers where each text went in, in the order given, and the inverses,
+    -- in the order of the text.
+    function History:edit(changes, by)
+        if #changes == 0 then return {}, {} end
+        local order = {}
+        for i = 1, #changes do order[i] = i end
+        table.sort(order, function(a, b) return changes[a][1] < changes[b][1] end)
+        local inverse, spans, delta = {}, {}, 0
+        for k, i in ipairs(order) do
+            local c = changes[i]
+            local p = c[1] + delta
+            inverse[k] = { p, p + #c[3], self.buf:slice(c[1], c[2]) }
+            spans[i] = { p, p + #c[3] }
+            delta = delta + #c[3] - (c[2] - c[1])
+        end
+        local first = not self.open
+        if first then
+            self.open = { before = self.sel.ranges, primary = self.sel.primary, steps = {} }
+        end
+        table.insert(self.open.steps, { changes, inverse })
+        apply(self.buf, changes, by)
+        if first then
+            local r = self.open.before[self.open.primary]
+            local lo, hi = math.min(r.anchor, r.head), math.max(r.anchor, r.head)
+            local chosen = order[1]
+            for i, c in ipairs(changes) do
+                -- Range::overlaps: both start at one place, or each starts before the other ends.
+                if c[1] == lo or (c[2] > lo and hi > c[1]) then chosen = i break end
+            end
+            local span = spans[chosen]
+            self.open.at = self.buf:mark(self.ns, { { from = span[1], to = span[2], gravity = { 'left', 'right' } } })[1]
+        end
+        return spans, inverse
+    end
+
+    -- Where the last edit of the step you stand on ended, or nil before any.
+    function History:last_edit()
+        local step = self.steps[self.index]
+        if not step then return nil end
+        return self.buf:marks(self.ns, { step.at })[1].to
+    end
+
+    function History:commit()
+        local open = self.open
+        if not open then return end
+        self.open = nil
+        for i = #self.steps, self.index + 1, -1 do
+            self.buf:unmark(self.ns, { self.steps[i].at })
+            self.steps[i] = nil
+        end
+        open.after, open.after_primary = self.sel.ranges, self.sel.primary
+        table.insert(self.steps, open)
+        self.index = #self.steps
+    end
+
+    -- Both answer the ranges and primary to restore, or nil at the end of the history.
+    function History:undo()
+        self:commit()
+        local step = self.steps[self.index]
+        if not step then return nil end
+        for i = #step.steps, 1, -1 do apply(self.buf, step.steps[i][2]) end
+        self.index = self.index - 1
+        return step.before, step.primary
+    end
+
+    function History:redo()
+        self:commit()
+        local step = self.steps[self.index + 1]
+        if not step then return nil end
+        for _, s in ipairs(step.steps) do apply(self.buf, s[1]) end
+        self.index = self.index + 1
+        return step.after, step.after_primary
+    end
+end
+
+-- Per-language defaults, from Helix's languages.toml, keyed by file name or extension: the tab
+-- width, the indent unit and the line comment token.
+local languages = {}
+do
+    languages.defaults = {
+        lua = { tab_width = 2, indent = '  ', comment = '--' },
+        rockspec = { tab_width = 2, indent = '  ', comment = '--' },
+        rs = { tab_width = 4, indent = '    ', comment = '//' },
+        zig = { tab_width = 4, indent = '    ', comment = '//' },
+        go = { tab_width = 4, indent = '\t', comment = '//' },
+        c = { tab_width = 2, indent = '  ', comment = '//' },
+        h = { tab_width = 2, indent = '  ', comment = '//' },
+        cc = { tab_width = 2, indent = '  ', comment = '//' },
+        cpp = { tab_width = 2, indent = '  ', comment = '//' },
+        hpp = { tab_width = 2, indent = '  ', comment = '//' },
+        java = { tab_width = 2, indent = '  ', comment = '//' },
+        js = { tab_width = 2, indent = '  ', comment = '//' },
+        mjs = { tab_width = 2, indent = '  ', comment = '//' },
+        cjs = { tab_width = 2, indent = '  ', comment = '//' },
+        jsx = { tab_width = 2, indent = '  ', comment = '//' },
+        ts = { tab_width = 2, indent = '  ', comment = '//' },
+        mts = { tab_width = 2, indent = '  ', comment = '//' },
+        tsx = { tab_width = 2, indent = '  ', comment = '//' },
+        py = { tab_width = 4, indent = '    ', comment = '#' },
+        rb = { tab_width = 2, indent = '  ', comment = '#' },
+        sh = { tab_width = 2, indent = '  ', comment = '#' },
+        bash = { tab_width = 2, indent = '  ', comment = '#' },
+        zsh = { tab_width = 2, indent = '  ', comment = '#' },
+        fish = { tab_width = 4, indent = '    ', comment = '#' },
+        nix = { tab_width = 2, indent = '  ', comment = '#' },
+        toml = { tab_width = 2, indent = '  ', comment = '#' },
+        yml = { tab_width = 2, indent = '  ', comment = '#' },
+        yaml = { tab_width = 2, indent = '  ', comment = '#' },
+        json = { tab_width = 2, indent = '  ' },
+        md = { tab_width = 2, indent = '  ' },
+        html = { tab_width = 2, indent = '  ' },
+        css = { tab_width = 2, indent = '  ' },
+        sql = { tab_width = 4, indent = '    ', comment = '--' },
+        mk = { tab_width = 4, indent = '\t', comment = '#' },
+        just = { tab_width = 4, indent = '    ', comment = '#' },
+        Makefile = { tab_width = 4, indent = '\t', comment = '#' },
+        makefile = { tab_width = 4, indent = '\t', comment = '#' },
+        justfile = { tab_width = 4, indent = '    ', comment = '#' },
+        Justfile = { tab_width = 4, indent = '    ', comment = '#' },
+        Dockerfile = { tab_width = 2, indent = '  ', comment = '#' },
+        ['Cargo.lock'] = { tab_width = 2, indent = '  ', comment = '#' },
+    }
+
+    -- The defaults for `path`, by its name first and then its extension, or nil.
+    function languages.of(path)
+        local base = path and path:match('[^/]+$') or ''
+        return languages.defaults[base] or languages.defaults[base:match('%.([^.]+)$') or '']
+    end
+end
+
+-- What part of a buffer is on screen, with soft wrap. A line breaks into rows, a row is
+-- { from, to, x }: the columns of the line it shows and the cell where it starts. The first row on
+-- screen is (n, k), the line and its row from 1; the line is a mark at its start, so the view stays
+-- on its text when lines come or go above it, and text typed right there stays below, like Helix's
+-- Assoc::Before.
+--
+-- `size` is a { width, height } table the config keeps up to date; views of one window share it.
+-- `wrap(buf, n, width, tab_width)` breaks a line into rows.
+local View = {}
+do
+    View.__index = View
+
+    -- Helix's char_is_word, which `wrap` breaks around: letters, digits and `_`.
+    local WORD = '_'
+
+    -- Helix's soft wrap, ported from helix-core/src/doc_formatter.rs. A word runs up to and
+    -- including the first grapheme that isn't a word char. A word that would cross the edge moves
+    -- to the next row, under the line's indent and a 2 cell wrap indicator, unless it is wider than
+    -- max-wrap; then it breaks where it hits the edge. The line break takes a cell too, so a line
+    -- that fills the row exactly puts it on a row of its own.
+    function View.wrap(buf, n, w, tw)
+        local bol, eol = buf:bol(n), buf:eol(n)
+        local total = buf:col_of(eol, tw)
+        if total < w or w <= 10 then return { { from = 0, to = total, x = 0 } } end
+        local max_wrap = math.min(20, w // 4)
+        local max_indent = math.min(40, w * 2 // 5)
+        local list = { { from = 0, x = 0 } }
+        local vis, indent = 0, nil
+        local pos = bol
+        local function new_row(at)
+            local carry = indent and indent <= max_indent and indent or 0
+            list[#list].to = at
+            table.insert(list, { from = at, x = carry + 2 })
+            vis = carry + 2
+        end
+        while pos < eol do
+            local start, ww = pos, 0
+            while true do
+                if vis + ww >= w then
+                    if ww > max_wrap then
+                        break
+                    end
+                    new_row(buf:col_of(start, tw))
+                end
+                if pos >= eol then break end
+                local nxt = buf:right_inline(pos)
+                local class = buf:char_class(pos, WORD)
+                if not indent and class ~= 'whitespace' then indent = vis + ww end
+                ww = ww + buf:col_of(nxt, tw) - buf:col_of(pos, tw)
+                pos = nxt
+                if class ~= 'word' then break end
+            end
+            vis = vis + ww
+            if ww > max_wrap and vis > w then
+                -- A long word breaks at the edge: the grapheme that crossed it starts the next row.
+                local back = buf:left_inline(pos)
+                vis = vis - (buf:col_of(pos, tw) - buf:col_of(back, tw))
+                pos = back
+                new_row(buf:col_of(pos, tw))
+            end
+        end
+        if vis >= w then new_row(total) end
+        list[#list].to = total
+        return list
+    end
+
+    function View.new(buf, opts)
+        return setmetatable({
+            buf = buf,
+            size = opts.size,
+            tab_width = opts.tab_width,
+            wrap = opts.wrap or View.wrap,
+            ns = gauchito.ns(),
+            cache = {},
+        }, View):set_top(0, 1)
+    end
+
+    function View:top()
+        local n = self.buf:line_at(self.buf:marks(self.ns, { self.anchor })[1].from)
+        return n, math.min(self.k, #self:rows(n))
+    end
+
+    function View:set_top(n, k)
+        if self.anchor then self.buf:unmark(self.ns, { self.anchor }) end
+        local at = self.buf:bol(n)
+        self.anchor, self.k = self.buf:mark(self.ns, { { from = at, to = at } })[1], k
+        return self
+    end
+
+    -- `delta` rows down from the top, or up when negative.
+    function View:from_top(delta)
+        local n, k = self:top()
+        return self:step(n, k, delta)
+    end
+
+    -- Cached until the text or the width changes.
+    function View:rows(n)
+        if self.cache_version ~= self.buf.version or self.cache_width ~= self.size.width then
+            self.cache, self.cache_version, self.cache_width = {}, self.buf.version, self.size.width
+        end
+        local cached = self.cache[n]
+        if not cached then
+            cached = self.wrap(self.buf, n, self.size.width, self.tab_width)
+            self.cache[n] = cached
+        end
+        return cached
+    end
+
+    -- The line and row a position is on, and its column inside that row.
+    function View:visual(pos)
+        local n = self.buf:line_at(pos)
+        local col = self.buf:col_of(pos, self.tab_width)
+        local list = self:rows(n)
+        for k = #list, 1, -1 do
+            if col >= list[k].from then return n, k, col - list[k].from end
+        end
+    end
+
+    -- `delta` rows down from (n, k), or up when negative, stopping at the ends of the text.
+    function View:step(n, k, delta)
+        while delta > 0 do
+            if k < #self:rows(n) then
+                k = k + 1
+            elseif n < self.buf:line_count() - 1 then
+                n, k = n + 1, 1
+            else
+                break
+            end
+            delta = delta - 1
+        end
+        while delta < 0 do
+            if k > 1 then
+                k = k - 1
+            elseif n > 0 then
+                n = n - 1
+                k = #self:rows(n)
+            else
+                break
+            end
+            delta = delta + 1
+        end
+        return n, k
+    end
+
+    -- The byte at column `col` of row (n, k); a column past a row that wraps stays on that row.
+    function View:byte_at(n, k, col)
+        local list = self:rows(n)
+        local row = list[k]
+        local tw = self.tab_width
+        local pos = self.buf:byte_of(n, row.from + col, tw)
+        if k < #list and self.buf:col_of(pos, tw) >= row.to then pos = self.buf:byte_of(n, row.to - 1, tw) end
+        return pos
+    end
+
+    -- `delta` rows down from `pos`, or up when negative, at the column `goal`, which is where `pos`
+    -- is when nil. Answers the new position and the goal, for the next move to keep.
+    function View:move(pos, delta, goal)
+        local n, k, col = self:visual(pos)
+        goal = goal or col
+        local m, j = self:step(n, k, delta)
+        return self:byte_at(m, j, goal), goal
+    end
+
+    -- Rows from the top of the view to (n, k), or nil when that is far off.
+    function View:rows_from_top(n, k)
+        local height = self.size.height
+        local tn, tk = self:top()
+        if n < tn - height or n > tn + 2 * height then return nil end
+        local count = 0
+        if n > tn or (n == tn and k >= tk) then
+            while tn ~= n or tk ~= k do
+                tn, tk = self:step(tn, tk, 1)
+                count = count + 1
+            end
+        else
+            while tn ~= n or tk ~= k do
+                tn, tk = self:step(tn, tk, -1)
+                count = count - 1
+            end
+        end
+        return count
+    end
+
+    -- Scrolls so `pos` is `margin` rows from the top or the bottom, or in the middle.
+    function View:align(pos, where, margin)
+        local height = self.size.height
+        local n, k = self:visual(pos)
+        local back = ({ top = margin, center = (height - 1) // 2, bottom = height - 1 - margin })[where]
+        self:set_top(self:step(n, k, -back))
+    end
+
+    -- Scrolls as little as keeps `pos` at least `margin` rows inside the view.
+    function View:follow(pos, margin)
+        local height = self.size.height
+        local n, k = self:visual(pos)
+        local dist = self:rows_from_top(n, k)
+        if not dist then return self:align(pos, n < (self:top()) and 'top' or 'bottom', margin) end
+        if dist < margin then
+            self:set_top(self:from_top(dist - margin))
+        elseif dist > height - 1 - margin then
+            self:set_top(self:from_top(dist - (height - 1 - margin)))
+        end
+    end
+end
+
+-- Pairs and text objects, by position. They walk the buffer from the cursor and stop at what they
+-- find, so they cost the distance to it and never the size of the file. Each answers bytes, or nil
+-- when there is nothing there.
+local TextObject = {}
+do
+    -- Brackets that nest, Helix's BRACKETS (helix-core/src/match_brackets.rs); `matching` and
+    -- `surrounding` read them, and a config may change them.
+    TextObject.pairs = {
+        ['('] = ')', ['['] = ']', ['{'] = '}', ['<'] = '>',
+        ['‘'] = '’', ['“'] = '”', ['«'] = '»', ['「'] = '」', ['（'] = '）',
+    }
+    -- The chars besides letters and digits that `word` takes as part of a word.
+    TextObject.word_chars = '_'
+    -- Helix's PAIRS: the brackets and the quotes, which don't nest.
+    TextObject.closest_pairs = { ['"'] = '"', ["'"] = "'", ['`'] = '`' }
+    for opener, closer in pairs(TextObject.pairs) do TextObject.closest_pairs[opener] = closer end
+
+    function TextObject.matching(buf, pos)
+        local ch = buf:char(pos)
+        local closer = TextObject.pairs[ch]
+        local opener
+        for o, c in pairs(TextObject.pairs) do
+            if c == ch then opener = o end
+        end
+        if not closer and not opener then return nil end
+        local depth, at = 0, pos
+        if closer then
+            while at < buf:len() do
+                local c = buf:char(at)
+                if c == ch then depth = depth + 1 elseif c == closer then depth = depth - 1 end
+                if depth == 0 then return at end
+                at = buf:right(at)
+            end
+        else
+            while true do
+                local c = buf:char(at)
+                if c == ch then depth = depth + 1 elseif c == opener then depth = depth - 1 end
+                if depth == 0 then return at end
+                if at == 0 then return nil end
+                at = buf:left(at)
+            end
+        end
+    end
+
+    -- The first `ch` from `at` up to `stop`, or nil.
+    local function find_ahead(buf, ch, at, stop)
+        while at < stop do
+            if buf:char(at) == ch then return at end
+            at = buf:right(at)
+        end
+    end
+
+    -- The pair of `opener` and `closer` around `pos`, as the byte of each. A quote pairs with
+    -- another on the same line.
+    function TextObject.surrounding(buf, pos, opener, closer, skip)
+        skip = skip or 0
+        if opener == closer then
+            local bol, eol = buf:line_start_of(pos), buf:line_end_of(pos)
+            if eol == bol then return nil end
+            local left
+            local at = math.min(pos, buf:left(eol))
+            while true do
+                if buf:char(at) == opener then left = at break end
+                if at <= bol then break end
+                at = buf:left(at)
+            end
+            if not left then return nil end
+            local right = find_ahead(buf, opener, math.max(buf:right(left), pos), eol)
+            if right then return left, right end
+            if buf:char(pos) == opener then
+                right = find_ahead(buf, opener, buf:right(pos), eol)
+                if right then return pos, right end
+            end
+            return nil
+        end
+        local depth, left, at = 0, nil, pos
+        while true do
+            local c = buf:char(at)
+            if c == closer and at ~= pos then
+                depth = depth + 1
+            elseif c == opener then
+                if depth == 0 then
+                    if skip == 0 then left = at break end
+                    skip = skip - 1
+                else
+                    depth = depth - 1
+                end
+            end
+            if at == 0 then break end
+            at = buf:left(at)
+        end
+        if not left then return nil end
+        local right = TextObject.matching(buf, left)
+        if right then return left, right end
+    end
+
+    -- The nearest pair around `pos`, of brackets or quotes.
+    function TextObject.closest(buf, pos)
+        local best
+        for opener, closer in pairs(TextObject.closest_pairs) do
+            local l, r = TextObject.surrounding(buf, pos, opener, closer)
+            if l and (not best or l > best[1]) then best = { l, r } end
+        end
+        if best then return best[1], best[2] end
+    end
+
+    -- The pair a char belongs to; any other char pairs with itself, like a quote.
+    function TextObject.pair_of(ch)
+        if TextObject.pairs[ch] then return ch, TextObject.pairs[ch] end
+        for opener, closer in pairs(TextObject.pairs) do
+            if closer == ch then return opener, closer end
+        end
+        return ch, ch
+    end
+
+    local function is_space(class) return class == 'whitespace' or class == 'eol' end
+
+    local function line_start(buf, n)
+        if n >= buf:line_count() then return buf:len() end
+        return buf:bol(n)
+    end
+
+    -- The last line, skipping the empty one after a final line break.
+    local function last_line(buf)
+        local n = buf:line_count() - 1
+        if n > 0 and buf:line(n) == '' then return n - 1 end
+        return n
+    end
+
+    -- A run of one class of chars around `pos`; `big` joins word and punctuation, as Helix's `W`
+    -- does. Around it, the blanks after it, or the ones before when there are none after.
+    function TextObject.word(buf, pos, big, inside)
+        local class = buf:char_class(pos, TextObject.word_chars)
+        if class == 'eol' then return nil end
+        local function same(at)
+            local k = buf:char_class(at, TextObject.word_chars)
+            if big then return is_space(k) == is_space(class) end
+            return k == class
+        end
+        local s, e = pos, buf:right(pos)
+        while s > 0 and same(buf:left(s)) do s = buf:left(s) end
+        while e < buf:len() and same(e) do e = buf:right(e) end
+        if not inside then
+            local e2 = e
+            while e2 < buf:len() and buf:char_class(e2) == 'whitespace' do e2 = buf:right(e2) end
+            if e2 > e then
+                e = e2
+            else
+                while s > 0 and buf:char_class(buf:left(s)) == 'whitespace' do s = buf:left(s) end
+            end
+        end
+        return s, e
+    end
+
+    -- The lines around `pos` that are all blank or all not; around it, the blank lines after.
+    function TextObject.paragraph(buf, pos, inside)
+        local n = buf:line_at(pos)
+        local blank = buf:line(n):match('^%s*$') ~= nil
+        local first, last = n, n
+        local function same(m) return (buf:line(m):match('^%s*$') ~= nil) == blank end
+        while first > 0 and same(first - 1) do first = first - 1 end
+        while last < last_line(buf) and same(last + 1) do last = last + 1 end
+        if not inside then
+            while last < last_line(buf) and buf:line(last + 1):match('^%s*$') do last = last + 1 end
+        end
+        return buf:bol(first), line_start(buf, last + 1)
+    end
+
+    -- The object `kind` names around `pos`: `w` and `W` words, `p` a paragraph, `m` the closest
+    -- pair, or the pair of that char. Inside a pair leaves its two chars out.
+    function TextObject.select(buf, pos, kind, inside)
+        if kind == 'w' or kind == 'W' then return TextObject.word(buf, pos, kind == 'W', inside) end
+        if kind == 'p' then return TextObject.paragraph(buf, pos, inside) end
+        local l, r
+        if kind == 'm' then
+            l, r = TextObject.closest(buf, pos)
+        else
+            local opener, closer = TextObject.pair_of(kind)
+            l, r = TextObject.surrounding(buf, pos, opener, closer)
+        end
+        if not l then return nil end
+        -- A step of a char, not a byte: « and 「 take more than one.
+        if inside then return buf:right(l), r end
+        return l, buf:right(r)
+    end
+end
+
+-- The file a buffer came from: its path, its stamp when it was last read or written (false for a
+-- file that isn't there yet), and the buffer's version then. With these the four states of the
+-- book's Files chapter fall out: modified is the version moving, and a change on disk is the stamp.
+-- Opening, saving and reloading never copy the text into Lua.
+local File = {}
+do
+    File.__index = File
+
+    -- A file that isn't there opens empty, or with `opts.empty`, and saving it expects it still
+    -- isn't.
+    function File.open(path, opts)
+        local buf, stamp = coroutine.yield({ 'read', path, buffer = true })
+        if not buf then
+            if stamp ~= 'missing' then return nil, stamp end
+            buf, stamp = gauchito.buf.new(opts and opts.empty), false
+        end
+        return setmetatable({ path = path, buf = buf, stamp = stamp, saved = buf.version }, File)
+    end
+
+    -- A buffer with no file yet; it gets one on its first save with a path.
+    function File.new(buf)
+        return setmetatable({ buf = buf, stamp = false, saved = buf.version }, File)
+    end
+
+    function File:modified() return self.buf.version ~= self.saved end
+
+    -- Writes the buffer to its path, or to `opts.path`, which becomes its path. It is refused with
+    -- `changed on disk` when someone else wrote the file since, unless `opts.force`, which also
+    -- makes the missing folders.
+    function File:save(opts)
+        opts = opts or {}
+        local path = opts.path or self.path
+        if not path then return nil, 'no path' end
+        local version = self.buf.version
+        local request = { 'write', path, self.buf, force = opts.force, parents = opts.force }
+        if not opts.force then request.expected = path == self.path and self.stamp or false end
+        local stamp, err = coroutine.yield(request)
+        if not stamp then return nil, err end
+        self.path, self.stamp, self.saved = path, stamp, version
+        return true
+    end
+
+    -- Takes in what is on disk through the edits that differ, so positions on text that didn't
+    -- change stay on it.
+    function File:reload()
+        local new, stamp = coroutine.yield({ 'read', self.path, buffer = true })
+        if not new then return nil, stamp end
+        self.buf:replace(new)
+        self.stamp, self.saved = stamp, self.buf.version
+        return true
+    end
+end
 
 -- Helix's char_is_word: letters, digits and `_`.
 local WORD = '_'
