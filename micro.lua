@@ -36,8 +36,11 @@ do
             if n >= buf:line_count() then break end
             if opts.number then opts.number(f:region(0, y, gw, 1), n) end
             local spans = opts.spans and opts.spans(n)
-            local x = text:line(0, y, text.w, buf, n, opts.left or 0, view.tab_width, spans, n == line and opts.at or nil)
-            if x then cx, cy = gw + x, y end
+            local x =
+                text:line(0, y, text.w, buf, n, opts.left or 0, view.tab_width, spans, n == line and opts.at or nil)
+            if x then
+                cx, cy = gw + x, y
+            end
         end
         return cx, cy
     end
@@ -53,7 +56,8 @@ do
     -- and a char carries its own shift, so shift-a is `A` and shift-tab is `S-tab`.
     function keymap.name(key)
         local base = key.code == 'char' and (key.ch == '-' and 'minus' or key.ch)
-            or BASES[key.code] or key.code:gsub('^f(%d)', 'F%1')
+            or BASES[key.code]
+            or key.code:gsub('^f(%d)', 'F%1')
         return (key.shift and key.code ~= 'char' and 'S-' or '')
             .. (key.alt and 'A-' or '')
             .. (key.ctrl and 'C-' or '')
@@ -63,7 +67,9 @@ do
     function keymap.map(entries)
         local map = {}
         for _, entry in ipairs(entries) do
-            for name in entry[1]:gmatch('%S+') do map[name] = entry[2] end
+            for name in entry[1]:gmatch('%S+') do
+                map[name] = entry[2]
+            end
         end
         return map
     end
@@ -121,14 +127,29 @@ do
     end
 
     local KEYS = {
-        esc = 'cancel', ['C-c'] = 'cancel', ret = 'accept',
-        backspace = 'delete_back', ['C-h'] = 'delete_back',
-        ['C-w'] = 'delete_word', ['A-backspace'] = 'delete_word',
-        ['C-u'] = 'delete_start', ['C-k'] = 'delete_end',
-        left = 'left', ['C-b'] = 'left', right = 'right', ['C-f'] = 'right',
-        home = 'start', ['C-a'] = 'start', ['end'] = 'end', ['C-e'] = 'end',
-        up = 'older', ['C-p'] = 'older', down = 'newer', ['C-n'] = 'newer',
-        tab = 'next', ['S-tab'] = 'previous',
+        esc = 'cancel',
+        ['C-c'] = 'cancel',
+        ret = 'accept',
+        backspace = 'delete_back',
+        ['C-h'] = 'delete_back',
+        ['C-w'] = 'delete_word',
+        ['A-backspace'] = 'delete_word',
+        ['C-u'] = 'delete_start',
+        ['C-k'] = 'delete_end',
+        left = 'left',
+        ['C-b'] = 'left',
+        right = 'right',
+        ['C-f'] = 'right',
+        home = 'start',
+        ['C-a'] = 'start',
+        ['end'] = 'end',
+        ['C-e'] = 'end',
+        up = 'older',
+        ['C-p'] = 'older',
+        down = 'newer',
+        ['C-n'] = 'newer',
+        tab = 'next',
+        ['S-tab'] = 'previous',
     }
 
     local ACTIONS = {
@@ -144,8 +165,12 @@ do
         end,
         delete_start = function(p) p:edit(p.text:sub(p.pos + 1), 0) end,
         delete_end = function(p) p:edit(p.text:sub(1, p.pos), p.pos) end,
-        left = function(p) if p.pos > 0 then p.pos = back(p.text, p.pos) end end,
-        right = function(p) if p.pos < #p.text then p.pos = forward(p.text, p.pos) end end,
+        left = function(p)
+            if p.pos > 0 then p.pos = back(p.text, p.pos) end
+        end,
+        right = function(p)
+            if p.pos < #p.text then p.pos = forward(p.text, p.pos) end
+        end,
         start = function(p) p.pos = 0 end,
         ['end'] = function(p) p.pos = #p.text end,
         older = function(p) p:browse(-1) end,
@@ -200,7 +225,9 @@ do
 
     local function apply(buf, list, by)
         local splices = {}
-        for i, c in ipairs(list) do splices[i] = gauchito.splice.new(c[1], c[2], c[3]) end
+        for i, c in ipairs(list) do
+            splices[i] = gauchito.splice.new(c[1], c[2], c[3])
+        end
         buf:apply(splices, by)
     end
 
@@ -210,7 +237,9 @@ do
     function History:edit(changes, by)
         if #changes == 0 then return {}, {} end
         local order = {}
-        for i = 1, #changes do order[i] = i end
+        for i = 1, #changes do
+            order[i] = i
+        end
         table.sort(order, function(a, b) return changes[a][1] < changes[b][1] end)
         local inverse, spans, delta = {}, {}, 0
         for k, i in ipairs(order) do
@@ -220,9 +249,7 @@ do
             spans[i] = { p, p + #c[3] }
             delta = delta + #c[3] - (c[2] - c[1])
         end
-        if not self.open then
-            self.open = { before = self.sel.ranges, primary = self.sel.primary, steps = {} }
-        end
+        if not self.open then self.open = { before = self.sel.ranges, primary = self.sel.primary, steps = {} } end
         table.insert(self.open.steps, { changes, inverse })
         apply(self.buf, changes, by)
         return spans, inverse
@@ -232,7 +259,9 @@ do
         local open = self.open
         if not open then return end
         self.open = nil
-        for i = #self.steps, self.index + 1, -1 do self.steps[i] = nil end
+        for i = #self.steps, self.index + 1, -1 do
+            self.steps[i] = nil
+        end
         open.after, open.after_primary = self.sel.ranges, self.sel.primary
         table.insert(self.steps, open)
         self.index = #self.steps
@@ -243,7 +272,9 @@ do
         self:commit()
         local step = self.steps[self.index]
         if not step then return nil end
-        for i = #step.steps, 1, -1 do apply(self.buf, step.steps[i][2]) end
+        for i = #step.steps, 1, -1 do
+            apply(self.buf, step.steps[i][2])
+        end
         self.index = self.index - 1
         return step.before, step.primary
     end
@@ -252,7 +283,9 @@ do
         self:commit()
         local step = self.steps[self.index + 1]
         if not step then return nil end
-        for _, s in ipairs(step.steps) do apply(self.buf, s[1]) end
+        for _, s in ipairs(step.steps) do
+            apply(self.buf, s[1])
+        end
         self.index = self.index + 1
         return step.after, step.after_primary
     end
@@ -323,9 +356,7 @@ do
     end
 
     -- A buffer with no file yet; it gets one on its first save with a path.
-    function File.new(buf)
-        return setmetatable({ buf = buf, stamp = false, saved = buf.version }, File)
-    end
+    function File.new(buf) return setmetatable({ buf = buf, stamp = false, saved = buf.version }, File) end
 
     function File:modified() return self.buf.version ~= self.saved end
 
@@ -422,14 +453,18 @@ local function edit(changes)
     if #changes == 0 then return end
     doc.history:edit(changes, doc.sel)
     local rs, primary = ranges()
-    for i, r in ipairs(rs) do rs[i] = { anchor = r.head, head = r.head } end
+    for i, r in ipairs(rs) do
+        rs[i] = { anchor = r.head, head = r.head }
+    end
     set(rs, primary)
 end
 
 -- Replaces every selection, or inserts at every cursor.
 local function insert(text)
     local changes = {}
-    for i, r in ipairs(doc.sel.ranges) do changes[i] = { from(r), to(r), type(text) == 'function' and text(r) or text } end
+    for i, r in ipairs(doc.sel.ranges) do
+        changes[i] = { from(r), to(r), type(text) == 'function' and text(r) or text }
+    end
     edit(changes)
 end
 
@@ -455,14 +490,20 @@ local function word_right(buf, pos)
     local eol = buf:line_end_of(pos)
     if pos == eol then return buf:right(pos) end
     local function class(p) return p < eol and buf:char_class(p, WORD) or 'eol' end
-    while class(pos) == 'whitespace' do pos = buf:right(pos) end
+    while class(pos) == 'whitespace' do
+        pos = buf:right(pos)
+    end
     if pos == eol then return pos end
     if class(pos) == 'punct' and class(buf:right(pos)) ~= 'word' then
-        while class(pos) == 'punct' do pos = buf:right(pos) end
+        while class(pos) == 'punct' do
+            pos = buf:right(pos)
+        end
         return pos
     end
     pos = buf:right(pos)
-    while class(pos) == 'word' do pos = buf:right(pos) end
+    while class(pos) == 'word' do
+        pos = buf:right(pos)
+    end
     return pos
 end
 
@@ -471,13 +512,19 @@ local function word_left(buf, pos)
     if pos == bol then return buf:left(pos) end
     pos = buf:left(pos)
     local function class(p) return buf:char_class(p, WORD) end
-    while pos > bol and class(pos) == 'whitespace' do pos = buf:left(pos) end
+    while pos > bol and class(pos) == 'whitespace' do
+        pos = buf:left(pos)
+    end
     if pos == bol and class(pos) == 'whitespace' then return pos end
     if class(pos) == 'punct' and (pos == bol or class(buf:left(pos)) ~= 'word') then
-        while pos > bol and class(buf:left(pos)) == 'punct' do pos = buf:left(pos) end
+        while pos > bol and class(buf:left(pos)) == 'punct' do
+            pos = buf:left(pos)
+        end
         return pos
     end
-    while pos > bol and class(buf:left(pos)) == 'word' do pos = buf:left(pos) end
+    while pos > bol and class(buf:left(pos)) == 'word' do
+        pos = buf:left(pos)
+    end
     return pos
 end
 
@@ -490,7 +537,9 @@ end
 
 local function paragraph(buf, pos, dir)
     local n = buf:line_at(pos) + dir
-    while n > 0 and n < buf:line_count() - 1 and buf:line(n) ~= '' do n = n + dir end
+    while n > 0 and n < buf:line_count() - 1 and buf:line(n) ~= '' do
+        n = n + dir
+    end
     n = math.max(math.min(n, buf:line_count() - 1), 0)
     return buf:bol(n)
 end
@@ -577,8 +626,14 @@ local function move_lines(dir)
     local nl = buf:line_ending() == 'crlf' and '\r\n' or '\n'
     local a, b = math.min(first, other), math.max(last, other)
     local lines = {}
-    for n = a, b do table.insert(lines, buf:line(n)) end
-    if dir < 0 then table.insert(lines, table.remove(lines, 1)) else table.insert(lines, 1, table.remove(lines)) end
+    for n = a, b do
+        table.insert(lines, buf:line(n))
+    end
+    if dir < 0 then
+        table.insert(lines, table.remove(lines, 1))
+    else
+        table.insert(lines, 1, table.remove(lines))
+    end
     local delta = (#buf:line(other) + #nl) * dir
     doc.history:edit({ { buf:bol(a), buf:eol(b), table.concat(lines, nl) } })
     set({ { anchor = r.anchor + delta, head = r.head + delta } })
@@ -593,7 +648,9 @@ local function targets()
     local buf, out = doc.buf, {}
     for _, r in ipairs(doc.sel.ranges) do
         local p, q = from(r), to(r)
-        if p == q then p, q = line_range(buf, r) end
+        if p == q then
+            p, q = line_range(buf, r)
+        end
         local last = out[#out]
         if last and p < last[2] then
             last[2] = math.max(last[2], q)
@@ -606,13 +663,17 @@ end
 
 local function clip_text()
     local parts = {}
-    for _, t in ipairs(targets()) do table.insert(parts, doc.buf:slice(t[1], t[2])) end
+    for _, t in ipairs(targets()) do
+        table.insert(parts, doc.buf:slice(t[1], t[2]))
+    end
     return table.concat(parts, '\n')
 end
 
 local function cut_lines()
     local changes = {}
-    for _, t in ipairs(targets()) do table.insert(changes, { t[1], t[2], '' }) end
+    for _, t in ipairs(targets()) do
+        table.insert(changes, { t[1], t[2], '' })
+    end
     edit(changes)
 end
 
@@ -624,18 +685,39 @@ local width = gauchito.width
 local REVERSE = { reverse = true }
 
 local FILETYPES = {
-    lua = 'lua', go = 'go', rs = 'rust', py = 'python', js = 'javascript', ts = 'typescript',
-    c = 'c', h = 'c', cpp = 'c++', md = 'markdown', sh = 'shell', json = 'json', toml = 'toml',
-    yml = 'yaml', yaml = 'yaml', html = 'html', css = 'css', zig = 'zig', txt = 'unknown',
+    lua = 'lua',
+    go = 'go',
+    rs = 'rust',
+    py = 'python',
+    js = 'javascript',
+    ts = 'typescript',
+    c = 'c',
+    h = 'c',
+    cpp = 'c++',
+    md = 'markdown',
+    sh = 'shell',
+    json = 'json',
+    toml = 'toml',
+    yml = 'yaml',
+    yaml = 'yaml',
+    html = 'html',
+    css = 'css',
+    zig = 'zig',
+    txt = 'unknown',
 }
 
 local function statusline(f, y)
     local buf, h = doc.buf, head()
     local ext = doc.file.path and doc.file.path:match('%.([^./]+)$')
-    local left = string.format('%s %s(%d,%d) | ft:%s | %s | utf-8',
-        name(doc), modified(doc) and '+ ' or '',
-        buf:line_at(h) + 1, buf:col_of(h, TABSIZE) + 1, FILETYPES[ext] or 'unknown',
-        buf:line_ending() == 'crlf' and 'dos' or 'unix')
+    local left = string.format(
+        '%s %s(%d,%d) | ft:%s | %s | utf-8',
+        name(doc),
+        modified(doc) and '+ ' or '',
+        buf:line_at(h) + 1,
+        buf:col_of(h, TABSIZE) + 1,
+        FILETYPES[ext] or 'unknown',
+        buf:line_ending() == 'crlf' and 'dos' or 'unix'
+    )
     ui.bar(f, y, left, 'Alt-g: bindings, Ctrl-g: help', REVERSE)
 end
 
@@ -728,7 +810,13 @@ local function next_key() return next_event(false) end
 local function prompt(label, opts)
     opts = opts or {}
     histories[label] = histories[label] or {}
-    local p = Prompt.new({ label = label, text = opts.text, history = histories[label], complete = opts.complete, change = opts.change })
+    local p = Prompt.new({
+        label = label,
+        text = opts.text,
+        history = histories[label],
+        complete = opts.complete,
+        change = opts.change,
+    })
     prompting = p
     while true do
         local done = p:feed(next_key())
@@ -789,7 +877,10 @@ end
 
 local function open_in_tab(path, replace)
     local d, err = open(path)
-    if not d then message = err return end
+    if not d then
+        message = err
+        return
+    end
     if replace then
         for i, other in ipairs(docs) do
             if other == doc then docs[i] = d end
@@ -802,7 +893,10 @@ end
 
 local function goto_line(arg)
     local line, col = arg:match('^(%d+):?(%d*)$')
-    if not line then message = 'Invalid line number' return end
+    if not line then
+        message = 'Invalid line number'
+        return
+    end
     local buf = doc.buf
     local n = math.max(math.min(tonumber(line) - 1, buf:line_count() - 1), 0)
     local pos = buf:byte_of(n, math.max((tonumber(col) or 1) - 1, 0), TABSIZE)
@@ -829,7 +923,10 @@ local function find_next(dir)
     if not last_search then return end
     local r = doc.sel.ranges[doc.sel.primary]
     local s = search(last_search, dir > 0 and to(r) or from(r), dir)
-    if not s then message = 'No matches found' return end
+    if not s then
+        message = 'No matches found'
+        return
+    end
     set({ { anchor = s.from, head = s.to } })
 end
 
@@ -858,13 +955,18 @@ local function spawn_cursor()
     if from(r) == to(r) then
         if buf:char_class(r.head, WORD) ~= 'word' then return end
         local p, q = r.head, r.head
-        while p > 0 and buf:char_class(buf:left(p), WORD) == 'word' do p = buf:left(p) end
-        while q < buf:len() and buf:char_class(q, WORD) == 'word' do q = buf:right(q) end
+        while p > 0 and buf:char_class(buf:left(p), WORD) == 'word' do
+            p = buf:left(p)
+        end
+        while q < buf:len() and buf:char_class(q, WORD) == 'word' do
+            q = buf:right(q)
+        end
         rs[primary] = { anchor = p, head = q }
         return set(rs, primary)
     end
     -- Rust's regex takes any escaped punctuation but < and >.
-    local literal = buf:slice(from(r), to(r)):gsub('%p', function(c) return (c == '<' or c == '>') and c or '\\' .. c end)
+    local literal = buf:slice(from(r), to(r))
+        :gsub('%p', function(c) return (c == '<' or c == '>') and c or '\\' .. c end)
     local s = search(literal, to(r), 1, '')
     if not s or s.from == from(r) then return end
     table.insert(rs, { anchor = s.from, head = s.to })
@@ -899,11 +1001,18 @@ local function command_mode(text)
         goto_line(arg)
     elseif cmd == 'replaceall' then
         local search_text, value = arg:match('^"(.-)"%s+"(.-)"$')
-        if not search_text then search_text, value = arg:match('^(%S+)%s+(%S*)$') end
-        if not search_text then message = 'Usage: replaceall "search" "value"' return end
+        if not search_text then
+            search_text, value = arg:match('^(%S+)%s+(%S*)$')
+        end
+        if not search_text then
+            message = 'Usage: replaceall "search" "value"'
+            return
+        end
         local spans = yield({ 'search', doc.buf, '(?m)' .. search_text })
         local changes = {}
-        for _, s in ipairs(spans or {}) do table.insert(changes, { s.from, s.to, value }) end
+        for _, s in ipairs(spans or {}) do
+            table.insert(changes, { s.from, s.to, value })
+        end
         doc.history:edit(changes, doc.sel)
         message = 'Replaced ' .. #changes .. ' occurrences of ' .. search_text
     elseif cmd then
@@ -920,35 +1029,69 @@ commands = {
     CursorPageDown = function() vertical(screen.height, false) end,
     SelectPageUp = function() vertical(-screen.height, true) end,
     SelectPageDown = function() vertical(screen.height, true) end,
-    CursorLeft = function() horizontal(function(buf, p) return buf:left(p) end, from, false) end,
-    CursorRight = function() horizontal(function(buf, p) return buf:right(p) end, to, false) end,
-    SelectLeft = function() horizontal(function(buf, p) return buf:left(p) end, from, true) end,
-    SelectRight = function() horizontal(function(buf, p) return buf:right(p) end, to, true) end,
+    CursorLeft = function()
+        horizontal(function(buf, p) return buf:left(p) end, from, false)
+    end,
+    CursorRight = function()
+        horizontal(function(buf, p) return buf:right(p) end, to, false)
+    end,
+    SelectLeft = function()
+        horizontal(function(buf, p) return buf:left(p) end, from, true)
+    end,
+    SelectRight = function()
+        horizontal(function(buf, p) return buf:right(p) end, to, true)
+    end,
     WordLeft = function() horizontal(word_left, from, false) end,
     WordRight = function() horizontal(word_right, to, false) end,
     SelectWordLeft = function() horizontal(word_left, from, true) end,
     SelectWordRight = function() horizontal(word_right, to, true) end,
-    StartOfTextToggle = function() each(function(r) return start_of_text(doc.buf, r.head) end) end,
-    SelectToStartOfTextToggle = function() each(function(r) return start_of_text(doc.buf, r.head) end, true) end,
-    StartOfText = function() each(function(r) return doc.buf:first_non_ws(r.head) end) end,
-    EndOfLine = function() each(function(r) return doc.buf:line_end_of(r.head) end) end,
-    SelectToEndOfLine = function() each(function(r) return doc.buf:line_end_of(r.head) end, true) end,
+    StartOfTextToggle = function()
+        each(function(r) return start_of_text(doc.buf, r.head) end)
+    end,
+    SelectToStartOfTextToggle = function()
+        each(function(r) return start_of_text(doc.buf, r.head) end, true)
+    end,
+    StartOfText = function()
+        each(function(r) return doc.buf:first_non_ws(r.head) end)
+    end,
+    EndOfLine = function()
+        each(function(r) return doc.buf:line_end_of(r.head) end)
+    end,
+    SelectToEndOfLine = function()
+        each(function(r) return doc.buf:line_end_of(r.head) end, true)
+    end,
     CursorStart = function() set({ { anchor = 0, head = 0 } }) end,
     CursorEnd = function() set({ { anchor = doc.buf:len(), head = doc.buf:len() } }) end,
-    SelectToStart = function() each(function() return 0 end, true) end,
-    SelectToEnd = function() each(function() return doc.buf:len() end, true) end,
-    ParagraphPrevious = function() each(function(r) return paragraph(doc.buf, r.head, -1) end) end,
-    ParagraphNext = function() each(function(r) return paragraph(doc.buf, r.head, 1) end) end,
+    SelectToStart = function()
+        each(function() return 0 end, true)
+    end,
+    SelectToEnd = function()
+        each(function() return doc.buf:len() end, true)
+    end,
+    ParagraphPrevious = function()
+        each(function(r) return paragraph(doc.buf, r.head, -1) end)
+    end,
+    ParagraphNext = function()
+        each(function(r) return paragraph(doc.buf, r.head, 1) end)
+    end,
     SelectAll = function() set({ { anchor = 0, head = doc.buf:len() } }) end,
 
     InsertNewline = function()
         insert(function(r) return '\n' .. indent_of(doc.buf, from(r)) end)
     end,
-    Backspace = function() delete(function(p) return doc.buf:left(p), p end) end,
-    Delete = function() delete(function(p) return p, doc.buf:right(p) end) end,
-    DeleteWordLeft = function() delete(function(p) return word_left(doc.buf, p), p end) end,
+    Backspace = function()
+        delete(function(p) return doc.buf:left(p), p end)
+    end,
+    Delete = function()
+        delete(function(p) return p, doc.buf:right(p) end)
+    end,
+    DeleteWordLeft = function()
+        delete(function(p) return word_left(doc.buf, p), p end)
+    end,
     InsertTab = function()
-        if selected() then return each_line(function(bol) return { bol, bol, '\t' } end) end
+        if selected() then
+            return each_line(function(bol) return { bol, bol, '\t' } end)
+        end
         insert('\t')
     end,
     OutdentSelection = function() each_line(outdent) end,
@@ -985,11 +1128,19 @@ commands = {
     end,
     Undo = function()
         local rs, primary = doc.history:undo()
-        if rs then set(rs, primary) else message = 'Nothing to undo' end
+        if rs then
+            set(rs, primary)
+        else
+            message = 'Nothing to undo'
+        end
     end,
     Redo = function()
         local rs, primary = doc.history:redo()
-        if rs then set(rs, primary) else message = 'Nothing to redo' end
+        if rs then
+            set(rs, primary)
+        else
+            message = 'Nothing to redo'
+        end
     end,
 
     Save = function() save() end,
@@ -1007,18 +1158,27 @@ commands = {
     end,
     PreviousTab = function()
         for i, d in ipairs(docs) do
-            if d == doc then doc = docs[(i - 2) % #docs + 1] return end
+            if d == doc then
+                doc = docs[(i - 2) % #docs + 1]
+                return
+            end
         end
     end,
     NextTab = function()
         for i, d in ipairs(docs) do
-            if d == doc then doc = docs[i % #docs + 1] return end
+            if d == doc then
+                doc = docs[i % #docs + 1]
+                return
+            end
         end
     end,
     SpawnMultiCursor = spawn_cursor,
     RemoveMultiCursor = function()
         local rs = ranges()
-        if #rs > 1 then table.remove(rs) set(rs, #rs) end
+        if #rs > 1 then
+            table.remove(rs)
+            set(rs, #rs)
+        end
     end,
     RemoveAllMultiCursors = function()
         local r = doc.sel.ranges[doc.sel.primary]
@@ -1033,32 +1193,77 @@ commands = {
 
 -- defaults_other.go, in Helix's names for keys.
 local keys = keymap.map({
-    { 'up', 'CursorUp' }, { 'down', 'CursorDown' }, { 'left', 'CursorLeft' }, { 'right', 'CursorRight' },
-    { 'S-up', 'SelectUp' }, { 'S-down', 'SelectDown' }, { 'S-left', 'SelectLeft' }, { 'S-right', 'SelectRight' },
-    { 'C-left A-b', 'WordLeft' }, { 'C-right A-f', 'WordRight' },
-    { 'S-C-left', 'SelectWordLeft' }, { 'S-C-right', 'SelectWordRight' },
-    { 'A-up', 'MoveLinesUp' }, { 'A-down', 'MoveLinesDown' },
-    { 'A-left home', 'StartOfTextToggle' }, { 'A-right end A-e', 'EndOfLine' }, { 'A-a', 'StartOfText' },
-    { 'S-A-left S-home', 'SelectToStartOfTextToggle' }, { 'S-A-right S-end', 'SelectToEndOfLine' },
-    { 'C-up C-home', 'CursorStart' }, { 'C-down C-end', 'CursorEnd' },
-    { 'S-C-up S-C-home', 'SelectToStart' }, { 'S-C-down S-C-end', 'SelectToEnd' },
-    { 'A-{', 'ParagraphPrevious' }, { 'A-}', 'ParagraphNext' },
-    { 'ret', 'InsertNewline' }, { 'backspace C-h', 'Backspace' }, { 'A-backspace', 'DeleteWordLeft' },
-    { 'tab', 'InsertTab' }, { 'S-tab', 'OutdentSelection' }, { 'del', 'Delete' },
-    { 'C-o', 'OpenFile' }, { 'C-s F2', 'Save' }, { 'C-f F3 F7', 'Find' },
-    { 'C-n', 'FindNext' }, { 'C-p', 'FindPrevious' },
-    { 'C-z', 'Undo' }, { 'C-y', 'Redo' },
-    { 'C-c', 'Copy' }, { 'C-x', 'Cut' }, { 'C-k', 'CutLine' }, { 'C-d', 'Duplicate' }, { 'C-v', 'Paste' },
-    { 'C-a', 'SelectAll' }, { 'C-t', 'AddTab' }, { 'A-,', 'PreviousTab' }, { 'A-.', 'NextTab' },
-    { 'pageup', 'CursorPageUp' }, { 'pagedown', 'CursorPageDown' },
-    { 'S-pageup', 'SelectPageUp' }, { 'S-pagedown', 'SelectPageDown' },
-    { 'C-r', 'ToggleRuler' }, { 'C-l', 'GotoLine' }, { 'C-q F4 F10', 'Quit' }, { 'C-e', 'CommandMode' },
+    { 'up', 'CursorUp' },
+    { 'down', 'CursorDown' },
+    { 'left', 'CursorLeft' },
+    { 'right', 'CursorRight' },
+    { 'S-up', 'SelectUp' },
+    { 'S-down', 'SelectDown' },
+    { 'S-left', 'SelectLeft' },
+    { 'S-right', 'SelectRight' },
+    { 'C-left A-b', 'WordLeft' },
+    { 'C-right A-f', 'WordRight' },
+    { 'S-C-left', 'SelectWordLeft' },
+    { 'S-C-right', 'SelectWordRight' },
+    { 'A-up', 'MoveLinesUp' },
+    { 'A-down', 'MoveLinesDown' },
+    { 'A-left home', 'StartOfTextToggle' },
+    { 'A-right end A-e', 'EndOfLine' },
+    { 'A-a', 'StartOfText' },
+    { 'S-A-left S-home', 'SelectToStartOfTextToggle' },
+    { 'S-A-right S-end', 'SelectToEndOfLine' },
+    { 'C-up C-home', 'CursorStart' },
+    { 'C-down C-end', 'CursorEnd' },
+    { 'S-C-up S-C-home', 'SelectToStart' },
+    { 'S-C-down S-C-end', 'SelectToEnd' },
+    { 'A-{', 'ParagraphPrevious' },
+    { 'A-}', 'ParagraphNext' },
+    { 'ret', 'InsertNewline' },
+    { 'backspace C-h', 'Backspace' },
+    { 'A-backspace', 'DeleteWordLeft' },
+    { 'tab', 'InsertTab' },
+    { 'S-tab', 'OutdentSelection' },
+    { 'del', 'Delete' },
+    { 'C-o', 'OpenFile' },
+    { 'C-s F2', 'Save' },
+    { 'C-f F3 F7', 'Find' },
+    { 'C-n', 'FindNext' },
+    { 'C-p', 'FindPrevious' },
+    { 'C-z', 'Undo' },
+    { 'C-y', 'Redo' },
+    { 'C-c', 'Copy' },
+    { 'C-x', 'Cut' },
+    { 'C-k', 'CutLine' },
+    { 'C-d', 'Duplicate' },
+    { 'C-v', 'Paste' },
+    { 'C-a', 'SelectAll' },
+    { 'C-t', 'AddTab' },
+    { 'A-,', 'PreviousTab' },
+    { 'A-.', 'NextTab' },
+    { 'pageup', 'CursorPageUp' },
+    { 'pagedown', 'CursorPageDown' },
+    { 'S-pageup', 'SelectPageUp' },
+    { 'S-pagedown', 'SelectPageDown' },
+    { 'C-r', 'ToggleRuler' },
+    { 'C-l', 'GotoLine' },
+    { 'C-q F4 F10', 'Quit' },
+    { 'C-e', 'CommandMode' },
     { 'esc', 'Escape' },
-    { 'A-n', 'SpawnMultiCursor' }, { 'A-p', 'RemoveMultiCursor' }, { 'A-c', 'RemoveAllMultiCursors' },
+    { 'A-n', 'SpawnMultiCursor' },
+    { 'A-p', 'RemoveMultiCursor' },
+    { 'A-c', 'RemoveAllMultiCursors' },
 })
 
-local VERTICAL = { CursorUp = true, CursorDown = true, SelectUp = true, SelectDown = true,
-    CursorPageUp = true, CursorPageDown = true, SelectPageUp = true, SelectPageDown = true }
+local VERTICAL = {
+    CursorUp = true,
+    CursorDown = true,
+    SelectUp = true,
+    SelectDown = true,
+    CursorPageUp = true,
+    CursorPageDown = true,
+    SelectPageUp = true,
+    SelectPageDown = true,
+}
 
 -- MousePress, MouseDrag, MouseMultiCursor and the wheel. A click on a tab goes to it.
 local function on_mouse(m)
@@ -1080,7 +1285,10 @@ local function on_mouse(m)
     local n = math.min(doc.view:top() + m.y - layout.top_y, buf:line_count() - 1)
     local pos = buf:byte_of(n, math.max(m.x - layout.gutter, 0) + doc.left, TABSIZE)
     doc.scrolled, goal = false, nil
-    if typing then doc.history:commit() typing = false end
+    if typing then
+        doc.history:commit()
+        typing = false
+    end
     local rs, primary = ranges()
     if m.action == 'press' and m.ctrl then
         table.insert(rs, { anchor = pos, head = pos })
@@ -1098,7 +1306,10 @@ local function handle(key)
     local command = keys[keymap.name(key)]
     if command then
         if not VERTICAL[command] then goal = nil end
-        if typing then doc.history:commit() typing = false end
+        if typing then
+            doc.history:commit()
+            typing = false
+        end
         message = nil
         -- A command that fails says so and leaves the editor, and what isn't saved, alone.
         local ok, err = pcall(commands[command])
@@ -1114,13 +1325,21 @@ end
 return function()
     for _, path in ipairs(gauchito.argv) do
         local d, err = open(path)
-        if d then table.insert(docs, d) else message = err end
+        if d then
+            table.insert(docs, d)
+        else
+            message = err
+        end
     end
     if #docs == 0 then table.insert(docs, new_doc(File.new(gauchito.buf.new()))) end
     doc = docs[1]
     gauchito.mouse(true)
     while not quit do
         local event = next_event(true)
-        if event.kind == 'mouse' then on_mouse(event) else handle(event) end
+        if event.kind == 'mouse' then
+            on_mouse(event)
+        else
+            handle(event)
+        end
     end
 end

@@ -29,7 +29,9 @@ do
         local inner = math.max(f.w - 2, 0)
         f:clear()
         f:text(0, 0, '┌' .. title .. string.rep('─', inner - width(title)) .. '┐')
-        for y = 1, f.h - 2 do f:text(0, y, '│' .. string.rep(' ', inner) .. '│') end
+        for y = 1, f.h - 2 do
+            f:text(0, y, '│' .. string.rep(' ', inner) .. '│')
+        end
         if f.h > 1 then f:text(0, f.h - 1, '└' .. string.rep('─', inner) .. '┘') end
         return f:region(1, 1, inner, math.max(f.h - 2, 0))
     end
@@ -73,11 +75,16 @@ do
             if opts.number then opts.number(f:region(0, y, gw, 1), n, k) end
             local w = math.max(k == #rows and text.w - row.x or row.to - row.from, 0)
             local spans = opts.spans and opts.spans(n)
-            local x = text:line(row.x, y, w, buf, n, row.from + left, view.tab_width, spans, n == line and opts.at or nil)
-            if x then cx, cy = gw + x, y end
+            local x =
+                text:line(row.x, y, w, buf, n, row.from + left, view.tab_width, spans, n == line and opts.at or nil)
+            if x then
+                cx, cy = gw + x, y
+            end
             if opts.decorate then opts.decorate(text, n, k, row, y) end
             k = k + 1
-            if k > #rows then n, k = n + 1, 1 end
+            if k > #rows then
+                n, k = n + 1, 1
+            end
         end
         return cx, cy
     end
@@ -94,7 +101,8 @@ do
     -- and a char carries its own shift, so shift-a is `A` and shift-tab is `S-tab`.
     function keymap.name(key)
         local base = key.code == 'char' and (key.ch == '-' and 'minus' or key.ch)
-            or BASES[key.code] or key.code:gsub('^f(%d)', 'F%1')
+            or BASES[key.code]
+            or key.code:gsub('^f(%d)', 'F%1')
         return (key.shift and key.code ~= 'char' and 'S-' or '')
             .. (key.alt and 'A-' or '')
             .. (key.ctrl and 'C-' or '')
@@ -107,7 +115,9 @@ do
     function keymap.menu(title, entries, sticky)
         local node = { title = title, entries = entries, map = {}, sticky = sticky }
         for _, entry in ipairs(entries) do
-            for name in entry[1]:gmatch('%S+') do node.map[name] = entry end
+            for name in entry[1]:gmatch('%S+') do
+                node.map[name] = entry
+            end
         end
         return node
     end
@@ -117,7 +127,9 @@ do
         local entries = {}
         local replaced = {}
         for _, entry in ipairs(over.entries) do
-            for name in entry[1]:gmatch('%S+') do replaced[name] = entry end
+            for name in entry[1]:gmatch('%S+') do
+                replaced[name] = entry
+            end
         end
         for _, entry in ipairs(base.entries) do
             local first = entry[1]:match('%S+')
@@ -150,7 +162,9 @@ do
         local items = {}
         for _, entry in ipairs(node.entries) do
             local names = {}
-            for name in entry[1]:gmatch('%S+') do table.insert(names, name) end
+            for name in entry[1]:gmatch('%S+') do
+                table.insert(names, name)
+            end
             local text = is_menu(entry[2]) and entry[2].title or describe(entry[2])
             table.insert(items, { label(names), text })
         end
@@ -166,9 +180,7 @@ do
     local Reader = {}
     Reader.__index = Reader
 
-    function keymap.reader(opts)
-        return setmetatable({ count_keys = opts and opts.count }, Reader)
-    end
+    function keymap.reader(opts) return setmetatable({ count_keys = opts and opts.count }, Reader) end
 
     function Reader:reset()
         self.typed, self.keys, self.node, self.count, self.counting = nil, nil, nil, nil, nil
@@ -261,14 +273,29 @@ do
     end
 
     local KEYS = {
-        esc = 'cancel', ['C-c'] = 'cancel', ret = 'accept',
-        backspace = 'delete_back', ['C-h'] = 'delete_back',
-        ['C-w'] = 'delete_word', ['A-backspace'] = 'delete_word',
-        ['C-u'] = 'delete_start', ['C-k'] = 'delete_end',
-        left = 'left', ['C-b'] = 'left', right = 'right', ['C-f'] = 'right',
-        home = 'start', ['C-a'] = 'start', ['end'] = 'end', ['C-e'] = 'end',
-        up = 'older', ['C-p'] = 'older', down = 'newer', ['C-n'] = 'newer',
-        tab = 'next', ['S-tab'] = 'previous',
+        esc = 'cancel',
+        ['C-c'] = 'cancel',
+        ret = 'accept',
+        backspace = 'delete_back',
+        ['C-h'] = 'delete_back',
+        ['C-w'] = 'delete_word',
+        ['A-backspace'] = 'delete_word',
+        ['C-u'] = 'delete_start',
+        ['C-k'] = 'delete_end',
+        left = 'left',
+        ['C-b'] = 'left',
+        right = 'right',
+        ['C-f'] = 'right',
+        home = 'start',
+        ['C-a'] = 'start',
+        ['end'] = 'end',
+        ['C-e'] = 'end',
+        up = 'older',
+        ['C-p'] = 'older',
+        down = 'newer',
+        ['C-n'] = 'newer',
+        tab = 'next',
+        ['S-tab'] = 'previous',
     }
 
     local ACTIONS = {
@@ -284,8 +311,12 @@ do
         end,
         delete_start = function(p) p:edit(p.text:sub(p.pos + 1), 0) end,
         delete_end = function(p) p:edit(p.text:sub(1, p.pos), p.pos) end,
-        left = function(p) if p.pos > 0 then p.pos = back(p.text, p.pos) end end,
-        right = function(p) if p.pos < #p.text then p.pos = forward(p.text, p.pos) end end,
+        left = function(p)
+            if p.pos > 0 then p.pos = back(p.text, p.pos) end
+        end,
+        right = function(p)
+            if p.pos < #p.text then p.pos = forward(p.text, p.pos) end
+        end,
         start = function(p) p.pos = 0 end,
         ['end'] = function(p) p.pos = #p.text end,
         older = function(p) p:browse(-1) end,
@@ -334,12 +365,19 @@ do
     Picker.__index = Picker
 
     function Picker.new(opts)
-        local p = setmetatable({ query = '', items = opts.items or {}, search = opts.search, columns = opts.columns, page = 1 }, Picker)
+        local p = setmetatable(
+            { query = '', items = opts.items or {}, search = opts.search, columns = opts.columns, page = 1 },
+            Picker
+        )
         if p.columns then
             local primary = p.columns[opts.primary or 1]
-            for _, item in ipairs(p.items) do item.label = primary.text(item) end
+            for _, item in ipairs(p.items) do
+                item.label = primary.text(item)
+            end
             p.widths = {}
-            for i, column in ipairs(p.columns) do p.widths[i] = gauchito.width(column.name) end
+            for i, column in ipairs(p.columns) do
+                p.widths[i] = gauchito.width(column.name)
+            end
         end
         if not p.search then p.matcher = Picker.matcher(p.items, opts.paths) end
         p:filter()
@@ -348,7 +386,9 @@ do
 
     function Picker.matcher(items, paths)
         local labels = {}
-        for i, item in ipairs(items) do labels[i] = item.label end
+        for i, item in ipairs(items) do
+            labels[i] = item.label
+        end
         return gauchito.matcher.new(labels, { paths = paths })
     end
 
@@ -406,7 +446,9 @@ do
     -- One row of cells, each padded to its column.
     function Picker:row(cell)
         local cells = {}
-        for i, column in ipairs(self.columns) do cells[i] = ui.pad(cell(column), self.widths[i]) end
+        for i, column in ipairs(self.columns) do
+            cells[i] = ui.pad(cell(column), self.widths[i])
+        end
         return table.concat(cells, ' ')
     end
 
@@ -420,7 +462,9 @@ do
         local top = self.columns and #self.columns > 1 and 3 or 2
         local rows = f:region(0, top, f.w, math.max(f.h - top, 0))
         self.page = math.max(rows.h, 1)
-        local function text(item) return self.columns and self:row(function(c) return c.text(item) end) or item.label end
+        local function text(item)
+            return self.columns and self:row(function(c) return c.text(item) end) or item.label
+        end
         if self.columns then
             -- The rows on screen widen the columns first, so every row of this frame lines up.
             ui.list(rows, #self.matches, self.cursor, self.offset, function(_, i)
@@ -430,9 +474,20 @@ do
             end)
             if top == 3 then f:text(0, 2, '   ' .. self:row(function(c) return c.name end)) end
         end
-        self.offset = ui.list(rows, #self.matches, self.cursor, self.offset, function(r, i, chosen)
-            r:text(0, 0, ui.pad(' ' .. (chosen and '> ' or '  ') .. text(self.matches[i]), r.w), chosen and style or nil)
-        end)
+        self.offset = ui.list(
+            rows,
+            #self.matches,
+            self.cursor,
+            self.offset,
+            function(r, i, chosen)
+                r:text(
+                    0,
+                    0,
+                    ui.pad(' ' .. (chosen and '> ' or '  ') .. text(self.matches[i]), r.w),
+                    chosen and style or nil
+                )
+            end
+        )
         return 1 + gauchito.width(self.query), 0
     end
 end
@@ -465,7 +520,9 @@ do
 
     local function apply(buf, list, by)
         local splices = {}
-        for i, c in ipairs(list) do splices[i] = gauchito.splice.new(c[1], c[2], c[3]) end
+        for i, c in ipairs(list) do
+            splices[i] = gauchito.splice.new(c[1], c[2], c[3])
+        end
         buf:apply(splices, by)
     end
 
@@ -475,7 +532,9 @@ do
     function History:edit(changes, by)
         if #changes == 0 then return {}, {} end
         local order = {}
-        for i = 1, #changes do order[i] = i end
+        for i = 1, #changes do
+            order[i] = i
+        end
         table.sort(order, function(a, b) return changes[a][1] < changes[b][1] end)
         local inverse, spans, delta = {}, {}, 0
         for k, i in ipairs(order) do
@@ -486,9 +545,7 @@ do
             delta = delta + #c[3] - (c[2] - c[1])
         end
         local first = not self.open
-        if first then
-            self.open = { before = self.sel.ranges, primary = self.sel.primary, steps = {} }
-        end
+        if first then self.open = { before = self.sel.ranges, primary = self.sel.primary, steps = {} } end
         table.insert(self.open.steps, { changes, inverse })
         apply(self.buf, changes, by)
         if first then
@@ -497,10 +554,14 @@ do
             local chosen = order[1]
             for i, c in ipairs(changes) do
                 -- Range::overlaps: both start at one place, or each starts before the other ends.
-                if c[1] == lo or (c[2] > lo and hi > c[1]) then chosen = i break end
+                if c[1] == lo or (c[2] > lo and hi > c[1]) then
+                    chosen = i
+                    break
+                end
             end
             local span = spans[chosen]
-            self.open.at = self.buf:mark(self.ns, { { from = span[1], to = span[2], gravity = { 'left', 'right' } } })[1]
+            self.open.at =
+                self.buf:mark(self.ns, { { from = span[1], to = span[2], gravity = { 'left', 'right' } } })[1]
         end
         return spans, inverse
     end
@@ -530,7 +591,9 @@ do
         self:commit()
         local step = self.steps[self.index]
         if not step then return nil end
-        for i = #step.steps, 1, -1 do apply(self.buf, step.steps[i][2]) end
+        for i = #step.steps, 1, -1 do
+            apply(self.buf, step.steps[i][2])
+        end
         self.index = self.index - 1
         return step.before, step.primary
     end
@@ -539,7 +602,9 @@ do
         self:commit()
         local step = self.steps[self.index + 1]
         if not step then return nil end
-        for _, s in ipairs(step.steps) do apply(self.buf, s[1]) end
+        for _, s in ipairs(step.steps) do
+            apply(self.buf, s[1])
+        end
         self.index = self.index + 1
         return step.after, step.after_primary
     end
@@ -639,9 +704,7 @@ do
             local start, ww = pos, 0
             while true do
                 if vis + ww >= w then
-                    if ww > max_wrap then
-                        break
-                    end
+                    if ww > max_wrap then break end
                     new_row(buf:col_of(start, tw))
                 end
                 if pos >= eol then break end
@@ -813,14 +876,23 @@ do
     -- Brackets that nest, Helix's BRACKETS (helix-core/src/match_brackets.rs); `matching` and
     -- `surrounding` read them, and a config may change them.
     TextObject.pairs = {
-        ['('] = ')', ['['] = ']', ['{'] = '}', ['<'] = '>',
-        ['‘'] = '’', ['“'] = '”', ['«'] = '»', ['「'] = '」', ['（'] = '）',
+        ['('] = ')',
+        ['['] = ']',
+        ['{'] = '}',
+        ['<'] = '>',
+        ['‘'] = '’',
+        ['“'] = '”',
+        ['«'] = '»',
+        ['「'] = '」',
+        ['（'] = '）',
     }
     -- The chars besides letters and digits that `word` takes as part of a word.
     TextObject.word_chars = '_'
     -- Helix's PAIRS: the brackets and the quotes, which don't nest.
     TextObject.closest_pairs = { ['"'] = '"', ["'"] = "'", ['`'] = '`' }
-    for opener, closer in pairs(TextObject.pairs) do TextObject.closest_pairs[opener] = closer end
+    for opener, closer in pairs(TextObject.pairs) do
+        TextObject.closest_pairs[opener] = closer
+    end
 
     function TextObject.matching(buf, pos)
         local ch = buf:char(pos)
@@ -834,14 +906,22 @@ do
         if closer then
             while at < buf:len() do
                 local c = buf:char(at)
-                if c == ch then depth = depth + 1 elseif c == closer then depth = depth - 1 end
+                if c == ch then
+                    depth = depth + 1
+                elseif c == closer then
+                    depth = depth - 1
+                end
                 if depth == 0 then return at end
                 at = buf:right(at)
             end
         else
             while true do
                 local c = buf:char(at)
-                if c == ch then depth = depth + 1 elseif c == opener then depth = depth - 1 end
+                if c == ch then
+                    depth = depth + 1
+                elseif c == opener then
+                    depth = depth - 1
+                end
                 if depth == 0 then return at end
                 if at == 0 then return nil end
                 at = buf:left(at)
@@ -867,7 +947,10 @@ do
             local left
             local at = math.min(pos, buf:left(eol))
             while true do
-                if buf:char(at) == opener then left = at break end
+                if buf:char(at) == opener then
+                    left = at
+                    break
+                end
                 if at <= bol then break end
                 at = buf:left(at)
             end
@@ -887,7 +970,10 @@ do
                 depth = depth + 1
             elseif c == opener then
                 if depth == 0 then
-                    if skip == 0 then left = at break end
+                    if skip == 0 then
+                        left = at
+                        break
+                    end
                     skip = skip - 1
                 else
                     depth = depth - 1
@@ -945,15 +1031,23 @@ do
             return k == class
         end
         local s, e = pos, buf:right(pos)
-        while s > 0 and same(buf:left(s)) do s = buf:left(s) end
-        while e < buf:len() and same(e) do e = buf:right(e) end
+        while s > 0 and same(buf:left(s)) do
+            s = buf:left(s)
+        end
+        while e < buf:len() and same(e) do
+            e = buf:right(e)
+        end
         if not inside then
             local e2 = e
-            while e2 < buf:len() and buf:char_class(e2) == 'whitespace' do e2 = buf:right(e2) end
+            while e2 < buf:len() and buf:char_class(e2) == 'whitespace' do
+                e2 = buf:right(e2)
+            end
             if e2 > e then
                 e = e2
             else
-                while s > 0 and buf:char_class(buf:left(s)) == 'whitespace' do s = buf:left(s) end
+                while s > 0 and buf:char_class(buf:left(s)) == 'whitespace' do
+                    s = buf:left(s)
+                end
             end
         end
         return s, e
@@ -965,10 +1059,16 @@ do
         local blank = buf:line(n):match('^%s*$') ~= nil
         local first, last = n, n
         local function same(m) return (buf:line(m):match('^%s*$') ~= nil) == blank end
-        while first > 0 and same(first - 1) do first = first - 1 end
-        while last < last_line(buf) and same(last + 1) do last = last + 1 end
+        while first > 0 and same(first - 1) do
+            first = first - 1
+        end
+        while last < last_line(buf) and same(last + 1) do
+            last = last + 1
+        end
         if not inside then
-            while last < last_line(buf) and buf:line(last + 1):match('^%s*$') do last = last + 1 end
+            while last < last_line(buf) and buf:line(last + 1):match('^%s*$') do
+                last = last + 1
+            end
         end
         return buf:bol(first), line_start(buf, last + 1)
     end
@@ -1012,9 +1112,7 @@ do
     end
 
     -- A buffer with no file yet; it gets one on its first save with a path.
-    function File.new(buf)
-        return setmetatable({ buf = buf, stamp = false, saved = buf.version }, File)
-    end
+    function File.new(buf) return setmetatable({ buf = buf, stamp = false, saved = buf.version }, File) end
 
     function File:modified() return self.buf.version ~= self.saved end
 
@@ -1130,7 +1228,9 @@ local function settle() set(ranges()) end
 
 local function each(f)
     local rs, primary = ranges()
-    for i, r in ipairs(rs) do rs[i] = f(r, i) or r end
+    for i, r in ipairs(rs) do
+        rs[i] = f(r, i) or r
+    end
     set(rs, primary)
 end
 
@@ -1138,7 +1238,9 @@ local function fragment(r) return doc.buf:slice(from(r), to(r)) end
 
 local function fragments()
     local values = {}
-    for i, r in ipairs(doc.sel.ranges) do values[i] = fragment(r) end
+    for i, r in ipairs(doc.sel.ranges) do
+        values[i] = fragment(r)
+    end
     return values
 end
 
@@ -1162,7 +1264,10 @@ end
 
 local function graphemes(buf, p, q)
     local n = 0
-    while p < q do p = buf:right(p); n = n + 1 end
+    while p < q do
+        p = buf:right(p)
+        n = n + 1
+    end
     return n
 end
 
@@ -1204,7 +1309,11 @@ local function replace_each(f)
     end
     local spans = edit(changes)
     for i, s in ipairs(spans) do
-        if rs[i].head >= rs[i].anchor then rs[i] = range(s[1], s[2]) else rs[i] = range(s[2], s[1]) end
+        if rs[i].head >= rs[i].anchor then
+            rs[i] = range(s[1], s[2])
+        else
+            rs[i] = range(s[2], s[1])
+        end
     end
     set(rs, primary)
 end
@@ -1217,7 +1326,11 @@ local function indent_like(d, line)
     local lead = line:match('^[ \t]*')
     local cols = 0
     for i = 1, #lead do
-        if lead:sub(i, i) == ' ' then cols = cols + 1 else cols = cols + d.tw - cols % d.tw end
+        if lead:sub(i, i) == ' ' then
+            cols = cols + 1
+        else
+            cols = cols + d.tw - cols % d.tw
+        end
     end
     local unit = d.unit == '\t' and d.tw or #d.unit
     return d.unit:rep(cols // unit)
@@ -1254,7 +1367,9 @@ end
 local function new_doc(file)
     local buf, path = file.buf, file.path
     local d = {
-        file = file, buf = buf, sel = gauchito.selection.new(buf),
+        file = file,
+        buf = buf,
+        sel = gauchito.selection.new(buf),
         name = path and relative(path) or '[scratch]',
     }
     d.history = History.new(d.buf, d.sel)
@@ -1272,7 +1387,9 @@ local function focus(d)
     if doc and doc ~= d then
         commit()
         doc.accessed = true
-        for _, other in ipairs(docs) do other.previous = nil end
+        for _, other in ipairs(docs) do
+            other.previous = nil
+        end
         doc.previous = true
     end
     doc = d
@@ -1323,7 +1440,9 @@ local function trim(d)
         table.insert(changes, { span.from, span.to, '' })
     end
     local len, start = buf:len(), buf:len()
-    while start > 0 and buf:char(buf:left(start)):match('[\r\n]') do start = buf:left(start) end
+    while start > 0 and buf:char(buf:left(start)):match('[\r\n]') do
+        start = buf:left(start)
+    end
     if len - start > #d.newline then
         local cut = start + #d.newline
         local last = changes[#changes]
@@ -1383,7 +1502,9 @@ local function read_register(name)
         return fragments()
     elseif name == '#' then
         local values = {}
-        for i in ipairs(doc.sel.ranges) do values[i] = tostring(i) end
+        for i in ipairs(doc.sel.ranges) do
+            values[i] = tostring(i)
+        end
         return values
     elseif name == '_' then
         return {}
@@ -1466,7 +1587,9 @@ function jumplist.push()
         fell = fell + 1
     end
     local marks = {}
-    for i, r in ipairs(doc.sel.ranges) do marks[i] = { from = from(r), to = to(r), data = r.anchor > r.head } end
+    for i, r in ipairs(doc.sel.ranges) do
+        marks[i] = { from = from(r), to = to(r), data = r.anchor > r.head }
+    end
     table.insert(list, { doc = doc, ids = doc.buf:mark(JUMPS, marks), primary = doc.sel.primary })
     jumplist.current = #list
     return fell
@@ -1550,7 +1673,9 @@ local function infobox(f, title, items, text_width)
     local w = math.min((text_width or kw + 2 + tw) + 4, f.w)
     local y = math.max(f.h - #items - 4, 0)
     local inner = ui.box(f:region(f.w - w, y, w, math.min(#items + 2, f.h - y)), title)
-    for i = 1, inner.h do inner:text(1, i - 1, pad(items[i][1], kw) .. '  ' .. items[i][2]) end
+    for i = 1, inner.h do
+        inner:text(1, i - 1, pad(items[i][1], kw) .. '  ' .. items[i][2])
+    end
 end
 
 local function cursor_shape() return mode == 'insert' and INSERT_CURSOR or 'block' end
@@ -1639,7 +1764,15 @@ local function statusline(f, d, primary_cursor)
     local buf = d.buf
     local line = buf:line_at(primary_cursor)
     local col = graphemes(buf, buf:bol(line), primary_cursor) + 1
-    local left = ' ' .. MODES[mode] .. '  ' .. cwd_name .. ' ' .. d.name .. ' ' .. (d.branch or '') .. ' '
+    local left = ' '
+        .. MODES[mode]
+        .. '  '
+        .. cwd_name
+        .. ' '
+        .. d.name
+        .. ' '
+        .. (d.branch or '')
+        .. ' '
         .. (modified(d) and '[+]' or '   ')
     local right = string.format(' %d%% %d:%d ', (line + 1) * 100 // buf:line_count(), line + 1, col)
     ui.bar(f, f.h - 2, left, right)
@@ -1684,7 +1817,9 @@ local function draw_prompt(f)
     -- Columns at least 30 wide and a doc box 90 wide, like helix-term/src/ui/prompt.rs.
     if #list > 0 then
         local widest = 30
-        for _, item in ipairs(list) do widest = math.max(widest, width(item)) end
+        for _, item in ipairs(list) do
+            widest = math.max(widest, width(item))
+        end
         local cols = math.max(f.w // widest, 1)
         local cw = (f.w - cols) // cols
         local lines = math.min(math.ceil(#list / cols), 10, f.h - 1)
@@ -1698,7 +1833,9 @@ local function draw_prompt(f)
     end
     if p.doc and #p.doc > 0 and y - #p.doc - 2 >= 0 then
         local inner = ui.box(f:region(0, y - #p.doc - 2, math.min(90, f.w), #p.doc + 2))
-        for i, line in ipairs(p.doc) do inner:text(1, i - 1, line) end
+        for i, line in ipairs(p.doc) do
+            inner:text(1, i - 1, line)
+        end
     end
     local cx = p:draw(f:region(0, f.h - 1, f.w, 1))
     return cx, f.h - 1
@@ -1713,7 +1850,9 @@ local function render()
     follow_cursor()
     local primary = cursor(d.buf, d.sel.ranges[d.sel.primary])
     local cx, cy
-    if not picking then cx, cy = draw_text(f:region(0, 0, f.w, screen.height), d, gutter, primary) end
+    if not picking then
+        cx, cy = draw_text(f:region(0, 0, f.w, screen.height), d, gutter, primary)
+    end
     statusline(f, d, primary)
     if status then put(f, 0, f.h - 1, status.text) end
     if recording then put(f, f.w - 3, f.h - 1, '[' .. recording.register .. ']') end
@@ -1786,7 +1925,13 @@ end
 local function prompt(label, opts)
     opts = opts or {}
     histories[label] = histories[label] or {}
-    local p = Prompt.new({ label = label, text = opts.text, history = histories[label], complete = opts.complete, change = opts.change })
+    local p = Prompt.new({
+        label = label,
+        text = opts.text,
+        history = histories[label],
+        complete = opts.complete,
+        change = opts.change,
+    })
     prompting = p
     while true do
         p.doc = opts.doc and opts.doc(p.text) or nil
@@ -1877,7 +2022,11 @@ local function to_target(buf, forward, rule, long, anchor, head)
         local nxt = ahead(head)
         if not nxt then break end
         if prev == nil or reached(rule, long, prev, nxt) then
-            if head == start then anchor = head else break end
+            if head == start then
+                anchor = head
+            else
+                break
+            end
         end
         prev = nxt
         head = advance(head)
@@ -1889,9 +2038,17 @@ local function word_move(buf, r, count, forward, rule, long)
     if (not forward and r.head == 0) or (forward and r.head == buf:len()) then return r end
     local a, h
     if forward then
-        if r.anchor < r.head then a, h = buf:left(r.head), r.head else a, h = r.head, buf:right(r.head) end
+        if r.anchor < r.head then
+            a, h = buf:left(r.head), r.head
+        else
+            a, h = r.head, buf:right(r.head)
+        end
     else
-        if r.anchor < r.head then a, h = r.head, buf:left(r.head) else a, h = buf:right(r.head), r.head end
+        if r.anchor < r.head then
+            a, h = r.head, buf:left(r.head)
+        else
+            a, h = buf:right(r.head), r.head
+        end
     end
     for _ = 1, count do
         local na, nh = to_target(buf, forward, rule, long, a, h)
@@ -1934,12 +2091,16 @@ end
 
 both('move_char_left', 'extend_char_left', 'Move left', 'Extend left', function(buf, r, cx)
     local pos = cursor(buf, r)
-    for _ = 1, cx.count do pos = buf:left(pos) end
+    for _ = 1, cx.count do
+        pos = buf:left(pos)
+    end
     return pos
 end)
 both('move_char_right', 'extend_char_right', 'Move right', 'Extend right', function(buf, r, cx)
     local pos = cursor(buf, r)
-    for _ = 1, cx.count do pos = buf:right(pos) end
+    for _ = 1, cx.count do
+        pos = buf:right(pos)
+    end
     return pos
 end)
 
@@ -1984,9 +2145,11 @@ local words = {
     { 'next_long_word_end', 'end of next long word', true, 'end', true },
 }
 for _, w in ipairs(words) do
-    motion('move_' .. w[1], 'Move to ' .. w[2], function(buf, r, cx)
-        return word_move(buf, r, cx.count, w[3], w[4], w[5])
-    end)
+    motion(
+        'move_' .. w[1],
+        'Move to ' .. w[2],
+        function(buf, r, cx) return word_move(buf, r, cx.count, w[3], w[4], w[5]) end
+    )
     motion('extend_' .. w[1], 'Extend to ' .. w[2], function(buf, r, cx)
         local moved = word_move(buf, r, cx.count, w[3], w[4], w[5])
         return put_cursor(buf, r, cursor(buf, moved), true)
@@ -2011,7 +2174,10 @@ local function find_char(name, doc_text, forward, till, extend)
                     for _ = 1, cx.count do
                         found = nil
                         while at < buf:len() do
-                            if hit(at) then found = at break end
+                            if hit(at) then
+                                found = at
+                                break
+                            end
                             at = buf:right(at)
                         end
                         if not found then break end
@@ -2026,7 +2192,10 @@ local function find_char(name, doc_text, forward, till, extend)
                         found = nil
                         while at > 0 do
                             at = buf:left(at)
-                            if hit(at) then found = at break end
+                            if hit(at) then
+                                found = at
+                                break
+                            end
                         end
                         if not found then break end
                     end
@@ -2051,26 +2220,43 @@ find_char('extend_till_prev_char', 'Extend till previous occurrence of char', fa
 find_char('extend_prev_char', 'Extend to previous occurrence of char', false, false, true)
 
 command('repeat_last_motion', 'Repeat last motion', function(cx)
-    if type(last_motion) == 'function' then last_motion()
-    elseif last_motion then commands[last_motion].fn(cx) end
+    if type(last_motion) == 'function' then
+        last_motion()
+    elseif last_motion then
+        commands[last_motion].fn(cx)
+    end
 end)
 
-both('goto_line_start', 'extend_to_line_start', 'Goto line start', 'Extend to line start', function(buf, r)
-    return buf:line_start_of(cursor(buf, r))
-end)
+both(
+    'goto_line_start',
+    'extend_to_line_start',
+    'Goto line start',
+    'Extend to line start',
+    function(buf, r) return buf:line_start_of(cursor(buf, r)) end
+)
 both('goto_line_end', 'extend_to_line_end', 'Goto line end', 'Extend to line end', function(buf, r)
     local c = cursor(buf, r)
     return math.max(buf:left(buf:line_end_of(c)), buf:line_start_of(c))
 end)
-both('goto_first_nonwhitespace', 'extend_to_first_nonwhitespace', 'Goto first non-blank in line',
-    'Extend to first non-blank in line', function(buf, r)
+both(
+    'goto_first_nonwhitespace',
+    'extend_to_first_nonwhitespace',
+    'Goto first non-blank in line',
+    'Extend to first non-blank in line',
+    function(buf, r)
         local c = cursor(buf, r)
         local first = buf:first_non_ws(c)
         if first == buf:line_end_of(c) then return c end
         return first
-    end)
-both('goto_line_end_newline', 'extend_to_line_end_newline', 'Goto newline at line end', 'Extend to line end',
-    function(buf, r) return buf:line_end_of(cursor(buf, r)) end)
+    end
+)
+both(
+    'goto_line_end_newline',
+    'extend_to_line_end_newline',
+    'Goto newline at line end',
+    'Extend to line end',
+    function(buf, r) return buf:line_end_of(cursor(buf, r)) end
+)
 
 local function goto_line(cx, extend)
     local buf = doc.buf
@@ -2123,7 +2309,11 @@ command('extend_to_column', 'Extend to column', goto_column(true))
 local function goto_window(where)
     return function(cx)
         local d = doc
-        local row = ({ top = margin() + cx.count - 1, center = screen.height // 2, bottom = screen.height - 1 - margin() })[where]
+        local row = ({
+            top = margin() + cx.count - 1,
+            center = screen.height // 2,
+            bottom = screen.height - 1 - margin(),
+        })[where]
         local n, k = d.view:from_top(row)
         each(function(r) return put_cursor(d.buf, r, d.view:byte_at(n, k, 0), mode == 'select') end)
     end
@@ -2188,7 +2378,9 @@ local function label_words(d)
             local p1 = buf:left(fwd.head)
             if fwd.head > 0 and p1 > 0 and word(p1) and word(buf:left(p1)) then
                 local a = fwd.anchor
-                while a < fwd.head and not word(a) do a = buf:right(a) end
+                while a < fwd.head and not word(a) do
+                    a = buf:right(a)
+                end
                 fwd = range(a, fwd.head)
                 table.insert(found, fwd)
                 changed = true
@@ -2199,7 +2391,9 @@ local function label_words(d)
             rev = word_move(buf, rev, 1, false, 'end', false)
             if word(rev.head) and word(buf:right(rev.head)) then
                 local a = rev.anchor
-                while a > rev.head and not word(buf:left(a)) do a = buf:left(a) end
+                while a > rev.head and not word(buf:left(a)) do
+                    a = buf:left(a)
+                end
                 rev = range(a, rev.head)
                 table.insert(found, rev)
                 changed = true
@@ -2218,20 +2412,32 @@ local function goto_word(extend)
         labels = {}
         for i, r in ipairs(label_words(d)) do
             local a, b = (i - 1) // 26 + 1, (i - 1) % 26 + 1
-            table.insert(labels, { pos = from(r), range = r, text = alphabet:sub(a, a) .. alphabet:sub(b, b), typed = '' })
+            table.insert(
+                labels,
+                { pos = from(r), range = r, text = alphabet:sub(a, a) .. alphabet:sub(b, b), typed = '' }
+            )
         end
         pending = { keys = extend and 'gw' or 'gw' }
         local typed = ''
         for _ = 1, 2 do
             local ch = next_char()
-            if not ch then labels, pending = nil, nil return end
+            if not ch then
+                labels, pending = nil, nil
+                return
+            end
             typed = typed .. ch
             local kept = {}
             for _, l in ipairs(labels) do
-                if l.text:sub(1, #typed) == typed then l.typed = typed; table.insert(kept, l) end
+                if l.text:sub(1, #typed) == typed then
+                    l.typed = typed
+                    table.insert(kept, l)
+                end
             end
             labels = kept
-            if #labels == 0 then labels, pending = nil, nil return end
+            if #labels == 0 then
+                labels, pending = nil, nil
+                return
+            end
         end
         local target = labels[1].range
         labels, pending = nil, nil
@@ -2257,12 +2463,20 @@ local function paragraph(forward, extend)
             local n = buf:line_at(cursor(buf, r))
             for _ = 1, cx.count do
                 if forward then
-                    while n < last_line(buf) and not blank(n) do n = n + 1 end
-                    while n < last_line(buf) and blank(n) do n = n + 1 end
+                    while n < last_line(buf) and not blank(n) do
+                        n = n + 1
+                    end
+                    while n < last_line(buf) and blank(n) do
+                        n = n + 1
+                    end
                 else
                     if n > 0 then n = n - 1 end
-                    while n > 0 and blank(n) do n = n - 1 end
-                    while n > 0 and not blank(n - 1) do n = n - 1 end
+                    while n > 0 and blank(n) do
+                        n = n - 1
+                    end
+                    while n > 0 and not blank(n - 1) do
+                        n = n - 1
+                    end
                 end
             end
             local pos = buf:bol(n)
@@ -2299,9 +2513,7 @@ command('add_newline_below', 'Add newline below', add_newline(true))
 ---------------------------------------------------------------------------------------------------
 -- Modes
 
-local function enter_insert()
-    mode = 'insert'
-end
+local function enter_insert() mode = 'insert' end
 
 command('normal_mode', 'Enter normal mode', function()
     if mode == 'insert' then
@@ -2324,13 +2536,13 @@ command('normal_mode', 'Enter normal mode', function()
         end
         doc.indented, doc.restore_cursor = false, false
         commit()
-        if capture then last_insert, capture = capture, nil end
+        if capture then
+            last_insert, capture = capture, nil
+        end
     end
     mode = 'normal'
 end)
-command('select_mode', 'Enter selection extend mode', function()
-    mode = mode == 'select' and 'normal' or 'select'
-end)
+command('select_mode', 'Enter selection extend mode', function() mode = mode == 'select' and 'normal' or 'select' end)
 command('exit_select_mode', 'Exit selection mode', function() mode = 'normal' end)
 
 command('insert_mode', 'Insert before selection', function()
@@ -2403,7 +2615,11 @@ local function open_line(below)
             local step_len = #doc.newline + spots[i].indent
             for j = 1, cx.count do
                 local p
-                if below then p = s[1] + j * step_len else p = s[1] + (j - 1) * step_len + spots[i].indent end
+                if below then
+                    p = s[1] + j * step_len
+                else
+                    p = s[1] + (j - 1) * step_len + spots[i].indent
+                end
                 table.insert(out, range(p, p))
             end
         end
@@ -2436,7 +2652,9 @@ local function delete(cx, change, yank)
     if yank and cx.register ~= '_' then write_register(cx.register or '"', fragments()) end
     local whole = linewise()
     local changes = {}
-    for i, r in ipairs(doc.sel.ranges) do changes[i] = { from(r), to(r), '' } end
+    for i, r in ipairs(doc.sel.ranges) do
+        changes[i] = { from(r), to(r), '' }
+    end
     edit(changes)
     if change then
         if whole then
@@ -2484,25 +2702,39 @@ local function paste(cx, before, values)
         changes[i] = { pos, pos, value }
     end
     local spans = edit(changes)
-    for i, s in ipairs(spans) do rs[i] = range(s[1], s[2]) end
+    for i, s in ipairs(spans) do
+        rs[i] = range(s[1], s[2])
+    end
     set(rs, primary)
 end
 
 command('paste_after', 'Paste after selection', function(cx) paste(cx, false, read_register(cx.register or '"')) end)
 command('paste_before', 'Paste before selection', function(cx) paste(cx, true, read_register(cx.register or '"')) end)
-command('paste_clipboard_after', 'Paste clipboard after selections', function(cx) paste(cx, false, read_register('+')) end)
-command('paste_clipboard_before', 'Paste clipboard before selections', function(cx) paste(cx, true, read_register('+')) end)
+command(
+    'paste_clipboard_after',
+    'Paste clipboard after selections',
+    function(cx) paste(cx, false, read_register('+')) end
+)
+command(
+    'paste_clipboard_before',
+    'Paste clipboard before selections',
+    function(cx) paste(cx, true, read_register('+')) end
+)
 
 local function replace_with(values, count)
     if #values == 0 then return end
     replace_each(function(_, i) return (values[i] or values[#values]):rep(count) end)
 end
-command('replace_with_yanked', 'Replace with yanked text', function(cx)
-    replace_with(read_register(cx.register or '"'), cx.count)
-end)
-command('replace_selections_with_clipboard', 'Replace selections by clipboard content', function(cx)
-    replace_with(read_register('+'), cx.count)
-end)
+command(
+    'replace_with_yanked',
+    'Replace with yanked text',
+    function(cx) replace_with(read_register(cx.register or '"'), cx.count) end
+)
+command(
+    'replace_selections_with_clipboard',
+    'Replace selections by clipboard content',
+    function(cx) replace_with(read_register('+'), cx.count) end
+)
 
 command('replace', 'Replace with new char', function()
     local ch = next_char()
@@ -2522,14 +2754,20 @@ end)
 
 command('switch_case', 'Switch (toggle) case', function()
     replace_each(function(r)
-        return (fragment(r):gsub('%a', function(c)
-            local up = c:upper()
-            return up == c and c:lower() or up
-        end))
+        return (
+            fragment(r):gsub('%a', function(c)
+                local up = c:upper()
+                return up == c and c:lower() or up
+            end)
+        )
     end)
 end)
-command('switch_to_uppercase', 'Switch to uppercase', function() replace_each(function(r) return fragment(r):upper() end) end)
-command('switch_to_lowercase', 'Switch to lowercase', function() replace_each(function(r) return fragment(r):lower() end) end)
+command('switch_to_uppercase', 'Switch to uppercase', function()
+    replace_each(function(r) return fragment(r):upper() end)
+end)
+command('switch_to_lowercase', 'Switch to lowercase', function()
+    replace_each(function(r) return fragment(r):lower() end)
+end)
 
 local function touched_lines()
     local buf, seen, list = doc.buf, {}, {}
@@ -2564,7 +2802,13 @@ command('unindent', 'Unindent selection', function(cx)
         local cut, cols = 0, 0
         while cut < #line and cols < w * cx.count do
             local c = line:sub(cut + 1, cut + 1)
-            if c == '\t' then cols = cols + w elseif c == ' ' then cols = cols + 1 else break end
+            if c == '\t' then
+                cols = cols + w
+            elseif c == ' ' then
+                cols = cols + 1
+            else
+                break
+            end
             cut = cut + 1
         end
         if cut > 0 then table.insert(changes, { bol, bol + cut, '' }) end
@@ -2644,14 +2888,19 @@ local function increment(sign)
             local bol = buf:bol(n)
             for s, num, e in buf:line(n):gmatch('()(%-?%d+)()') do
                 if bol + s - 1 <= c and c < bol + e - 1 then
-                    table.insert(changes, { bol + s - 1, bol + e - 1, tostring(math.tointeger(tonumber(num)) + sign * cx.count) })
+                    table.insert(
+                        changes,
+                        { bol + s - 1, bol + e - 1, tostring(math.tointeger(tonumber(num)) + sign * cx.count) }
+                    )
                     which[#changes] = i
                     break
                 end
             end
         end
         local spans = edit(changes)
-        for j, s in ipairs(spans) do rs[which[j]] = range(s[1], s[2]) end
+        for j, s in ipairs(spans) do
+            rs[which[j]] = range(s[1], s[2])
+        end
         set(rs, primary)
     end
 end
@@ -2661,9 +2910,7 @@ command('decrement', 'Decrement item under cursor', increment(-1))
 ---------------------------------------------------------------------------------------------------
 -- Selections
 
-command('select_all', 'Select whole document', function()
-    set({ range(0, doc.buf:len()) }, 1)
-end)
+command('select_all', 'Select whole document', function() set({ range(0, doc.buf:len()) }, 1) end)
 
 local function extend_line(cx)
     local buf = doc.buf
@@ -2745,7 +2992,9 @@ local function copy_on_line(dir)
         local d, buf = doc, doc.buf
         local rs = ranges()
         local out = {}
-        for _, r in ipairs(rs) do table.insert(out, r) end
+        for _, r in ipairs(rs) do
+            table.insert(out, r)
+        end
         for _, r in ipairs(rs) do
             local forward = r.anchor < r.head
             local head = cursor(buf, r)
@@ -2761,7 +3010,11 @@ local function copy_on_line(dir)
                 if math.min(nh, na) < 0 or math.max(nh, na) >= buf:line_count() then break end
                 local h = buf:byte_of(nh, hc, d.tw)
                 local a = buf:byte_of(na, ac, d.tw)
-                if buf:col_of(h, d.tw) == hc and buf:col_of(a, d.tw) == ac and h < buf:eol(nh) + (hc == 0 and 1 or 0) then
+                if
+                    buf:col_of(h, d.tw) == hc
+                    and buf:col_of(a, d.tw) == ac
+                    and h < buf:eol(nh) + (hc == 0 and 1 or 0)
+                then
                     if forward then
                         table.insert(out, range(a, buf:right(h)))
                     elseif r.anchor == r.head then
@@ -2802,7 +3055,9 @@ command('align_selections', 'Align selections in column', function()
     for _, r in ipairs(doc.sel.ranges) do
         local first, last = lines_of(buf, r)
         if first ~= last then return fail('align cannot work with multi line selections') end
-        if first ~= line then line, n = first, 0 end
+        if first ~= line then
+            line, n = first, 0
+        end
         n = n + 1
         columns[n] = columns[n] or {}
         table.insert(columns[n], r)
@@ -2855,7 +3110,9 @@ local function regex_selection(label, keep_matches)
             for _, r in ipairs(before) do
                 local found = matches(regex, from(r), to(r))
                 if keep_matches then
-                    for _, m in ipairs(found) do table.insert(out, range(m.from, m.to)) end
+                    for _, m in ipairs(found) do
+                        table.insert(out, range(m.from, m.to))
+                    end
                 else
                     local at = from(r)
                     for _, m in ipairs(found) do
@@ -2870,7 +3127,11 @@ local function regex_selection(label, keep_matches)
         local regex = prompt(label, {
             change = function(text)
                 local out = apply(text)
-                if #out > 0 then set(out, 1) else set(before, primary) end
+                if #out > 0 then
+                    set(out, 1)
+                else
+                    set(before, primary)
+                end
             end,
             cancel = function() set(before, primary) end,
         })
@@ -2927,7 +3188,9 @@ local function search_prompt(backward)
         set(before, primary)
         -- Helix's regex_prompt saves the selection from before the prompt on the jumplist.
         jumplist.push()
-        for _ = 1, cx.count do select_search(regex, backward, mode == 'select') end
+        for _ = 1, cx.count do
+            select_search(regex, backward, mode == 'select')
+        end
     end
 end
 command('search', 'Search for regex pattern', search_prompt(false))
@@ -2937,7 +3200,9 @@ local function search_next(backward, extend)
     return function(cx)
         local regex = (registers['/'] or {})[1]
         if not regex then return fail('no search pattern') end
-        for _ = 1, cx.count do select_search(regex, backward, extend) end
+        for _ = 1, cx.count do
+            select_search(regex, backward, extend)
+        end
     end
 end
 command('search_next', 'Select next search match', search_next(false, false))
@@ -2952,11 +3217,16 @@ local function search_selection(bounds)
         for _, r in ipairs(doc.sel.ranges) do
             local text = escape(fragment(r))
             if bounds then
-                if buf:char_class(from(r), WORD) == 'word' and (from(r) == 0 or buf:char_class(buf:left(from(r)), WORD) ~= 'word') then
+                if
+                    buf:char_class(from(r), WORD) == 'word'
+                    and (from(r) == 0 or buf:char_class(buf:left(from(r)), WORD) ~= 'word')
+                then
                     text = '\\b' .. text
                 end
                 local last = buf:left(to(r))
-                if buf:char_class(last, WORD) == 'word' and buf:char_class(to(r), WORD) ~= 'word' then text = text .. '\\b' end
+                if buf:char_class(last, WORD) == 'word' and buf:char_class(to(r), WORD) ~= 'word' then
+                    text = text .. '\\b'
+                end
             end
             if not seen[text] then
                 seen[text] = true
@@ -2968,9 +3238,11 @@ local function search_selection(bounds)
     end
 end
 command('search_selection', 'Use current selection as search pattern', search_selection(false))
-command('search_selection_detect_word_boundaries',
+command(
+    'search_selection_detect_word_boundaries',
     'Use current selection as the search pattern, automatically wrapping with `\\b` on word boundaries',
-    search_selection(true))
+    search_selection(true)
+)
 
 ---------------------------------------------------------------------------------------------------
 -- History, registers, macros, jumps
@@ -2982,8 +3254,12 @@ command('later', 'Move forward in history', function(cx) redo(cx.count) end)
 command('commit_undo_checkpoint', 'Commit changes to new checkpoint', function() commit() end)
 
 local REGISTER_HINTS = {
-    { '_', '<empty>' }, { '#', '<selection indices>' }, { '.', '<selection contents>' },
-    { '%', '<document path>' }, { '+', '<system clipboard>' }, { '*', '<primary clipboard>' },
+    { '_', '<empty>' },
+    { '#', '<selection indices>' },
+    { '.', '<selection contents>' },
+    { '%', '<document path>' },
+    { '+', '<system clipboard>' },
+    { '*', '<primary clipboard>' },
 }
 
 local register_next
@@ -2991,13 +3267,17 @@ local register_next
 command('select_register', 'Select register', function()
     local items = {}
     local names = {}
-    for name in pairs(registers) do table.insert(names, name) end
+    for name in pairs(registers) do
+        table.insert(names, name)
+    end
     table.sort(names)
     for _, name in ipairs(names) do
         local first = (registers[name][1] or ''):gsub('\n.*', '')
         table.insert(items, { name, first })
     end
-    for _, hint in ipairs(REGISTER_HINTS) do table.insert(items, hint) end
+    for _, hint in ipairs(REGISTER_HINTS) do
+        table.insert(items, hint)
+    end
     pending = { keys = '"', info = { title = 'Select register', items = items, width = 30 } }
     local key = next_key()
     pending = nil
@@ -3040,12 +3320,16 @@ command('replay_macro', 'Replay macro', function(cx)
     if not keys then return fail('Register [' .. reg .. '] empty') end
     local list = {}
     for _ = 1, cx.count do
-        for _, k in ipairs(keys) do table.insert(list, k) end
+        for _, k in ipairs(keys) do
+            table.insert(list, k)
+        end
     end
     -- Its end frees the register, once the keys before it have run.
     table.insert(list, { kind = 'replayed', register = reg })
     replaying[reg] = true
-    for i = #list, 1, -1 do table.insert(queue, 1, list[i]) end
+    for i = #list, 1, -1 do
+        table.insert(queue, 1, list[i])
+    end
 end)
 
 command('save_selection', 'Save current selection to jumplist', function()
@@ -3099,8 +3383,16 @@ end
 
 command('page_up', 'Move page up', function(cx) scroll(-screen.height * cx.count, false) end)
 command('page_down', 'Move page down', function(cx) scroll(screen.height * cx.count, false) end)
-command('page_cursor_half_up', 'Move page and cursor half up', function(cx) scroll(-(screen.height // 2) * cx.count, true) end)
-command('page_cursor_half_down', 'Move page and cursor half down', function(cx) scroll((screen.height // 2) * cx.count, true) end)
+command(
+    'page_cursor_half_up',
+    'Move page and cursor half up',
+    function(cx) scroll(-(screen.height // 2) * cx.count, true) end
+)
+command(
+    'page_cursor_half_down',
+    'Move page and cursor half down',
+    function(cx) scroll((screen.height // 2) * cx.count, true) end
+)
 command('scroll_up', 'Scroll view up', function(cx) scroll(-cx.count, false) end)
 command('scroll_down', 'Scroll view down', function(cx) scroll(cx.count, false) end)
 command('align_view_center', 'Align view center', function() align('center') end)
@@ -3222,13 +3514,19 @@ local function shell_command(label, how)
         end
         local rs, primary = ranges()
         local spans = edit(changes)
-        for i, s in ipairs(spans) do rs[i] = range(s[1], s[2]) end
+        for i, s in ipairs(spans) do
+            rs[i] = range(s[1], s[2])
+        end
         set(rs, primary)
     end
 end
 command('shell_pipe', 'Pipe selections through shell command', shell_command('pipe:', 'replace'))
 command('shell_pipe_to', 'Pipe selections into shell command ignoring output', shell_command('pipe-to:', 'ignore'))
-command('shell_insert_output', 'Insert shell command output before selections', shell_command('insert-output:', 'before'))
+command(
+    'shell_insert_output',
+    'Insert shell command output before selections',
+    shell_command('insert-output:', 'before')
+)
 command('shell_append_output', 'Append shell command output after selections', shell_command('append-output:', 'after'))
 command('shell_keep_pipe', 'Filter selections with shell predicate', shell_command('keep-pipe:', 'keep'))
 
@@ -3247,7 +3545,9 @@ local function insert_text(make)
         back[i] = #text - (before or #text)
     end
     local width_one = {}
-    for i, r in ipairs(rs) do width_one[i] = buf:right(from(r)) >= to(r) end
+    for i, r in ipairs(rs) do
+        width_one[i] = buf:right(from(r)) >= to(r)
+    end
     edit(changes)
     local out, p = ranges()
     for i, r in ipairs(out) do
@@ -3285,7 +3585,9 @@ local function insert_char(ch)
         local before = c > 0 and buf:char(buf:left(c)) or ''
         local closer = not alnum(after)
         if close_of_open == ch then closer = closer and not alnum(before) end
-        if closer then return insert_text(function() return ch .. close_of_open, #ch end) end
+        if closer then
+            return insert_text(function() return ch .. close_of_open, #ch end)
+        end
     end
     insert_text(function() return ch end)
 end
@@ -3453,7 +3755,11 @@ local function file_picker(dir)
 end
 
 command('file_picker', 'Open file picker', function() file_picker('.') end)
-command('file_picker_in_current_directory', 'Open file picker at current working directory', function() file_picker('.') end)
+command(
+    'file_picker_in_current_directory',
+    'Open file picker at current working directory',
+    function() file_picker('.') end
+)
 
 local function explorer(dir)
     local items = { { label = '../', path = dir .. '/..', dir = true } }
@@ -3473,25 +3779,36 @@ local function explorer(dir)
     })
 end
 command('file_explorer', 'Open file explorer in workspace root', function() explorer('.') end)
-command('file_explorer_in_current_buffer_directory', "Open file explorer at current buffer's directory", function()
-    explorer(doc.file.path and doc.file.path:match('^(.*)/[^/]*$') or '.')
-end)
+command(
+    'file_explorer_in_current_buffer_directory',
+    "Open file explorer at current buffer's directory",
+    function() explorer(doc.file.path and doc.file.path:match('^(.*)/[^/]*$') or '.') end
+)
 
 -- Helix's buffer_picker: last focused first, filtered by path.
 command('buffer_picker', 'Open buffer picker', function()
     local items = {}
-    for _, d in ipairs(docs) do table.insert(items, { doc = d }) end
+    for _, d in ipairs(docs) do
+        table.insert(items, { doc = d })
+    end
     table.sort(items, function(a, b) return a.doc.focused > b.doc.focused end)
     picker({
         columns = {
             { name = 'id', text = function(item) return tostring(item.doc.id) end },
-            { name = 'flags', text = function(item) return (modified(item.doc) and '+' or '') .. (item.doc == doc and '*' or '') end },
+            {
+                name = 'flags',
+                text = function(item) return (modified(item.doc) and '+' or '') .. (item.doc == doc and '*' or '') end,
+            },
             { name = 'path', text = function(item) return item.doc.name end },
         },
         primary = 3,
         items = items,
         preview = function(item)
-            return { buf = item.doc.buf, tw = item.doc.tw, line = item.doc.buf:line_at(cursor(item.doc.buf, item.doc.sel.ranges[item.doc.sel.primary])) }
+            return {
+                buf = item.doc.buf,
+                tw = item.doc.tw,
+                line = item.doc.buf:line_at(cursor(item.doc.buf, item.doc.sel.ranges[item.doc.sel.primary])),
+            }
         end,
         accept = function(item) focus(item.doc) end,
     })
@@ -3504,7 +3821,9 @@ command('jumplist_picker', 'Open jumplist picker', function()
         local j = jumplist.list[i]
         local rs = jumplist.ranges(j)
         local fragments = {}
-        for k, r in ipairs(rs) do fragments[k] = j.doc.buf:slice(from(r), to(r)) end
+        for k, r in ipairs(rs) do
+            fragments[k] = j.doc.buf:slice(from(r), to(r))
+        end
         local line = j.doc.buf:line_at(cursor(j.doc.buf, rs[j.primary]))
         -- A cell shows its first line, as Helix's table does.
         table.insert(items, { jump = j, line = line, contents = table.concat(fragments, ' '):match('^[^\n]*') })
@@ -3551,8 +3870,12 @@ command('global_search', 'Global search in workspace folder', function()
         search = function(regex)
             if regex == '' then return {} end
             local lines = yield({
-                'grep', cwd, regex:find('%u') and regex or '(?i)' .. regex,
-                ignore = true, exclude = { '.git' }, skip_binary = true,
+                'grep',
+                cwd,
+                regex:find('%u') and regex or '(?i)' .. regex,
+                ignore = true,
+                exclude = { '.git' },
+                skip_binary = true,
             })
             local items = {}
             for _, l in ipairs(lines or {}) do
@@ -3565,7 +3888,6 @@ command('global_search', 'Global search in workspace folder', function()
         accept = function(item) open_at(item.path, item.line) end,
     })
 end)
-
 
 command('last_picker', 'Open last picker', function()
     if not last_picker then return fail('no last picker') end
@@ -3619,26 +3941,29 @@ local normal = menu('Normal mode', {
     { 'E', 'move_next_long_word_end' },
     { 'v', 'select_mode' },
     { 'G', 'goto_line' },
-    { 'g', menu('Goto', {
-        { 'g', 'goto_file_start' },
-        { '|', 'goto_column' },
-        { 'e', 'goto_last_line' },
-        { 'f', 'goto_file' },
-        { 'h', 'goto_line_start' },
-        { 'l', 'goto_line_end' },
-        { 's', 'goto_first_nonwhitespace' },
-        { 't', 'goto_window_top' },
-        { 'c', 'goto_window_center' },
-        { 'b', 'goto_window_bottom' },
-        { 'a', 'goto_last_accessed_file' },
-        { 'm', 'goto_last_modified_file' },
-        { 'n', 'goto_next_buffer' },
-        { 'p', 'goto_previous_buffer' },
-        { 'k', 'move_line_up' },
-        { 'j', 'move_line_down' },
-        { '.', 'goto_last_modification' },
-        { 'w', 'goto_word' },
-    }) },
+    {
+        'g',
+        menu('Goto', {
+            { 'g', 'goto_file_start' },
+            { '|', 'goto_column' },
+            { 'e', 'goto_last_line' },
+            { 'f', 'goto_file' },
+            { 'h', 'goto_line_start' },
+            { 'l', 'goto_line_end' },
+            { 's', 'goto_first_nonwhitespace' },
+            { 't', 'goto_window_top' },
+            { 'c', 'goto_window_center' },
+            { 'b', 'goto_window_bottom' },
+            { 'a', 'goto_last_accessed_file' },
+            { 'm', 'goto_last_modified_file' },
+            { 'n', 'goto_next_buffer' },
+            { 'p', 'goto_previous_buffer' },
+            { 'k', 'move_line_up' },
+            { 'j', 'move_line_down' },
+            { '.', 'goto_last_modification' },
+            { 'w', 'goto_word' },
+        }),
+    },
     { ':', 'command_mode' },
     { 'i', 'insert_mode' },
     { 'I', 'insert_at_line_start' },
@@ -3663,22 +3988,31 @@ local normal = menu('Normal mode', {
     { 'x', 'extend_line_below' },
     { 'X', 'extend_to_line_bounds' },
     { 'A-x', 'shrink_to_line_bounds' },
-    { 'm', menu('Match', {
-        { 'm', 'match_brackets' },
-        { 's', 'surround_add' },
-        { 'r', 'surround_replace' },
-        { 'd', 'surround_delete' },
-        { 'a', 'select_textobject_around' },
-        { 'i', 'select_textobject_inner' },
-    }) },
-    { '[', menu('Left bracket', {
-        { 'p', 'goto_prev_paragraph' },
-        { 'space', 'add_newline_above' },
-    }) },
-    { ']', menu('Right bracket', {
-        { 'p', 'goto_next_paragraph' },
-        { 'space', 'add_newline_below' },
-    }) },
+    {
+        'm',
+        menu('Match', {
+            { 'm', 'match_brackets' },
+            { 's', 'surround_add' },
+            { 'r', 'surround_replace' },
+            { 'd', 'surround_delete' },
+            { 'a', 'select_textobject_around' },
+            { 'i', 'select_textobject_inner' },
+        }),
+    },
+    {
+        '[',
+        menu('Left bracket', {
+            { 'p', 'goto_prev_paragraph' },
+            { 'space', 'add_newline_above' },
+        }),
+    },
+    {
+        ']',
+        menu('Right bracket', {
+            { 'p', 'goto_next_paragraph' },
+            { 'space', 'add_newline_below' },
+        }),
+    },
     { '/', 'search' },
     { '?', 'rsearch' },
     { 'n', 'search_next' },
@@ -3718,24 +4052,27 @@ local normal = menu('Normal mode', {
     { 'C-i tab', 'jump_forward' },
     { 'C-o', 'jump_backward' },
     { 'C-s', 'save_selection' },
-    { 'space', menu('Space', {
-        { 'f', 'file_picker' },
-        { 'F', 'file_picker_in_current_directory' },
-        { 'e', 'file_explorer' },
-        { '.', 'file_explorer_in_current_buffer_directory' },
-        { 'b', 'buffer_picker' },
-        { 'j', 'jumplist_picker' },
-        { 'g', 'changed_file_picker' },
-        { "'", 'last_picker' },
-        { 'y', 'yank_to_clipboard' },
-        { 'Y', 'yank_main_selection_to_clipboard' },
-        { 'p', 'paste_clipboard_after' },
-        { 'P', 'paste_clipboard_before' },
-        { 'R', 'replace_selections_with_clipboard' },
-        { '/', 'global_search' },
-        { 'c', 'toggle_comments' },
-        { '?', 'command_palette' },
-    }) },
+    {
+        'space',
+        menu('Space', {
+            { 'f', 'file_picker' },
+            { 'F', 'file_picker_in_current_directory' },
+            { 'e', 'file_explorer' },
+            { '.', 'file_explorer_in_current_buffer_directory' },
+            { 'b', 'buffer_picker' },
+            { 'j', 'jumplist_picker' },
+            { 'g', 'changed_file_picker' },
+            { "'", 'last_picker' },
+            { 'y', 'yank_to_clipboard' },
+            { 'Y', 'yank_main_selection_to_clipboard' },
+            { 'p', 'paste_clipboard_after' },
+            { 'P', 'paste_clipboard_before' },
+            { 'R', 'replace_selections_with_clipboard' },
+            { '/', 'global_search' },
+            { 'c', 'toggle_comments' },
+            { '?', 'command_palette' },
+        }),
+    },
     { 'z', menu('View', view) },
     { 'Z', menu('View', view, true) },
     { '"', 'select_register' },
@@ -3750,36 +4087,42 @@ local normal = menu('Normal mode', {
     { '.', 'repeat_insert' },
 })
 
-local select = merge(normal, menu('Select mode', {
-    { 'h left', 'extend_char_left' },
-    { 'j down', 'extend_visual_line_down' },
-    { 'k up', 'extend_visual_line_up' },
-    { 'l right', 'extend_char_right' },
-    { 'w', 'extend_next_word_start' },
-    { 'b', 'extend_prev_word_start' },
-    { 'e', 'extend_next_word_end' },
-    { 'W', 'extend_next_long_word_start' },
-    { 'B', 'extend_prev_long_word_start' },
-    { 'E', 'extend_next_long_word_end' },
-    { 'n', 'extend_search_next' },
-    { 'N', 'extend_search_prev' },
-    { 't', 'extend_till_char' },
-    { 'f', 'extend_next_char' },
-    { 'T', 'extend_till_prev_char' },
-    { 'F', 'extend_prev_char' },
-    { 'home', 'extend_to_line_start' },
-    { 'end', 'extend_to_line_end' },
-    { 'esc', 'exit_select_mode' },
-    { 'v', 'normal_mode' },
-    { 'g', menu('Goto', {
-        { 'g', 'extend_to_file_start' },
-        { '|', 'extend_to_column' },
-        { 'e', 'extend_to_last_line' },
-        { 'k', 'extend_line_up' },
-        { 'j', 'extend_line_down' },
-        { 'w', 'extend_to_word' },
-    }) },
-}))
+local select = merge(
+    normal,
+    menu('Select mode', {
+        { 'h left', 'extend_char_left' },
+        { 'j down', 'extend_visual_line_down' },
+        { 'k up', 'extend_visual_line_up' },
+        { 'l right', 'extend_char_right' },
+        { 'w', 'extend_next_word_start' },
+        { 'b', 'extend_prev_word_start' },
+        { 'e', 'extend_next_word_end' },
+        { 'W', 'extend_next_long_word_start' },
+        { 'B', 'extend_prev_long_word_start' },
+        { 'E', 'extend_next_long_word_end' },
+        { 'n', 'extend_search_next' },
+        { 'N', 'extend_search_prev' },
+        { 't', 'extend_till_char' },
+        { 'f', 'extend_next_char' },
+        { 'T', 'extend_till_prev_char' },
+        { 'F', 'extend_prev_char' },
+        { 'home', 'extend_to_line_start' },
+        { 'end', 'extend_to_line_end' },
+        { 'esc', 'exit_select_mode' },
+        { 'v', 'normal_mode' },
+        {
+            'g',
+            menu('Goto', {
+                { 'g', 'extend_to_file_start' },
+                { '|', 'extend_to_column' },
+                { 'e', 'extend_to_last_line' },
+                { 'k', 'extend_line_up' },
+                { 'j', 'extend_line_down' },
+                { 'w', 'extend_to_word' },
+            }),
+        },
+    })
+)
 
 local insert = menu('Insert mode', {
     { 'esc', 'normal_mode' },
@@ -3807,13 +4150,31 @@ local insert = menu('Insert mode', {
 local keymaps = { normal = normal, select = select, insert = insert }
 
 -- Helix lists the keys of an entry in the order of its KeyCode enum: named keys, then chars.
-local KEY_ORDER = { backspace = 1, ret = 2, left = 3, right = 4, up = 5, down = 6, home = 7, ['end'] = 8,
-    pageup = 9, pagedown = 10, tab = 11, del = 12, insert = 13, esc = 1000 }
+local KEY_ORDER = {
+    backspace = 1,
+    ret = 2,
+    left = 3,
+    right = 4,
+    up = 5,
+    down = 6,
+    home = 7,
+    ['end'] = 8,
+    pageup = 9,
+    pagedown = 10,
+    tab = 11,
+    del = 12,
+    insert = 13,
+    esc = 1000,
+}
 
 local function key_rank(name)
     local base = name:gsub('^[CAS]%-', ''):gsub('^[CAS]%-', '')
     if KEY_ORDER[base] then return KEY_ORDER[base], '' end
-    if base == 'space' then base = ' ' elseif base == 'minus' then base = '-' end
+    if base == 'space' then
+        base = ' '
+    elseif base == 'minus' then
+        base = '-'
+    end
     return 100, base
 end
 
@@ -3838,15 +4199,23 @@ local function typable(name, aliases, doc_text, fn)
     local t = { name = name, aliases = aliases, doc = doc_text, fn = fn }
     table.insert(typed, t)
     typed[name] = t
-    for _, alias in ipairs(aliases) do typed[alias] = t end
+    for _, alias in ipairs(aliases) do
+        typed[alias] = t
+    end
 end
 
 local function quit_all(force)
     if not force then
         local names = unsaved()
         if #names > 0 then
-            return fail(string.format("'quit': %d unsaved buffer%s remaining: [%s]", #names,
-                #names == 1 and '' or 's', table.concat(names, ', ')))
+            return fail(
+                string.format(
+                    "'quit': %d unsaved buffer%s remaining: [%s]",
+                    #names,
+                    #names == 1 and '' or 's',
+                    table.concat(names, ', ')
+                )
+            )
         end
     end
     quit = true
@@ -3864,7 +4233,10 @@ local function write_all(force)
     for _, d in ipairs(docs) do
         if d.file.path and modified(d) then
             local message, err = write(d, nil, force)
-            if not message then fail(err) return false end
+            if not message then
+                fail(err)
+                return false
+            end
         end
     end
     return true
@@ -3876,15 +4248,20 @@ typable('quit', { 'q' }, 'Close the current view.', function() quit_all(false) e
 typable('quit!', { 'q!' }, 'Force close the current view, ignoring unsaved changes.', function() quit_all(true) end)
 typable('open', { 'o', 'edit', 'e' }, 'Open a file from disk into the current view.', function(args)
     if #args == 0 then return file_picker('.') end
-    for _, path in ipairs(args) do open_at(path) end
+    for _, path in ipairs(args) do
+        open_at(path)
+    end
 end)
 typable('buffer-close', { 'bc', 'bclose' }, 'Close the current buffer.', function()
     if modified(doc) then return fail('cannot close buffer: unsaved changes') end
     close(doc)
 end)
-typable('buffer-close!', { 'bc!', 'bclose!' }, 'Close the current buffer forcefully, ignoring unsaved changes.', function()
-    close(doc)
-end)
+typable(
+    'buffer-close!',
+    { 'bc!', 'bclose!' },
+    'Close the current buffer forcefully, ignoring unsaved changes.',
+    function() close(doc) end
+)
 typable('buffer-close-others', { 'bco', 'bcloseother' }, 'Close all buffers but the currently focused one.', function()
     for i = #docs, 1, -1 do
         if docs[i] ~= doc and not modified(docs[i]) then jumplist.forget(table.remove(docs, i)) end
@@ -3893,70 +4270,146 @@ end)
 typable('buffer-close-all', { 'bca', 'bcloseall' }, 'Close all buffers without quitting.', function()
     if #unsaved() > 0 then return fail('cannot close buffers: unsaved changes') end
     local all = {}
-    for _, d in ipairs(docs) do table.insert(all, d) end
-    for _, d in ipairs(all) do close(d) end
-end)
-typable('buffer-next', { 'bn', 'bnext' }, 'Goto next buffer.', function() commands.goto_next_buffer.fn({ count = 1 }) end)
-typable('buffer-previous', { 'bp', 'bprev' }, 'Goto previous buffer.', function() commands.goto_previous_buffer.fn({ count = 1 }) end)
-typable('write', { 'w' }, 'Write changes to disk. Accepts an optional path (:write some/path.txt)', function(args)
-    write_cmd(args, false)
-end)
-typable('write!', { 'w!' }, 'Force write changes to disk creating necessary subdirectories. Accepts an optional path (:write! some/path.txt)', function(args)
-    write_cmd(args, true)
-end)
-typable('write-buffer-close', { 'wbc' }, 'Write changes to disk and closes the buffer. Accepts an optional path (:write-buffer-close some/path.txt)', function(args)
-    write_cmd(args, false, true)
-end)
-typable('new', { 'n' }, 'Create a new scratch buffer.', function()
-    focus(new_doc(File.new(gauchito.buf.new('\n'))))
-end)
-typable('indent-style', {}, "Set the indentation style for editing. ('t' for tabs or 1-16 for number of spaces.)", function(args)
-    local arg = args[1]
-    if not arg then return notify(doc.unit == '\t' and 'tabs' or (#doc.unit .. ' spaces')) end
-    local spaces = math.tointeger(tonumber(arg))
-    if arg == 't' or arg == 'tabs' then
-        doc.unit = '\t'
-    elseif spaces then
-        doc.unit = string.rep(' ', spaces)
-    else
-        fail('invalid indent style')
+    for _, d in ipairs(docs) do
+        table.insert(all, d)
+    end
+    for _, d in ipairs(all) do
+        close(d)
     end
 end)
-typable('earlier', { 'ear' }, 'Jump back to an earlier point in edit history. Accepts a number of steps or a time span.', function(args)
-    undo(tonumber(args[1]) or 1)
-end)
-typable('later', { 'lat' }, 'Jump to a later point in edit history. Accepts a number of steps or a time span.', function(args)
-    redo(tonumber(args[1]) or 1)
-end)
-typable('write-quit', { 'wq', 'x' }, 'Write changes to disk and close the current view. Accepts an optional path (:wq some/path.txt)', function(args)
-    if write_cmd(args, false) then quit_all(false) end
-end)
-typable('write-quit!', { 'wq!', 'x!' }, 'Write changes to disk and close the current view forcefully. Accepts an optional path (:wq! some/path.txt)', function(args)
-    if write_cmd(args, true) then quit_all(true) end
-end)
+typable(
+    'buffer-next',
+    { 'bn', 'bnext' },
+    'Goto next buffer.',
+    function() commands.goto_next_buffer.fn({ count = 1 }) end
+)
+typable(
+    'buffer-previous',
+    { 'bp', 'bprev' },
+    'Goto previous buffer.',
+    function() commands.goto_previous_buffer.fn({ count = 1 }) end
+)
+typable(
+    'write',
+    { 'w' },
+    'Write changes to disk. Accepts an optional path (:write some/path.txt)',
+    function(args) write_cmd(args, false) end
+)
+typable(
+    'write!',
+    { 'w!' },
+    'Force write changes to disk creating necessary subdirectories. Accepts an optional path (:write! some/path.txt)',
+    function(args) write_cmd(args, true) end
+)
+typable(
+    'write-buffer-close',
+    { 'wbc' },
+    'Write changes to disk and closes the buffer. Accepts an optional path (:write-buffer-close some/path.txt)',
+    function(args) write_cmd(args, false, true) end
+)
+typable('new', { 'n' }, 'Create a new scratch buffer.', function() focus(new_doc(File.new(gauchito.buf.new('\n')))) end)
+typable(
+    'indent-style',
+    {},
+    "Set the indentation style for editing. ('t' for tabs or 1-16 for number of spaces.)",
+    function(args)
+        local arg = args[1]
+        if not arg then return notify(doc.unit == '\t' and 'tabs' or (#doc.unit .. ' spaces')) end
+        local spaces = math.tointeger(tonumber(arg))
+        if arg == 't' or arg == 'tabs' then
+            doc.unit = '\t'
+        elseif spaces then
+            doc.unit = string.rep(' ', spaces)
+        else
+            fail('invalid indent style')
+        end
+    end
+)
+typable(
+    'earlier',
+    { 'ear' },
+    'Jump back to an earlier point in edit history. Accepts a number of steps or a time span.',
+    function(args) undo(tonumber(args[1]) or 1) end
+)
+typable(
+    'later',
+    { 'lat' },
+    'Jump to a later point in edit history. Accepts a number of steps or a time span.',
+    function(args) redo(tonumber(args[1]) or 1) end
+)
+typable(
+    'write-quit',
+    { 'wq', 'x' },
+    'Write changes to disk and close the current view. Accepts an optional path (:wq some/path.txt)',
+    function(args)
+        if write_cmd(args, false) then quit_all(false) end
+    end
+)
+typable(
+    'write-quit!',
+    { 'wq!', 'x!' },
+    'Write changes to disk and close the current view forcefully. Accepts an optional path (:wq! some/path.txt)',
+    function(args)
+        if write_cmd(args, true) then quit_all(true) end
+    end
+)
 typable('write-all', { 'wa' }, 'Write changes from all buffers to disk.', function() write_all(false) end)
-typable('write-all!', { 'wa!' }, 'Forcefully write changes from all buffers to disk creating necessary subdirectories.', function() write_all(true) end)
+typable(
+    'write-all!',
+    { 'wa!' },
+    'Forcefully write changes from all buffers to disk creating necessary subdirectories.',
+    function() write_all(true) end
+)
 typable('write-quit-all', { 'wqa', 'xa' }, 'Write changes from all buffers to disk and close all views.', function()
     if write_all(false) then quit_all(false) end
 end)
-typable('write-quit-all!', { 'wqa!', 'xa!' }, 'Write changes from all buffers to disk and close all views forcefully (ignoring unsaved changes).', function()
-    write_all(true)
-    quit_all(true)
-end)
+typable(
+    'write-quit-all!',
+    { 'wqa!', 'xa!' },
+    'Write changes from all buffers to disk and close all views forcefully (ignoring unsaved changes).',
+    function()
+        write_all(true)
+        quit_all(true)
+    end
+)
 typable('quit-all', { 'qa' }, 'Close all views.', function() quit_all(false) end)
 typable('quit-all!', { 'qa!' }, 'Force close all views ignoring unsaved changes.', function() quit_all(true) end)
-typable('yank-join', {}, 'Yank joined selections. A separator can be provided as first argument. Default value is newline.', function(args)
-    write_register('"', { table.concat(fragments(), args[1] or doc.newline) })
-end)
-typable('clipboard-yank', {}, 'Yank main selection into system clipboard.', function()
-    write_register('+', { fragment(doc.sel.ranges[doc.sel.primary]) })
-end)
-typable('clipboard-yank-join', {}, 'Yank joined selections into system clipboard. A separator can be provided as first argument. Default value is newline.', function(args)
-    write_register('+', { table.concat(fragments(), args[1] or doc.newline) })
-end)
-typable('clipboard-paste-after', {}, 'Paste system clipboard after selections.', function() paste({ count = 1 }, false, read_register('+')) end)
-typable('clipboard-paste-before', {}, 'Paste system clipboard before selections.', function() paste({ count = 1 }, true, read_register('+')) end)
-typable('clipboard-paste-replace', {}, 'Replace selections with content of system clipboard.', function() replace_with(read_register('+'), 1) end)
+typable(
+    'yank-join',
+    {},
+    'Yank joined selections. A separator can be provided as first argument. Default value is newline.',
+    function(args) write_register('"', { table.concat(fragments(), args[1] or doc.newline) }) end
+)
+typable(
+    'clipboard-yank',
+    {},
+    'Yank main selection into system clipboard.',
+    function() write_register('+', { fragment(doc.sel.ranges[doc.sel.primary]) }) end
+)
+typable(
+    'clipboard-yank-join',
+    {},
+    'Yank joined selections into system clipboard. A separator can be provided as first argument. Default value is newline.',
+    function(args) write_register('+', { table.concat(fragments(), args[1] or doc.newline) }) end
+)
+typable(
+    'clipboard-paste-after',
+    {},
+    'Paste system clipboard after selections.',
+    function() paste({ count = 1 }, false, read_register('+')) end
+)
+typable(
+    'clipboard-paste-before',
+    {},
+    'Paste system clipboard before selections.',
+    function() paste({ count = 1 }, true, read_register('+')) end
+)
+typable(
+    'clipboard-paste-replace',
+    {},
+    'Replace selections with content of system clipboard.',
+    function() replace_with(read_register('+'), 1) end
+)
 typable('change-current-directory', { 'cd' }, 'Change the current working directory.', function(args)
     local dir = args[1] or '~'
     local out = yield({ 'run', 'sh', '-c', 'cd ' .. dir .. ' && pwd', cwd = cwd })
@@ -3971,9 +4424,13 @@ typable('character-info', { 'char' }, 'Get info about the character under the pr
     local c = cursor(buf, doc.sel.ranges[doc.sel.primary])
     local g = buf:slice(c, buf:right(c))
     local codes = {}
-    for _, code in utf8.codes(g) do table.insert(codes, string.format('U+%04x', code)) end
+    for _, code in utf8.codes(g) do
+        table.insert(codes, string.format('U+%04x', code))
+    end
     local bytes = {}
-    for i = 1, #g do table.insert(bytes, string.format('%02x', g:byte(i))) end
+    for i = 1, #g do
+        table.insert(bytes, string.format('%02x', g:byte(i)))
+    end
     local printable = g == '\n' and '\\n' or g == '\t' and '\\t' or g
     if #g == 1 then
         notify(string.format('"%s" (%s) Dec %d Hex %s', printable, codes[1], g:byte(), bytes[1]))
@@ -4005,7 +4462,9 @@ typable('sort', {}, 'Sort ranges in selection.', function(args)
     table.sort(values)
     if args[1] == '-r' or args[1] == '--reverse' then
         local reversed = {}
-        for i = #values, 1, -1 do table.insert(reversed, values[i]) end
+        for i = #values, 1, -1 do
+            table.insert(reversed, values[i])
+        end
         values = reversed
     end
     replace_each(function(_, i) return values[i] end)
@@ -4015,14 +4474,18 @@ typable('insert-output', {}, 'Run shell command, inserting output before each se
     local output, err = shell(table.concat(args, ' '))
     if not output then return fail(err) end
     local changes = {}
-    for i, r in ipairs(doc.sel.ranges) do changes[i] = { from(r), from(r), output } end
+    for i, r in ipairs(doc.sel.ranges) do
+        changes[i] = { from(r), from(r), output }
+    end
     edit(changes)
 end)
 typable('append-output', {}, 'Run shell command, appending output after each selection.', function(args)
     local output, err = shell(table.concat(args, ' '))
     if not output then return fail(err) end
     local changes = {}
-    for i, r in ipairs(doc.sel.ranges) do changes[i] = { to(r), to(r), output } end
+    for i, r in ipairs(doc.sel.ranges) do
+        changes[i] = { to(r), to(r), output }
+    end
     edit(changes)
 end)
 typable('pipe', { '|' }, 'Pipe each selection to the shell command.', function(args)
@@ -4036,7 +4499,9 @@ typable('pipe', { '|' }, 'Pipe each selection to the shell command.', function(a
     replace_each(function(_, i) return outputs[i] end)
 end)
 typable('pipe-to', {}, 'Pipe each selection to the shell command, ignoring output.', function(args)
-    for _, r in ipairs(doc.sel.ranges) do shell(table.concat(args, ' '), fragment(r)) end
+    for _, r in ipairs(doc.sel.ranges) do
+        shell(table.concat(args, ' '), fragment(r))
+    end
 end)
 typable('run-shell-command', { 'sh', '!' }, 'Run a shell command', function(args)
     local output, err = shell(table.concat(args, ' '))
@@ -4044,7 +4509,11 @@ typable('run-shell-command', { 'sh', '!' }, 'Run a shell command', function(args
     notify(output:gsub('\n$', ''):gsub('\n', ' '))
 end)
 typable('clear-register', {}, 'Clear given register. If no argument is provided, clear all registers.', function(args)
-    if args[1] then registers[args[1]] = nil else registers = {} end
+    if args[1] then
+        registers[args[1]] = nil
+    else
+        registers = {}
+    end
 end)
 typable('redraw', {}, 'Clear and re-render the whole UI', function() end)
 typable('move', { 'mv' }, 'Move the current buffer and its corresponding file to a different path', function(args)
@@ -4060,7 +4529,9 @@ typable('read', { 'r' }, 'Load a file into buffer', function(args)
     local bytes, err = yield({ 'read', args[1] })
     if not bytes then return fail(err) end
     local changes = {}
-    for i, r in ipairs(doc.sel.ranges) do changes[i] = { from(r), from(r), bytes } end
+    for i, r in ipairs(doc.sel.ranges) do
+        changes[i] = { from(r), from(r), bytes }
+    end
     edit(changes)
 end)
 typable('echo', {}, 'Prints the given arguments to the statusline.', function(args) notify(table.concat(args, ' ')) end)
@@ -4068,12 +4539,14 @@ typable('noop', {}, 'Does nothing.', function() end)
 
 local function run_typed(line)
     local args = {}
-    for word in line:gmatch('%S+') do table.insert(args, word) end
+    for word in line:gmatch('%S+') do
+        table.insert(args, word)
+    end
     local name = table.remove(args, 1)
     if not name then return end
     if tonumber(name) then return goto_line({ count = tonumber(name), has_count = true }, mode == 'select') end
     local t = typed[name]
-    if not t then return fail('no such command: \'' .. name .. '\'') end
+    if not t then return fail("no such command: '" .. name .. "'") end
     t.fn(args)
 end
 
@@ -4084,7 +4557,9 @@ local function command_names(text)
     if text:find('%s') then return {} end
     if not names then
         local list = {}
-        for i, t in ipairs(typed) do list[i] = t.name end
+        for i, t in ipairs(typed) do
+            list[i] = t.name
+        end
         names = gauchito.matcher.new(list)
     end
     local out, seen = {}, {}
@@ -4132,7 +4607,9 @@ command('command_palette', 'Open command palette', function()
     end
     walk(keymaps[mode] or normal, '')
     local names = {}
-    for name in pairs(commands) do table.insert(names, name) end
+    for name in pairs(commands) do
+        table.insert(names, name)
+    end
     table.sort(names)
     local items = {}
     for _, name in ipairs(names) do
@@ -4166,9 +4643,13 @@ command('repeat_insert', 'Repeat last insert', function(cx)
     if not last_insert then return end
     local list = {}
     for _ = 1, cx.count do
-        for _, k in ipairs(last_insert) do table.insert(list, k) end
+        for _, k in ipairs(last_insert) do
+            table.insert(list, k)
+        end
     end
-    for i = #list, 1, -1 do table.insert(queue, 1, list[i]) end
+    for i = #list, 1, -1 do
+        table.insert(queue, 1, list[i])
+    end
 end)
 
 ---------------------------------------------------------------------------------------------------
@@ -4208,7 +4689,9 @@ local function handle(key)
             end
         end
         local keys = ''
-        for _, name in ipairs(reader.typed) do keys = keys .. shown(name) end
+        for _, name in ipairs(reader.typed) do
+            keys = keys .. shown(name)
+        end
         pending = { keys = keys, info = reader.node ~= root and info(reader.node) or nil }
         key = next_key()
     end
@@ -4294,7 +4777,11 @@ return function()
     local loaded = 0
     for _, path in ipairs(gauchito.argv) do
         local d, err = open(path)
-        if d then loaded = loaded + 1 else fail(err) end
+        if d then
+            loaded = loaded + 1
+        else
+            fail(err)
+        end
     end
     if #docs == 0 then new_doc(File.new(gauchito.buf.new('\n'))) end
     focus(docs[1])
