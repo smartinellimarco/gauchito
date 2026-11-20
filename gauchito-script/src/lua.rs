@@ -1,5 +1,4 @@
 use std::cell::{RefCell, RefMut};
-use std::path::PathBuf;
 use std::rc::Rc;
 
 use mlua::prelude::*;
@@ -18,8 +17,7 @@ use crate::display::{byte_at, column_of};
 use crate::frame::LuaFrame;
 use crate::{Event, Host, Input, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 
-// The language as is; io, debug, package, load, dofile and loadfile are the host's to decide, and
-// require comes with the config's folder.
+// The language as is; io, debug, package, load, dofile and loadfile are the host's to decide.
 const ALLOWED: &[&str] = &[
     "assert",
     "error",
@@ -97,31 +95,6 @@ fn clock_table(lua: &Lua, os: LuaTable) -> LuaResult<LuaTable> {
         t.set(name, os.get::<LuaFunction>(name)?)?;
     }
     Ok(t)
-}
-
-// Text only, never bytecode, which Lua doesn't verify. A module runs once, in the same sandbox as the
-// config, and `require` hands back what it returned, or true.
-pub(crate) fn require(lua: &Lua, env: LuaTable, root: PathBuf) -> LuaResult<LuaFunction> {
-    let loaded = lua.create_table()?;
-    lua.create_function(move |lua, name: String| {
-        let cached: LuaValue = loaded.get(name.as_str())?;
-        if !cached.is_nil() {
-            return Ok(cached);
-        }
-        let path = root.join(name.replace('.', "/")).with_extension("lua");
-        let source = std::fs::read_to_string(&path).map_err(|e| {
-            LuaError::runtime(format!("module '{name}' not found at {}: {e}", path.display()))
-        })?;
-        let value: LuaValue = lua
-            .load(source)
-            .set_name(format!("@{}", path.display()))
-            .set_mode(LuaChunkMode::Text)
-            .set_environment(env.clone())
-            .call(name.as_str())?;
-        let value = if value.is_nil() { LuaValue::Boolean(true) } else { value };
-        loaded.set(name, &value)?;
-        Ok(value)
-    })
 }
 
 // Text a request consumes: a string as given, or a buffer's text, whole or `{ buf, from, to }`,

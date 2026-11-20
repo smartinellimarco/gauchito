@@ -109,14 +109,10 @@ impl ScriptRuntime {
         })
     }
 
-    // Runs the config's top level only, so its errors land before the terminal starts. Its modules
-    // come from the folder it is in.
+    // Runs the config's top level only, so its errors land before the terminal starts.
     pub fn load_config(&self, path: &Path) -> anyhow::Result<()> {
         let source = std::fs::read_to_string(path)
             .with_context(|| format!("no config at {}", path.display()))?;
-        let root = path.parent().unwrap_or(Path::new("."));
-        let require = lua::require(&self.lua, self.env.clone(), root.to_path_buf())?;
-        self.env.set("require", require)?;
         self.load(&source)
     }
 
