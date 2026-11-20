@@ -35,7 +35,9 @@ local docs, made, focused = {}, 0, 0
 local doc
 local mode = 'normal'
 local registers = {}
-local macros = {}
+-- `replaying` holds the registers being replayed, as Helix's macro_replaying does, so a macro that
+-- replays itself is refused instead of queueing its keys forever.
+local macros, replaying = {}, {}
 local status
 local queue = {}
 local recording
@@ -714,7 +716,11 @@ end
 local on_mouse, idle
 
 local function next_key()
-    if #queue > 0 then return table.remove(queue, 1) end
+    while #queue > 0 do
+        local key = table.remove(queue, 1)
+        if key.kind ~= 'replayed' then return key end
+        replaying[key.register] = nil
+    end
     if quit then return { kind = 'key', code = 'esc', ctrl = false, alt = false, shift = false } end
     render()
     while true do
@@ -1996,12 +2002,19 @@ command('record_macro', 'Record macro', function(cx)
     end
 end)
 command('replay_macro', 'Replay macro', function(cx)
-    local keys = macros[cx.register or '@']
-    if not keys then return fail('Register [' .. (cx.register or '@') .. '] empty') end
+    local reg = cx.register or '@'
+    if replaying[reg] then
+        return fail('Cannot replay from register [' .. reg .. '] because already replaying from same register')
+    end
+    local keys = macros[reg]
+    if not keys then return fail('Register [' .. reg .. '] empty') end
     local list = {}
     for _ = 1, cx.count do
         for _, k in ipairs(keys) do table.insert(list, k) end
     end
+    -- Its end frees the register, once the keys before it have run.
+    table.insert(list, { kind = 'replayed', register = reg })
+    replaying[reg] = true
     for i = #list, 1, -1 do table.insert(queue, 1, list[i]) end
 end)
 
@@ -2968,7 +2981,7 @@ typable('sort', {}, 'Sort ranges in selection.', function(args)
     replace_each(function(_, i) return values[i] end)
 end)
 typable('insert-output', {}, 'Run shell command, inserting output before each selection.', function(args)
-    queue = {}
+    queue, replaying = {}, {}
     local output, err = shell(table.concat(args, ' '))
     if not output then return fail(err) end
     local changes = {}
