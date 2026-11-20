@@ -4,7 +4,8 @@ repos:
     hooks:
       - id: stylua-github
         args: [--check]
-  # The official lua-language-server-check hook builds 3.16.0 from its rockspec with luarocks.
+  # TODO: back to LuaLS's lua-language-server-check once the EmmyLuaCodeStyle rock builds on macOS: its
+  # CodeFormatLib is SHARED, so CMake makes code_format.dylib and the rock copies code_format.so.
   - repo: local
     hooks:
       - id: lua-language-server
