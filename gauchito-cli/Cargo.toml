@@ -1,0 +1,23 @@
+[package]
+name        = "gauchito-cli"
+description = "A Lua API to build your own terminal editor"
+version.workspace    = true
+edition.workspace    = true
+license.workspace    = true
+repository.workspace = true
+homepage.workspace   = true
+publish              = false
+
+[[bin]]
+name = "gau"
+path = "src/main.rs"
+
+[dependencies]
+gauchito-core      = { workspace = true }
+gauchito-script    = { workspace = true }
+anyhow             = { workspace = true }
+crossterm          = { workspace = true, features = ["event-stream"] }
+futures            = "0.3.34"
+rustix             = { version = "1.1.4", features = ["event", "process"] }
+ratatui            = { workspace = true }
+tokio              = { workspace = true }

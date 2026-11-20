@@ -1,0 +1,28 @@
+[workspace]
+resolver = "3"
+members = [
+  "gauchito-core",
+  "gauchito-script",
+  "gauchito-cli",
+]
+
+[workspace.package]
+version    = "0.1.0"
+edition    = "2024"
+license    = "MIT"
+repository = "https://github.com/smartinellimarco/gauchito"
+homepage   = "https://github.com/smartinellimarco/gauchito"
+
+[workspace.dependencies]
+anyhow          = "1"
+gauchito-core   = { path = "gauchito-core" }
+gauchito-script = { path = "gauchito-script" }
+crossterm       = "0.29"
+ratatui         = "0.30.2"
+ropey           = "2.0.0-beta.1"
+tokio           = { version = "1", features = ["full"] }
+
+[profile.release]
+lto           = true
+codegen-units = 1
+strip         = true
