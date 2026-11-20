@@ -4,11 +4,17 @@
 
 local M = {}
 
--- Brackets that nest; `matching` and `surrounding` read them, and a config may change them.
-M.pairs = { ['('] = ')', ['['] = ']', ['{'] = '}', ['<'] = '>' }
+-- Brackets that nest, Helix's BRACKETS (helix-core/src/match_brackets.rs); `matching` and
+-- `surrounding` read them, and a config may change them.
+M.pairs = {
+    ['('] = ')', ['['] = ']', ['{'] = '}', ['<'] = '>',
+    ['‘'] = '’', ['“'] = '”', ['«'] = '»', ['「'] = '」', ['（'] = '）',
+}
 -- The chars besides letters and digits that `word` takes as part of a word.
 M.word_chars = '_'
-M.closest_pairs = { ['('] = ')', ['['] = ']', ['{'] = '}', ['<'] = '>', ['"'] = '"', ["'"] = "'", ['`'] = '`' }
+-- Helix's PAIRS: the brackets and the quotes, which don't nest.
+M.closest_pairs = { ['"'] = '"', ["'"] = "'", ['`'] = '`' }
+for opener, closer in pairs(M.pairs) do M.closest_pairs[opener] = closer end
 
 function M.matching(buf, pos)
     local ch = buf:char(pos)
@@ -174,8 +180,9 @@ function M.select(buf, pos, kind, inside)
         l, r = M.surrounding(buf, pos, opener, closer)
     end
     if not l then return nil end
-    if inside then return l + 1, r end
-    return l, r + 1
+    -- A step of a char, not a byte: « and 「 take more than one.
+    if inside then return buf:right(l), r end
+    return l, buf:right(r)
 end
 
 return M
