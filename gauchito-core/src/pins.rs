@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use crate::splice::{Author, Gravity, Splice, phi};
@@ -53,7 +53,7 @@ struct Node {
     origin: isize,
     first: isize,
     last: isize,
-    cover: Vec<PinId>,
+    cover: HashSet<PinId>,
     kind: Kind,
 }
 
@@ -64,7 +64,7 @@ impl Node {
             origin: 0,
             first: 0,
             last: 0,
-            cover: Vec::new(),
+            cover: HashSet::new(),
             kind: Kind::Leaf(Vec::new()),
         }
     }
@@ -145,11 +145,7 @@ impl Pins {
                 merged.push(if x.0 <= y.0 { a.next() } else { b.next() }.expect("peeked"));
             }
             merged.extend(a.chain(b));
-            self.build(merged);
-            let starts: Vec<PinId> = self.pairs.keys().copied().collect();
-            for start in starts {
-                self.recover(start);
-            }
+            self.rebuild(merged);
         }
         ids.into_iter().map(|id| Pin { id, released: self.released.clone() }).collect()
     }
@@ -270,14 +266,28 @@ impl Pins {
         self.len() == 0
     }
 
+    // Every pair that loses an end goes first. A release large next to the tree rebuilds it from what
+    // is left, as a large add does.
     fn prune(&mut self) {
         let released = std::mem::take(&mut *self.released.borrow_mut());
-        for id in released {
-            if let Some(start) = self.pair_of.get(&id).copied() {
-                self.unpair(start);
-            }
-            self.remove(id);
+        if released.is_empty() {
+            return;
         }
+        let starts: HashSet<PinId> = released.iter().filter_map(|id| self.pair_of.get(id).copied()).collect();
+        for start in starts {
+            self.unpair(start);
+        }
+        if released.len() * 16 < self.leaf_of.len() {
+            for id in released {
+                self.remove(id);
+            }
+            return;
+        }
+        let gone: HashSet<PinId> = released.into_iter().collect();
+        let mut kept = Vec::new();
+        self.walk(self.root, 0, &mut kept);
+        kept.retain(|(_, id, _)| !gone.contains(id));
+        self.rebuild(kept);
     }
 
     // Where `node`'s offsets count from, on the text.
@@ -306,7 +316,7 @@ impl Pins {
     fn uncover(&mut self, start: PinId) {
         let pair = self.pairs.get_mut(&start).expect("a pair is kept by its start");
         for node in std::mem::take(&mut pair.nodes) {
-            self.nodes[node].cover.retain(|&id| id != start);
+            self.nodes[node].cover.remove(&start);
         }
     }
 
@@ -325,7 +335,7 @@ impl Pins {
         }
         let covered = self.covered(start, end);
         for &node in &covered {
-            self.nodes[node].cover.push(start);
+            self.nodes[node].cover.insert(start);
         }
         self.pairs.get_mut(&start).expect("a pair is kept by its start").nodes = covered;
     }
@@ -461,13 +471,20 @@ impl Pins {
         self.rebalance(parent);
     }
 
-    // `right` moves into `left`, counted from `left`'s origin; past MAX the two split again. The pairs
-    // that covered either are put back on whatever they cover after.
+    // `right` moves into `left`, counted from `left`'s origin; past MAX the two split again. A pair
+    // over both is over what they become; one over only one has an end in the other, and is put back
+    // on whatever it covers after.
     fn merge(&mut self, left: NodeId, right: NodeId) {
-        let mut moved: Vec<PinId> = self.nodes[left].cover.iter().chain(&self.nodes[right].cover).copied().collect();
-        moved.sort_by_key(|id| id.0);
-        moved.dedup();
-        for &start in &moved {
+        let right_cover = std::mem::take(&mut self.nodes[right].cover);
+        let both: Vec<PinId> = right_cover.intersection(&self.nodes[left].cover).copied().collect();
+        for start in &both {
+            self.pairs.get_mut(start).expect("a pair is kept by its start").nodes.retain(|&n| n != right);
+        }
+        let one: Vec<PinId> = right_cover
+            .symmetric_difference(&self.nodes[left].cover)
+            .copied()
+            .collect();
+        for &start in &one {
             self.uncover(start);
         }
         let shift = self.nodes[right].origin - self.nodes[left].origin;
@@ -498,7 +515,7 @@ impl Pins {
         if self.size(left) > MAX {
             self.split(left);
         }
-        for start in moved {
+        for start in one {
             self.recover(start);
         }
     }
@@ -635,6 +652,14 @@ impl Pins {
             Some(&root) => root,
             None => self.alloc(Node::leaf()),
         };
+    }
+
+    fn rebuild(&mut self, items: Vec<(isize, PinId, Gravity)>) {
+        self.build(items);
+        let starts: Vec<PinId> = self.pairs.keys().copied().collect();
+        for start in starts {
+            self.recover(start);
+        }
     }
 
     fn alloc(&mut self, node: Node) -> NodeId {
