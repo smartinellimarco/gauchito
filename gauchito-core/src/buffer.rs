@@ -155,29 +155,23 @@ impl Buffer {
     }
 
     // Splices that take the text as it is now to what it would be without the batches of
-    // `versions`, and the pins they bring back. Applied with `apply`, before any other edit.
-    //
-    // Each splice is cut down to what changes: an undo of an edit and of its undo puts back the
-    // text that is there, and replacing it would swallow every pin on it, someone else's cursor too.
-    // One that changes nothing goes, unless it brings a pin back.
+    // `versions`, and the pins they bring back. Applied with `apply`, before any other edit. A splice
+    // that only brings pins back, and none of them is still here, goes.
     pub fn inverse(&self, versions: &[u64]) -> Result<(Vec<Splice>, Vec<Back>), Missing> {
         let mut splices = Vec::new();
         let mut back = Vec::new();
-        for (s, pins) in self.log.inverse(versions)? {
-            let old = self.text.slice(s.p()..s.q()).to_string();
-            let (pre, post) = affixes(&old, s.text());
+        for (s, pins) in self.log.inverse(versions, &self.text)? {
             let mut brought = Vec::new();
             for b in pins {
                 let Some(gravity) = self.pins.gravity_of(b.pin) else { continue };
                 let now = self.log.follow(b.pin, b.landed, b.version, gravity)?;
-                brought.push(Back { splice: splices.len(), pin: b.pin, at: b.at as isize - pre as isize, now });
+                brought.push(Back { splice: splices.len(), pin: b.pin, at: b.at as isize, now });
             }
-            let cut = Splice::new(s.p() + pre, s.q() - post, s.text()[pre..s.text().len() - post].to_string());
-            if cut.is_identity() && brought.is_empty() {
+            if s.is_identity() && brought.is_empty() {
                 continue;
             }
             back.extend(brought);
-            splices.push(cut);
+            splices.push(s);
         }
         Ok((splices, back))
     }
@@ -201,23 +195,6 @@ impl Buffer {
 
         Ok(())
     }
-}
-
-// How many bytes `a` and `b` share at the start and, apart from those, at the end, on char
-// boundaries of both.
-fn affixes(a: &str, b: &str) -> (usize, usize) {
-    let fits = |n: usize| a.is_char_boundary(n) && b.is_char_boundary(n);
-    let mut pre = a.bytes().zip(b.bytes()).take_while(|(x, y)| x == y).count();
-    while !fits(pre) {
-        pre -= 1;
-    }
-    let (a, b) = (&a[pre..], &b[pre..]);
-    let fits = |n: usize| a.is_char_boundary(a.len() - n) && b.is_char_boundary(b.len() - n);
-    let mut post = a.bytes().rev().zip(b.bytes().rev()).take_while(|(x, y)| x == y).count();
-    while !fits(post) {
-        post -= 1;
-    }
-    (pre, post)
 }
 
 // Where each splice's text starts once the whole batch is in.

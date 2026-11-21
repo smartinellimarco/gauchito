@@ -1,5 +1,4 @@
 use crate::pins::PinId;
-use crate::splice::Splice;
 
 // A pin a change brings back, `at` bytes into the text of its insert. `version` and `landed` name the
 // cut it came from: its batch, and where it landed once that batch was in. `left` is the side it
@@ -19,11 +18,21 @@ impl Carried {
     }
 }
 
+// A delete names the text it takes, so a change and its undo in a row cancel out.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Op {
     Retain(usize),
-    Delete(usize),
+    Delete(String),
     Insert(String, Vec<Carried>),
+}
+
+// One splice of a change over the text it applies to: from `p`, `deleted` gives way to `inserted`,
+// which brings back `pins`.
+pub(crate) struct Part<'a> {
+    pub(crate) p: usize,
+    pub(crate) deleted: &'a str,
+    pub(crate) inserted: &'a str,
+    pub(crate) pins: Vec<Carried>,
 }
 
 // A change over a whole text read left to right, the form in which two changes compose and one
@@ -33,47 +42,44 @@ pub(crate) enum Op {
 pub(crate) struct Delta(Vec<Op>);
 
 impl Delta {
-    // `splices` in the order of the text, none overlapping, each with the pins its text brings back.
-    pub(crate) fn from_splices<'a>(splices: impl IntoIterator<Item = (&'a Splice, Vec<Carried>)>) -> Self {
+    // `parts` in the order of the text, none overlapping.
+    pub(crate) fn from_parts<'a>(parts: impl IntoIterator<Item = Part<'a>>) -> Self {
         let mut d = Delta::default();
         let mut at = 0;
-        for (s, pins) in splices {
-            d.push(Op::Retain(s.p() - at));
-            d.push(Op::Insert(s.text().to_string(), pins));
-            d.push(Op::Delete(s.q() - s.p()));
-            at = s.q();
+        for part in parts {
+            d.push(Op::Retain(part.p - at));
+            d.push(Op::Insert(part.inserted.to_string(), part.pins));
+            d.push(Op::Delete(part.deleted.to_string()));
+            at = part.p + part.deleted.len();
         }
-        d
+        d.simplified()
     }
 
-    // Back to splices over the text it applies to, in its order, each with the pins its text brings.
-    pub(crate) fn splices(&self) -> Vec<(Splice, Vec<Carried>)> {
+    // As splices over the text it applies to, in its order: where each starts, how much it cuts, what
+    // it puts in, and the pins that brings back.
+    pub(crate) fn splices(&self) -> Vec<(usize, usize, String, Vec<Carried>)> {
         let mut out = Vec::new();
         let mut at = 0;
         let mut open: Option<(usize, usize, String, Vec<Carried>)> = None;
         for op in &self.0 {
             match op {
                 Op::Retain(n) => {
-                    if let Some((p, q, text, pins)) = open.take() {
-                        out.push((Splice::new(p, q, text), pins));
-                    }
+                    out.extend(open.take());
                     at += n;
                 }
                 Op::Insert(text, pins) => {
-                    let (_, _, t, carried) = open.get_or_insert_with(|| (at, at, String::new(), Vec::new()));
+                    let (_, _, t, carried) = open.get_or_insert_with(|| (at, 0, String::new(), Vec::new()));
                     carried.extend(pins.iter().map(|c| c.at(t.len() + c.at)));
                     t.push_str(text);
                 }
-                Op::Delete(n) => {
-                    let (_, q, _, _) = open.get_or_insert_with(|| (at, at, String::new(), Vec::new()));
-                    *q += n;
-                    at += n;
+                Op::Delete(text) => {
+                    let (_, cut, _, _) = open.get_or_insert_with(|| (at, 0, String::new(), Vec::new()));
+                    *cut += text.len();
+                    at += text.len();
                 }
             }
         }
-        if let Some((p, q, text, pins)) = open {
-            out.push((Splice::new(p, q, text), pins));
-        }
+        out.extend(open);
         out
     }
 
@@ -81,7 +87,8 @@ impl Delta {
     // deltas that do the same have the same ops.
     fn push(&mut self, op: Op) {
         match op {
-            Op::Retain(0) | Op::Delete(0) => {}
+            Op::Retain(0) => {}
+            Op::Delete(ref text) if text.is_empty() => {}
             Op::Insert(ref text, ref pins) if text.is_empty() && pins.is_empty() => {}
             Op::Insert(text, pins) => {
                 let at = if matches!(self.0.last(), Some(Op::Delete(_))) { self.0.len() - 1 } else { self.0.len() };
@@ -98,9 +105,9 @@ impl Delta {
                 Some(Op::Retain(m)) => *m += n,
                 _ => self.0.push(Op::Retain(n)),
             },
-            Op::Delete(n) => match self.0.last_mut() {
-                Some(Op::Delete(m)) => *m += n,
-                _ => self.0.push(Op::Delete(n)),
+            Op::Delete(text) => match self.0.last_mut() {
+                Some(Op::Delete(before)) => before.push_str(&text),
+                _ => self.0.push(Op::Delete(text)),
             },
         }
     }
@@ -144,6 +151,46 @@ impl Delta {
         *self = out;
     }
 
+    // What an insert and the delete after it share at both ends is text that stays, so it is kept
+    // instead; the pins on it stay at their place in it.
+    fn simplified(self) -> Self {
+        let mut out = Delta::default();
+        let mut ops = self.0.into_iter().peekable();
+        while let Some(op) = ops.next() {
+            let Op::Insert(text, pins) = op else {
+                out.push(op);
+                continue;
+            };
+            let Some(Op::Delete(cut)) = ops.peek() else {
+                out.push(Op::Insert(text, pins));
+                continue;
+            };
+            let (pre, post) = affixes(cut, &text);
+            let (cut, mid) = (&cut[pre..cut.len() - post], &text[pre..text.len() - post]);
+            let side = |c: &Carried, lo: usize, hi: usize| lo <= c.at && c.at <= hi;
+            let head: Vec<Carried> = pins.iter().filter(|c| c.at < pre).copied().collect();
+            let middle: Vec<Carried> = pins.iter().filter(|c| side(c, pre, pre + mid.len())).map(|c| c.at(c.at - pre)).collect();
+            let tail: Vec<Carried> =
+                pins.iter().filter(|c| c.at > pre + mid.len()).map(|c| c.at(c.at - pre - mid.len())).collect();
+            let kept = |out: &mut Delta, n: usize, mut pins: Vec<Carried>| {
+                pins.sort_by_key(|c| c.at);
+                let mut at = 0;
+                for c in pins {
+                    out.push(Op::Retain(c.at - at));
+                    out.push(Op::Insert(String::new(), vec![c.at(0)]));
+                    at = c.at;
+                }
+                out.push(Op::Retain(n - at));
+            };
+            kept(&mut out, pre, head);
+            out.push(Op::Insert(mid.to_string(), middle));
+            out.push(Op::Delete(cut.to_string()));
+            kept(&mut out, post, tail);
+            ops.next();
+        }
+        out
+    }
+
     fn chop(mut self) -> Self {
         if matches!(self.0.last(), Some(Op::Retain(_))) {
             self.0.pop();
@@ -176,14 +223,14 @@ impl Delta {
                         out.pins(at_start);
                         out.push(Op::Insert(text, inside));
                     }
-                    (Op::Retain(_), Op::Delete(_)) => out.push(Op::Delete(n)),
+                    (Op::Retain(_), cut @ Op::Delete(_)) => out.push(cut),
                     (Op::Insert(_, pins), Op::Delete(_)) => out.pins(pins),
                     _ => {}
                 }
                 out.here = out.made;
             }
         }
-        out.delta.chop()
+        out.delta.simplified().chop()
     }
 
     // `self` moved past `other`, both over the same text: what still applies once `other` has.
@@ -202,13 +249,30 @@ impl Delta {
                 let n = a.len().min(b.len());
                 match (a.take(n), b.take(n)) {
                     (_, Op::Delete(_)) => {}
-                    (Op::Delete(_), _) => out.push(Op::Delete(n)),
+                    (cut @ Op::Delete(_), _) => out.push(cut),
                     _ => out.push(Op::Retain(n)),
                 }
             }
         }
         out.chop()
     }
+}
+
+// How many bytes `a` and `b` share at the start and, apart from those, at the end, on char
+// boundaries of both.
+fn affixes(a: &str, b: &str) -> (usize, usize) {
+    let fits = |n: usize| a.is_char_boundary(n) && b.is_char_boundary(n);
+    let mut pre = a.bytes().zip(b.bytes()).take_while(|(x, y)| x == y).count();
+    while !fits(pre) {
+        pre -= 1;
+    }
+    let (a, b) = (&a[pre..], &b[pre..]);
+    let fits = |n: usize| a.is_char_boundary(a.len() - n) && b.is_char_boundary(b.len() - n);
+    let mut post = a.bytes().rev().zip(b.bytes().rev()).take_while(|(x, y)| x == y).count();
+    while !fits(post) {
+        post -= 1;
+    }
+    (pre, post)
 }
 
 fn made_by(op: &Op) -> usize {
@@ -269,15 +333,14 @@ impl<'a> Ops<'a> {
 
     fn len(&self) -> usize {
         match self.peek() {
-            Some(Op::Retain(n) | Op::Delete(n)) => n - self.used,
-            Some(Op::Insert(text, _)) => text.len() - self.used,
+            Some(Op::Retain(n)) => n - self.used,
+            Some(Op::Delete(text) | Op::Insert(text, _)) => text.len() - self.used,
             None => usize::MAX,
         }
     }
 
-    // Up to `n` of the op at hand; an insert's text splits at a char boundary of the text it makes,
-    // since every length here comes from one. A pin between two pieces goes with the second, and one
-    // at the very end with the last.
+    // Up to `n` of the op at hand; text splits at a char boundary, since every length here comes
+    // from one. A pin between two pieces goes with the second, and one at the very end with the last.
     fn take(&mut self, n: usize) -> Op {
         let Some(op) = self.ops.get(self.at) else { return Op::Retain(n) };
         let n = n.min(self.len());
@@ -285,7 +348,7 @@ impl<'a> Ops<'a> {
         self.used += n;
         let piece = match op {
             Op::Retain(_) => Op::Retain(n),
-            Op::Delete(_) => Op::Delete(n),
+            Op::Delete(text) => Op::Delete(text[from..from + n].to_string()),
             Op::Insert(text, pins) => Op::Insert(
                 text[from..from + n].to_string(),
                 pins.iter()
