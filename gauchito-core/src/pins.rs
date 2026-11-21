@@ -9,7 +9,7 @@ use crate::splice::{Author, Gravity, Splice, phi};
 const MAX: usize = 32;
 const MIN: usize = MAX / 4;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct PinId(usize);
 
 // Owns a pin: dropping it gives the pin back, without needing the tree at hand.
@@ -220,12 +220,24 @@ impl Pins {
     // Everything past q shifts as a block. The pins in [p, q] are one run in the tree's order and
     // land on p or p + n, maybe crossing each other, so they are sorted by where they land and
     // written back over the same slots: the tree keeps its shape, and only a pair whose end changed
-    // leaf is put back on what it covers.
-    pub fn apply(&mut self, s: &Splice, by: Option<Author>) {
+    // leaf is put back on what it covers. A cut answers the pins it swallowed, each with how far
+    // past p it was, so an undo can put them back.
+    pub fn apply(&mut self, s: &Splice, by: Option<Author>) -> Vec<(PinId, usize)> {
         self.prune();
         let (p, q) = (s.p() as isize, s.q() as isize);
         let mut slots = Vec::new();
         self.slots(self.root, 0, p, q + 1, &mut slots);
+        let swallowed: Vec<(PinId, usize)> = if q > p {
+            slots
+                .iter()
+                .map(|&(leaf, i, base)| {
+                    let Kind::Leaf(items) = &self.nodes[leaf].kind else { unreachable!("slots are in leaves") };
+                    (items[i].id, (base + items[i].at - p) as usize)
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
 
         let delta = s.text().len() as isize - (q - p);
         if delta != 0 {
@@ -264,6 +276,41 @@ impl Pins {
         for start in moved {
             self.recover(start);
         }
+        swallowed
+    }
+
+    pub fn offset_of(&self, id: PinId) -> Option<usize> {
+        self.leaf_of.contains_key(&id).then(|| self.at(id) as usize)
+    }
+
+    pub fn gravity_of(&self, id: PinId) -> Option<Gravity> {
+        let leaf = *self.leaf_of.get(&id)?;
+        Some(self.item(leaf, id).gravity)
+    }
+
+    // Moves pins by id, each keeping its gravity; one that is gone is skipped. Many at once rebuild
+    // the tree, as many adds do.
+    pub fn place(&mut self, moves: &[(PinId, usize)]) {
+        self.prune();
+        let moves: Vec<(PinId, usize)> = moves.iter().copied().filter(|(id, _)| self.leaf_of.contains_key(id)).collect();
+        if moves.len() * 16 < self.leaf_of.len() {
+            for (id, at) in moves {
+                let gravity = self.remove(id);
+                self.insert(id, at as isize, gravity);
+                self.recover_pair_of(id);
+            }
+            return;
+        }
+        let to: HashMap<PinId, usize> = moves.into_iter().collect();
+        let mut items = Vec::new();
+        self.walk(self.root, 0, &mut items);
+        for item in &mut items {
+            if let Some(&at) = to.get(&item.1) {
+                item.0 = at as isize;
+            }
+        }
+        items.sort_by_key(|&(at, _, _)| at);
+        self.rebuild(items);
     }
 
     pub fn pins_in(&mut self, from: usize, to: usize) -> impl Iterator<Item = PinId> + '_ {

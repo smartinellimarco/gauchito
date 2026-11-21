@@ -11,7 +11,7 @@ use gauchito_core::movement::{
     move_to_line,
 };
 use gauchito_core::style;
-use gauchito_core::{Buffer, Indent, Selection, Span, Splice, is_batch};
+use gauchito_core::{Back, Buffer, BufferId, Gravity, Indent, Missing, Selection, Span, Splice, is_batch};
 
 use crate::display::{byte_at, column_of};
 use crate::frame::LuaFrame;
@@ -335,7 +335,7 @@ fn splice_table(lua: &Lua) -> LuaResult<LuaTable> {
                     "splice.new: p ({p}) must be <= q ({q})"
                 )));
             }
-            Ok(LuaSplice(Splice::new(p, q, text)))
+            Ok(LuaSplice { splice: Splice::new(p, q, text), from: None })
         })?,
     )?;
     Ok(t)
@@ -347,7 +347,10 @@ pub(crate) struct LuaBuffer(pub(crate) Rc<RefCell<Buffer>>);
 impl LuaUserData for LuaBuffer {
     fn add_fields<F: LuaUserDataFields<Self>>(fields: &mut F) {
         fields.add_field_method_get("id", |_, this| Ok(this.0.borrow().id.0));
-        fields.add_field_method_get("version", |_, this| Ok(LuaVersion(this.0.borrow().version)));
+        fields.add_field_method_get("version", |_, this| {
+            let buf = this.0.borrow();
+            Ok(LuaVersion { buf: buf.id, n: buf.version })
+        });
     }
 
     fn add_methods<M: LuaUserDataMethods<Self>>(methods: &mut M) {
@@ -362,7 +365,7 @@ impl LuaUserData for LuaBuffer {
                 Option<LuaUserDataRef<LuaSelection>>,
             )| {
                 let mut buf = borrow_mut(this)?;
-                let batch: Vec<Splice> = splices.iter().map(|s| s.0.clone()).collect();
+                let batch: Vec<Splice> = splices.iter().map(|s| s.splice.clone()).collect();
                 for s in &batch {
                     boundary(&buf, s.p())?;
                     boundary(&buf, s.q())?;
@@ -372,10 +375,60 @@ impl LuaUserData for LuaBuffer {
                         "buf:apply: the splices of a batch overlap",
                     ));
                 }
-                buf.apply(&batch, by.map(|sel| sel.selection.borrow().author()));
-                Ok(())
+                let mut back = Vec::new();
+                for (i, s) in splices.iter().enumerate() {
+                    let Some(from) = &s.from else { continue };
+                    if from.buf != buf.id {
+                        return Err(LuaError::runtime("buf:apply: an inverse of another buffer"));
+                    }
+                    if from.version != buf.version {
+                        return Err(LuaError::runtime("buf:apply: the inverse is older than the text"));
+                    }
+                    back.extend(from.back.iter().map(|&b| Back { splice: i, ..b }));
+                }
+                let version = buf.apply(&batch, by.map(|sel| sel.selection.borrow().author()), &back);
+                Ok(version.map(|n| LuaVersion { buf: buf.id, n }))
             },
         );
+
+        methods.add_method("inverse", |_, this, versions: Vec<LuaUserDataRef<LuaVersion>>| {
+            let buf = this.0.borrow();
+            let versions = versions_of(&buf, &versions, "buf:inverse")?;
+            let (splices, back) = buf.inverse(&versions).map_err(|e| missing(e, "buf:inverse"))?;
+            Ok(splices
+                .into_iter()
+                .enumerate()
+                .map(|(i, splice)| LuaSplice {
+                    splice,
+                    from: Some(Inverse {
+                        buf: buf.id,
+                        version: buf.version,
+                        back: back.iter().filter(|b| b.splice == i).copied().collect(),
+                    }),
+                })
+                .collect::<Vec<_>>())
+        });
+
+        methods.add_method(
+            "map",
+            |_, this, (pos, v, gravity): (usize, LuaUserDataRef<LuaVersion>, String)| {
+                let buf = this.0.borrow();
+                let v = versions_of(&buf, &[v], "buf:map")?[0];
+                let gravity = match gravity.as_str() {
+                    "left" => Gravity::Left,
+                    "right" => Gravity::Right,
+                    other => return Err(LuaError::runtime(format!("buf:map: gravity is 'left' or 'right', not '{other}'"))),
+                };
+                buf.map(pos, v, gravity).map_err(|e| missing(e, "buf:map"))
+            },
+        );
+
+        methods.add_method("forget", |_, this, v: LuaUserDataRef<LuaVersion>| {
+            let mut buf = borrow_mut(this)?;
+            let v = versions_of(&buf, &[v], "buf:forget")?[0];
+            buf.forget(v);
+            Ok(())
+        });
 
         methods.add_method("replace", |_, this, source: LuaValue| {
             let bytes = text_of(source, "buf:replace")?.chunks().concat();
@@ -569,16 +622,40 @@ pub(crate) fn stamp_of(value: LuaValue, what: &str) -> LuaResult<Option<Stamp>> 
     }
 }
 
-// Opaque on purpose: Lua compares it and nothing else, so it can become a CRDT frontier.
-struct LuaVersion(u64);
+// Opaque on purpose: Lua compares it and nothing else, so it can become a CRDT frontier. It names
+// its buffer, so a version of one is never taken for a version of another.
+struct LuaVersion {
+    buf: BufferId,
+    n: u64,
+}
 
 impl LuaUserData for LuaVersion {
     fn add_methods<M: LuaUserDataMethods<Self>>(methods: &mut M) {
         methods.add_meta_method(
             LuaMetaMethod::Eq,
-            |_, this, other: LuaUserDataRef<LuaVersion>| Ok(this.0 == other.0),
+            |_, this, other: LuaUserDataRef<LuaVersion>| Ok(this.buf == other.buf && this.n == other.n),
         );
     }
+}
+
+fn versions_of(buf: &Buffer, versions: &[LuaUserDataRef<LuaVersion>], name: &str) -> LuaResult<Vec<u64>> {
+    versions
+        .iter()
+        .map(|v| {
+            if v.buf == buf.id {
+                Ok(v.n)
+            } else {
+                Err(LuaError::runtime(format!("{name}: a version of another buffer")))
+            }
+        })
+        .collect()
+}
+
+fn missing(e: Missing, name: &str) -> LuaError {
+    LuaError::runtime(match e {
+        Missing::Start => format!("{name}: the version a buffer starts at has no batch"),
+        Missing::Forgotten => format!("{name}: that version was forgotten"),
+    })
 }
 
 // A live selection: its pins sit in the buffer, and what Lua reads is spans as they are now.
@@ -649,6 +726,16 @@ fn range_table(lua: &Lua, anchor: usize, head: usize) -> LuaResult<LuaTable> {
     Ok(t)
 }
 
-struct LuaSplice(Splice);
+// A splice, and when `buf:inverse` made it, the pins it brings back and the text it was made for.
+struct LuaSplice {
+    splice: Splice,
+    from: Option<Inverse>,
+}
+
+struct Inverse {
+    buf: BufferId,
+    version: u64,
+    back: Vec<Back>,
+}
 
 impl LuaUserData for LuaSplice {}

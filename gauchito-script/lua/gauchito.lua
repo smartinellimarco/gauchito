@@ -98,7 +98,8 @@ function Selection:set(ranges, primary) end
 --- A buffer goes as a copy of its rope that costs a pointer, so its text never crosses into Lua.
 ---@alias gauchito.Text string | gauchito.Buffer | { [1]: gauchito.Buffer, [2]?: integer, [3]?: integer }
 
---- Opaque: compare it with `==` and nothing else. It changes once per `apply`, and only then.
+--- Opaque: compare it with `==` and nothing else. It changes once per `apply`, and only then. It
+--- belongs to its buffer: another buffer's version is an error wherever one is asked for.
 ---@class gauchito.Version
 
 --- Text, the positions that live on it, and a version. A buffer has no path: which file it came
@@ -120,7 +121,11 @@ local Buffer = {}
 --- change, and one inside it goes after the inserted text when its selection is `by`, and before it
 --- otherwise.
 ---
---- The version moves once, unless `splices` is empty.
+--- The version moves once, unless `splices` is empty. Every batch goes in the buffer's log, which
+--- `inverse` and `map` read and `forget` trims.
+---
+--- Splices from `inverse` bring back the pins their batches cut, and must go in before any other
+--- edit: one made for an older text is an error.
 ---
 --- ```lua
 --- local head = sel.ranges[sel.primary].head
@@ -128,7 +133,38 @@ local Buffer = {}
 --- ```
 ---@param splices gauchito.Splice[]
 ---@param by? gauchito.Selection whose edit it is; nobody's when left out
+---@return gauchito.Version? version of the batch, nil when `splices` is empty
 function Buffer:apply(splices, by) end
+
+--- Splices that undo the batches of `versions` on the text as it is now, for `apply`. Anything
+--- edited since stays: what someone else typed inside a range of these batches is kept, what they
+--- already deleted is skipped, and where both put text at one spot, this goes first. Text these
+--- batches cut comes back with the pins it had, a mark's ends included, unless a pin was moved by
+--- hand since. Any batch can be undone, a reload's or another selection's too; which ones is the
+--- config's call.
+---
+--- An undo is a batch like any other, so a redo is the inverse of the undo.
+---
+--- ```lua
+--- local v = buf:apply(splices, sel)
+--- local undone = buf:apply(buf:inverse({ v }), sel)
+--- buf:apply(buf:inverse({ undone }), sel)
+--- ```
+---@param versions gauchito.Version[]
+---@return gauchito.Splice[]
+function Buffer:inverse(versions) end
+
+--- Where `pos` at version `v` is now, carried by every batch since as a pin with that gravity.
+---@param pos integer
+---@param v gauchito.Version
+---@param gravity 'left'|'right'
+---@return integer
+function Buffer:map(pos, v, gravity) end
+
+--- Drops the log up to `v`, included. `map` from `v` still works; `inverse` of `v` or anything
+--- before it is an error from then on.
+---@param v gauchito.Version
+function Buffer:forget(v) end
 
 --- Takes in a whole new text through the edits that differ, made by nobody, so positions on text
 --- that didn't change stay on it. The edits come from a diff by lines, then by chars inside each
