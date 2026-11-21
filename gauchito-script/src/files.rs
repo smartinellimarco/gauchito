@@ -15,7 +15,7 @@ use crate::{Answer, Host, ScriptRuntime};
 
 #[derive(Default)]
 pub(crate) struct Files {
-    writing: Cell<usize>,
+    pub(crate) writing: Cell<usize>,
     // Who waits on 'changed', for which real path, and the stamp it already knows.
     changing: RefCell<Vec<(LuaThread, PathBuf, Option<Stamp>)>>,
     watched: RefCell<HashMap<PathBuf, usize>>,
