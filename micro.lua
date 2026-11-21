@@ -201,9 +201,10 @@ do
     end
 end
 
--- A linear undo history over one buffer and one selection. Edits go through `edit`, which remembers
--- how to undo them, and pile up in an open step until `commit`. A step restores the selection it
--- started from on undo, and the one it ended with on redo.
+-- A linear undo history over one buffer and one selection. Edits go through `edit` and pile up in
+-- an open step until `commit`: the versions of its batches. Undoing a step applies the inverse of its
+-- batches and keeps the version of that undo, so redoing it is the inverse of the undo. A step
+-- restores the selection it started from on undo, and the one it ended with on redo.
 --
 -- `index` is how many steps are applied, and `open` the step still collecting edits, if any.
 local History = {}
@@ -223,36 +224,35 @@ do
 
     function History:modified() return self.open ~= nil or self.index ~= self.saved end
 
-    local function apply(buf, list, by)
-        local splices = {}
-        for i, c in ipairs(list) do
-            splices[i] = gauchito.splice.new(c[1], c[2], c[3])
-        end
-        buf:apply(splices, by)
+    -- The version of the batch that undoes `versions`, in a list that is empty when nothing changes.
+    local function revert(buf, versions)
+        if #versions == 0 then return {} end
+        return { buf:apply(buf:inverse(versions)) }
     end
 
     -- `changes` are { from, to, text } over the text before any of them, in any order, by `by` (a
-    -- selection, or nobody). Answers where each text went in, in the order given, and the inverses,
-    -- in the order of the text.
+    -- selection, or nobody). Answers where each text went in, in the order given.
     function History:edit(changes, by)
-        if #changes == 0 then return {}, {} end
+        if #changes == 0 then return {} end
         local order = {}
         for i = 1, #changes do
             order[i] = i
         end
         table.sort(order, function(a, b) return changes[a][1] < changes[b][1] end)
-        local inverse, spans, delta = {}, {}, 0
-        for k, i in ipairs(order) do
+        local spans, delta = {}, 0
+        for _, i in ipairs(order) do
             local c = changes[i]
             local p = c[1] + delta
-            inverse[k] = { p, p + #c[3], self.buf:slice(c[1], c[2]) }
             spans[i] = { p, p + #c[3] }
             delta = delta + #c[3] - (c[2] - c[1])
         end
-        if not self.open then self.open = { before = self.sel.ranges, primary = self.sel.primary, steps = {} } end
-        table.insert(self.open.steps, { changes, inverse })
-        apply(self.buf, changes, by)
-        return spans, inverse
+        if not self.open then self.open = { before = self.sel.ranges, primary = self.sel.primary, versions = {} } end
+        local splices = {}
+        for i, c in ipairs(changes) do
+            splices[i] = gauchito.splice.new(c[1], c[2], c[3])
+        end
+        table.insert(self.open.versions, self.buf:apply(splices, by))
+        return spans
     end
 
     function History:commit()
@@ -272,9 +272,7 @@ do
         self:commit()
         local step = self.steps[self.index]
         if not step then return nil end
-        for i = #step.steps, 1, -1 do
-            apply(self.buf, step.steps[i][2])
-        end
+        step.undone = revert(self.buf, step.versions)
         self.index = self.index - 1
         return step.before, step.primary
     end
@@ -283,9 +281,7 @@ do
         self:commit()
         local step = self.steps[self.index + 1]
         if not step then return nil end
-        for _, s in ipairs(step.steps) do
-            apply(self.buf, s[1])
-        end
+        step.versions = revert(self.buf, step.undone)
         self.index = self.index + 1
         return step.after, step.after_primary
     end
