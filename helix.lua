@@ -492,13 +492,17 @@ do
     end
 end
 
--- A linear undo history over one buffer and one selection. Edits go through `edit`, which remembers
--- how to undo them, and pile up in an open step until `commit`. A step restores the selection it
--- started from on undo, and the one it ended with on redo.
+-- An undo tree over one buffer and one selection, as Helix keeps one (helix-core/src/history.rs).
+-- Edits go through `edit` and pile up in an open step until `commit`, which makes the step a node:
+-- the versions of its batches, its parent, and when it was made. A node's `last` child is where redo
+-- goes. Undoing a node applies the inverse of its batches and keeps the version of that undo, so
+-- redoing it is the inverse of the undo. A node restores the selection its step started from on
+-- undo, and the one it ended with on redo; going back to a node gives back its exact text, so plain
+-- numbers hold.
 --
--- `index` is how many steps are applied, and `open` the step still collecting edits, if any.
+-- `nodes[1]` is the root, the text the buffer started with, and `at` the node the text is at.
 --
--- Each step keeps a mark over the change Helix would call its last edit (History::last_edit_pos):
+-- Each node keeps a mark over the change Helix would call its last edit (History::last_edit_pos):
 -- the one that touches the primary range the step started from, or the first. It grows at both
 -- edges, so typing at its end stays inside, as Helix composes a step into one change.
 local History = {}
@@ -506,48 +510,46 @@ do
     History.__index = History
 
     function History.new(buf, sel)
-        return setmetatable({ buf = buf, sel = sel, steps = {}, index = 0, saved = 0, ns = gauchito.ns() }, History)
+        return setmetatable({ buf = buf, sel = sel, nodes = { {} }, at = 1, saved = 1, ns = gauchito.ns() }, History)
     end
 
-    -- Remembers this point as the one on disk. Undoing back to it, or redoing to it, isn't a
-    -- change.
+    -- Remembers this point as the one on disk. Going back to it isn't a change.
     function History:mark_saved()
         self:commit()
-        self.saved = self.index
+        self.saved = self.at
     end
 
-    function History:modified() return self.open ~= nil or self.index ~= self.saved end
+    function History:modified() return self.open ~= nil or self.at ~= self.saved end
 
-    local function apply(buf, list, by)
-        local splices = {}
-        for i, c in ipairs(list) do
-            splices[i] = gauchito.splice.new(c[1], c[2], c[3])
-        end
-        buf:apply(splices, by)
+    -- The version of the batch that undoes `versions`, in a list that is empty when nothing changes.
+    local function revert(buf, versions)
+        if #versions == 0 then return {} end
+        return { buf:apply(buf:inverse(versions)) }
     end
 
     -- `changes` are { from, to, text } over the text before any of them, in any order, by `by` (a
-    -- selection, or nobody). Answers where each text went in, in the order given, and the inverses,
-    -- in the order of the text.
+    -- selection, or nobody). Answers where each text went in, in the order given.
     function History:edit(changes, by)
-        if #changes == 0 then return {}, {} end
+        if #changes == 0 then return {} end
         local order = {}
         for i = 1, #changes do
             order[i] = i
         end
         table.sort(order, function(a, b) return changes[a][1] < changes[b][1] end)
-        local inverse, spans, delta = {}, {}, 0
-        for k, i in ipairs(order) do
+        local spans, delta = {}, 0
+        for _, i in ipairs(order) do
             local c = changes[i]
             local p = c[1] + delta
-            inverse[k] = { p, p + #c[3], self.buf:slice(c[1], c[2]) }
             spans[i] = { p, p + #c[3] }
             delta = delta + #c[3] - (c[2] - c[1])
         end
         local first = not self.open
-        if first then self.open = { before = self.sel.ranges, primary = self.sel.primary, steps = {} } end
-        table.insert(self.open.steps, { changes, inverse })
-        apply(self.buf, changes, by)
+        if first then self.open = { before = self.sel.ranges, primary = self.sel.primary, versions = {} } end
+        local splices = {}
+        for i, c in ipairs(changes) do
+            splices[i] = gauchito.splice.new(c[1], c[2], c[3])
+        end
+        table.insert(self.open.versions, self.buf:apply(splices, by))
         if first then
             local r = self.open.before[self.open.primary]
             local lo, hi = math.min(r.anchor, r.head), math.max(r.anchor, r.head)
@@ -563,51 +565,100 @@ do
             self.open.at =
                 self.buf:mark(self.ns, { { from = span[1], to = span[2], gravity = { 'left', 'right' } } })[1]
         end
-        return spans, inverse
+        return spans
     end
 
-    -- Where the last edit of the step you stand on ended, or nil before any.
+    -- A batch made outside `edit`, like a reload, as a node of its own; `before` and `primary` are the
+    -- selection from before it.
+    function History:take(version, before, primary)
+        self:commit()
+        local r = self.sel.ranges[self.sel.primary]
+        local at = self.buf:mark(self.ns, { { from = r.head, to = r.head, gravity = { 'left', 'right' } } })[1]
+        self.open = { before = before, primary = primary, versions = { version }, at = at }
+        self:commit()
+    end
+
+    -- Where the last edit of the node you stand on ended, or nil at the root.
     function History:last_edit()
-        local step = self.steps[self.index]
-        if not step then return nil end
-        return self.buf:marks(self.ns, { step.at })[1].to
+        local node = self.nodes[self.at]
+        if not node.at then return nil end
+        return self.buf:marks(self.ns, { node.at })[1].to
     end
 
     function History:commit()
-        local open = self.open
-        if not open then return end
+        local node = self.open
+        if not node then return end
         self.open = nil
-        for i = #self.steps, self.index + 1, -1 do
-            self.buf:unmark(self.ns, { self.steps[i].at })
-            self.steps[i] = nil
-        end
-        open.after, open.after_primary = self.sel.ranges, self.sel.primary
-        table.insert(self.steps, open)
-        self.index = #self.steps
+        node.after, node.after_primary = self.sel.ranges, self.sel.primary
+        node.parent = self.at
+        table.insert(self.nodes, node)
+        self.nodes[self.at].last = #self.nodes
+        self.at = #self.nodes
     end
 
     -- Both answer the ranges and primary to restore, or nil at the end of the history.
     function History:undo()
         self:commit()
-        local step = self.steps[self.index]
-        if not step then return nil end
-        for i = #step.steps, 1, -1 do
-            apply(self.buf, step.steps[i][2])
-        end
-        self.index = self.index - 1
-        return step.before, step.primary
+        if self.at == 1 then return nil end
+        local node = self.nodes[self.at]
+        node.undone = revert(self.buf, node.versions)
+        self.at = node.parent
+        return node.before, node.primary
     end
 
     function History:redo()
         self:commit()
-        local step = self.steps[self.index + 1]
-        if not step then return nil end
-        for _, s in ipairs(step.steps) do
-            apply(self.buf, s[1])
-        end
-        self.index = self.index + 1
-        return step.after, step.after_primary
+        local i = self.nodes[self.at].last
+        if not i then return nil end
+        return self:redo_to(i)
     end
+
+    -- Node `i`, a child of the one the text is at.
+    function History:redo_to(i)
+        local node = self.nodes[i]
+        node.versions = revert(self.buf, node.undone)
+        self.at = i
+        return node.after, node.after_primary
+    end
+
+    -- To node `to` through the lowest common ancestor, as History::jump_to does: undo up to it, redo
+    -- down from it, with every `last` as it was. Answers the selection the last step restores, or nil
+    -- when already there.
+    function History:jump(to)
+        self:commit()
+        if to == self.at then return nil end
+        local up, seen = {}, {}
+        local n = to
+        while n ~= 1 do
+            seen[n] = true
+            n = self.nodes[n].parent
+        end
+        seen[1] = true
+        n = self.at
+        while not seen[n] do
+            n = self.nodes[n].parent
+        end
+        local lca = n
+        local down = {}
+        n = to
+        while n ~= lca do
+            table.insert(down, 1, n)
+            n = self.nodes[n].parent
+        end
+        local rs, primary
+        while self.at ~= lca do
+            rs, primary = self:undo()
+        end
+        for _, d in ipairs(down) do
+            rs, primary = self:redo_to(d)
+        end
+        return rs, primary
+    end
+
+    -- `n` nodes back or forward in the order they were made, as :earlier and :later count steps.
+    function History:earlier(n) return self:jump(math.max(1, self.at - n)) end
+
+    function History:later(n) return self:jump(math.min(#self.nodes, self.at + n)) end
 end
 
 -- Per-language defaults, from Helix's languages.toml, keyed by file name or extension: the tab
@@ -1286,18 +1337,19 @@ end
 local function commit() doc.history:commit() end
 
 local function walk_history(steps, step, edge)
-    for n = 1, steps do
+    for _ = 1, steps do
         local rs, primary = step(doc.history)
-        if not rs then
-            if n == 1 then notify(edge) end
-            return
-        end
+        if not rs then return notify(edge) end
         set(rs, primary)
     end
 end
 
 local function undo(steps) walk_history(steps, History.undo, 'Already at oldest change') end
 local function redo(steps) walk_history(steps, History.redo, 'Already at newest change') end
+-- One jump of `n` nodes, as :earlier and :later make; `count` of them, one node each, as A-u does.
+local function jump_history(step, n, edge, count)
+    walk_history(count or 1, function(h) return step(h, n) end, edge)
+end
 
 -- Replaces every range with what `f` returns for it, and selects what went in.
 local function replace_each(f)
@@ -1481,12 +1533,16 @@ local function write(d, path, force)
     return string.format("'%s' written, %dL %s%s", d.name, buf:line_count(), shown, units[unit])
 end
 
+-- A reload that changes the text is a step of its own, as Document::reload appends it to the
+-- history, and what it reads is what is on disk.
 local function reload(d)
     if not d.file.path then return nil, 'cannot reload scratch buffer' end
+    d.history:commit()
+    local version, ranges, primary = d.buf.version, d.sel.ranges, d.sel.primary
     local ok, err = d.file:reload()
     if not ok then return nil, err end
-    -- The replace isn't in the history, so older steps no longer fit the text.
-    d.history = History.new(d.buf, d.sel)
+    if d.buf.version ~= version then d.history:take(d.buf.version, ranges, primary) end
+    d.history:mark_saved()
     return true
 end
 
@@ -3249,8 +3305,16 @@ command(
 
 command('undo', 'Undo change', function(cx) undo(cx.count) end)
 command('redo', 'Redo change', function(cx) redo(cx.count) end)
-command('earlier', 'Move backward in history', function(cx) undo(cx.count) end)
-command('later', 'Move forward in history', function(cx) redo(cx.count) end)
+command(
+    'earlier',
+    'Move backward in history',
+    function(cx) jump_history(History.earlier, 1, 'Already at oldest change', cx.count) end
+)
+command(
+    'later',
+    'Move forward in history',
+    function(cx) jump_history(History.later, 1, 'Already at newest change', cx.count) end
+)
 command('commit_undo_checkpoint', 'Commit changes to new checkpoint', function() commit() end)
 
 local REGISTER_HINTS = {
@@ -4329,13 +4393,13 @@ typable(
     'earlier',
     { 'ear' },
     'Jump back to an earlier point in edit history. Accepts a number of steps or a time span.',
-    function(args) undo(tonumber(args[1]) or 1) end
+    function(args) jump_history(History.earlier, tonumber(args[1]) or 1, 'Already at oldest change') end
 )
 typable(
     'later',
     { 'lat' },
     'Jump to a later point in edit history. Accepts a number of steps or a time span.',
-    function(args) redo(tonumber(args[1]) or 1) end
+    function(args) jump_history(History.later, tonumber(args[1]) or 1, 'Already at newest change') end
 )
 typable(
     'write-quit',
