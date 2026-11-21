@@ -217,33 +217,50 @@ impl Pins {
             .collect()
     }
 
-    // Only the pins in [p, q] land where their gravity says, maybe crossing each other, so only
-    // they leave the tree and come back; everything past q shifts as a block.
+    // Everything past q shifts as a block. The pins in [p, q] are one run in the tree's order and
+    // land on p or p + n, maybe crossing each other, so they are sorted by where they land and
+    // written back over the same slots: the tree keeps its shape, and only a pair whose end changed
+    // leaf is put back on what it covers.
     pub fn apply(&mut self, s: &Splice, by: Option<Author>) {
         self.prune();
         let (p, q) = (s.p() as isize, s.q() as isize);
-        let mut caught = Vec::new();
-        self.collect(self.root, 0, p, q + 1, &mut caught);
-        let mut moved: Vec<PinId> = caught.iter().filter_map(|(id, _)| self.pair_of.get(id).copied()).collect();
-        moved.sort_by_key(|id| id.0);
-        moved.dedup();
-        for &start in &moved {
-            self.uncover(start);
-        }
-        let caught: Vec<_> = caught
-            .into_iter()
-            .map(|(id, at)| (id, at, self.remove(id)))
-            .collect();
+        let mut slots = Vec::new();
+        self.slots(self.root, 0, p, q + 1, &mut slots);
 
         let delta = s.text().len() as isize - (q - p);
         if delta != 0 {
             self.shift(self.root, 0, q, delta);
         }
 
-        for (id, at, gravity) in caught {
-            let landed = phi(s, by, at as usize, gravity);
-            self.insert(id, landed as isize, gravity);
+        let mut landed: Vec<(usize, Item)> = slots
+            .iter()
+            .map(|&(leaf, i, base)| {
+                let Kind::Leaf(items) = &self.nodes[leaf].kind else { unreachable!("slots are in leaves") };
+                let item = &items[i];
+                let at = phi(s, by, (base + item.at) as usize, item.gravity);
+                (at, Item { id: item.id, at: 0, gravity: item.gravity })
+            })
+            .collect();
+        landed.sort_by_key(|&(at, _)| at);
+
+        let mut moved = Vec::new();
+        for (&(leaf, i, base), (at, mut item)) in slots.iter().zip(landed) {
+            item.at = at as isize - base;
+            if self.leaf_of.insert(item.id, leaf) != Some(leaf)
+                && let Some(&start) = self.pair_of.get(&item.id)
+            {
+                moved.push(start);
+            }
+            let Kind::Leaf(items) = &mut self.nodes[leaf].kind else { unreachable!("slots are in leaves") };
+            items[i] = item;
         }
+        let mut leaves: Vec<NodeId> = slots.iter().map(|&(leaf, _, _)| leaf).collect();
+        leaves.dedup();
+        for leaf in leaves {
+            self.refresh(leaf);
+        }
+        moved.sort_by_key(|id| id.0);
+        moved.dedup();
         for start in moved {
             self.recover(start);
         }
@@ -725,6 +742,34 @@ impl Pins {
             }
         }
         self.bound(node);
+    }
+
+    // Where the pins with `from <= offset < to` sit, in order: their leaf, their place in it, and
+    // where the leaf's offsets count from.
+    fn slots(&self, node: NodeId, base: isize, from: isize, to: isize, out: &mut Vec<(NodeId, usize, isize)>) {
+        let n = &self.nodes[node];
+        let base = base + n.origin;
+        match &n.kind {
+            Kind::Leaf(items) => out.extend(
+                items
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, item)| from <= base + item.at && base + item.at < to)
+                    .map(|(i, _)| (node, i, base)),
+            ),
+            Kind::Inner(children) => {
+                for &c in children {
+                    let child = &self.nodes[c];
+                    let (first, last) = (base + child.origin + child.first, base + child.origin + child.last);
+                    if first >= to {
+                        break;
+                    }
+                    if last >= from {
+                        self.slots(c, base, from, to, out);
+                    }
+                }
+            }
+        }
     }
 
     // The pins with `from <= offset < to`, in order, with their offsets.
