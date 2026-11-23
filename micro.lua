@@ -255,6 +255,13 @@ do
         return spans
     end
 
+    -- A batch made outside `edit`, as a step of its own that started from `before`.
+    function History:take(version, before, primary)
+        self:commit()
+        self.open = { before = before, primary = primary, versions = { version } }
+        self:commit()
+    end
+
     function History:commit()
         local open = self.open
         if not open then return end
@@ -366,6 +373,15 @@ do
         self.path, self.stamp, self.saved = path, stamp, version
         return true
     end
+
+    -- Takes in the file as it is on disk through the edits that differ.
+    function File:reload()
+        local new, stamp = coroutine.yield({ 'read', self.path, buffer = true })
+        if not new then return nil, stamp end
+        self.buf:replace(new)
+        self.stamp, self.saved = stamp, self.buf.version
+        return true
+    end
 end
 
 -- micro's IsWordChar: letters, digits and `_`.
@@ -410,10 +426,35 @@ local function selected() return from(doc.sel.ranges[doc.sel.primary]) ~= to(doc
 ---------------------------------------------------------------------------------------------------
 -- Documents
 
+-- micro stats the file on every event (BufPane.HandleEvent). gau has no stat that answers at once,
+-- so a background coroutine waits for the stamp to change and posts it, and the main loop asks on
+-- the next event, as micro does. A new path cancels the watcher of the old one.
+local function unwatch(d)
+    if d.watcher then coroutine.yield({ 'cancel', d.watcher }) end
+    d.watcher = nil
+end
+
+local function watch(d)
+    unwatch(d)
+    local path = d.file.path
+    if not path then return end
+    d.watcher = coroutine.create(function()
+        local since = d.file.stamp
+        while true do
+            local now = coroutine.yield({ 'changed', path, since = since })
+            since = now
+            -- micro's ExternallyModified is false for a file it can't stat.
+            if now then coroutine.yield({ 'post', { kind = 'changed', doc = d, stamp = now } }) end
+        end
+    end)
+    coroutine.yield(d.watcher)
+end
+
 local function new_doc(file)
     local d = { file = file, buf = file.buf, sel = gauchito.selection.new(file.buf), left = 0 }
     d.history = History.new(d.buf, d.sel)
     d.view = View.new(d.buf, { size = screen, tab_width = TABSIZE })
+    watch(d)
     return d
 end
 
@@ -429,6 +470,8 @@ local function open(path)
 end
 
 local function close(d)
+    unwatch(d)
+    d.closed = true
     for i, other in ipairs(docs) do
         if other == d then
             table.remove(docs, i)
@@ -777,6 +820,18 @@ end
 ---------------------------------------------------------------------------------------------------
 -- Input
 
+-- A change on disk the watcher posted. The answer to our own save carries the stamp we already
+-- hold. With reload off, the stamp is taken as is, so a save writes over the change as micro's does.
+local function outside(event)
+    local d = event.doc
+    if d.closed or event.stamp == d.file.stamp then return end
+    if d.no_reload then
+        d.file.stamp = event.stamp
+    else
+        d.outside = event.stamp
+    end
+end
+
 -- The next key, or with `mouse` the next click, drag or scroll too. A prompt reads keys only, and
 -- the mouse waits for it to end.
 local function next_event(mouse)
@@ -793,6 +848,7 @@ local function next_event(mouse)
                 return { kind = 'key', code = 'esc', ctrl = false, alt = false, shift = false }
             end
             if event.kind == 'error' then message = event.message end
+            if event.kind == 'changed' then outside(event) end
             render()
         end
     end
@@ -850,14 +906,42 @@ local function save(path)
     if buf:len() > 0 and not buf:ends_with_newline() then
         doc.history:edit({ { buf:len(), buf:len(), buf:line_ending() == 'crlf' and '\r\n' or '\n' } })
     end
+    local before = doc.file.path
     local ok, err = doc.file:save(path or doc.file.path)
     if not ok then
         message = err == 'changed on disk' and 'The file on disk has changed since it was opened' or err
         return false
     end
+    if doc.file.path ~= before then watch(doc) end
     doc.history:mark_saved()
     message = 'Saved ' .. doc.file.path
     return true
+end
+
+-- micro's ReOpen: the file as it is on disk, as one undo step, and nothing unsaved after it.
+local function reload(d)
+    d.history:commit()
+    local version, ranges, primary = d.buf.version, d.sel.ranges, d.sel.primary
+    local ok, err = d.file:reload()
+    if not ok then return nil, err end
+    if d.buf.version ~= version then d.history:take(d.buf.version, ranges, primary) end
+    d.history:mark_saved()
+    return true
+end
+
+-- micro's reload = prompt: y reloads, n keeps the text and takes the new modtime, esc also stops
+-- asking for this buffer.
+local function ask_reload(d)
+    local stamp = d.outside
+    d.outside = nil
+    local answer = yes_no('The file on disk has changed. Reload file? (y,n,esc)')
+    if answer == nil then d.no_reload = true end
+    if not answer then
+        d.file.stamp = stamp
+        return
+    end
+    local ok, err = reload(d)
+    if not ok then message = err end
 end
 
 local function quit_doc()
@@ -877,7 +961,11 @@ local function open_in_tab(path, replace)
     end
     if replace then
         for i, other in ipairs(docs) do
-            if other == doc then docs[i] = d end
+            if other == doc then
+                unwatch(other)
+                other.closed = true
+                docs[i] = d
+            end
         end
     else
         table.insert(docs, d)
@@ -1330,10 +1418,13 @@ return function()
     gauchito.mouse(true)
     while not quit do
         local event = next_event(true)
+        -- micro checks the pane the event goes to, and opens the prompt after handling the event.
+        local d = doc
         if event.kind == 'mouse' then
             on_mouse(event)
         else
             handle(event)
         end
+        if d.outside and not d.closed and not quit then ask_reload(d) end
     end
 end
