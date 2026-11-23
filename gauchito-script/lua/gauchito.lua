@@ -76,7 +76,7 @@
 --- -- both cursors end up after their x: 1 and 8
 --- ```
 ---@class gauchito.Selection
----@field buf gauchito.Buffer the buffer it lives on
+---@field buf gauchito.Buffer the buffer it lives on, a new handle on each read: compare `.id`
 ---@field ranges gauchito.Range[] a copy, as the ranges are right now
 ---@field primary integer index into `ranges`
 local Selection = {}
@@ -600,9 +600,9 @@ function Frame:draw() end
 ---@field [3] string query
 ---@field [4] integer n
 
---- Answers every line under `dir` that matches the regex `pattern`, in the files `walk` lists, as
---- `{ path, line, column, text }`: the path relative to `dir`, the line and the byte of the first
---- match in it from 0, and the line without its line break. It takes `walk`'s options, and
+--- Answers every line under `dir` that matches the regex `pattern`, in the regular files `walk`
+--- lists, symlinks left out, as `{ path, line, column, text }`: the path relative to `dir`, the line
+--- and the byte of the first match in it from 0, and the line without its line break. It takes `walk`'s options, and
 --- `skip_binary` skips a file with a NUL byte, as rg does. Fails with the regex's message when the
 --- pattern doesn't parse.
 ---@class gauchito.GrepRequest
@@ -618,15 +618,9 @@ function Frame:draw() end
 --- Everything a config can yield. A table names a request; a coroutine starts it in the background.
 ---@alias gauchito.Request gauchito.InputRequest | gauchito.PostRequest | gauchito.CancelRequest | gauchito.SuspendRequest | gauchito.SleepRequest | gauchito.ReadRequest | gauchito.WriteRequest | gauchito.ChangedRequest | gauchito.RunRequest | gauchito.WalkRequest | gauchito.SearchRequest | gauchito.MatchRequest | gauchito.GrepRequest | thread
 
---- Runs `a/b.lua` from the config's folder for `require('a.b')`, once, in the same sandbox as the
---- config, and answers what it returned, or true. Only text loads, never bytecode.
----@param name string
----@return any
-function require(name) end
-
---- The editor's API. The config sees this, Lua's string, table, utf8, math and
---- coroutine, os.time, os.clock and os.date, `require`, and the base functions except print, load,
---- loadfile and dofile.
+--- The editor's API. The config sees this, Lua's string, table, utf8, math and coroutine, os.time,
+--- os.clock and os.date, and the base functions except print, warn, load, loadfile, dofile and
+--- require.
 gauchito = {}
 
 --- gau's version.
