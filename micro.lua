@@ -371,8 +371,6 @@ end
 -- micro's IsWordChar: letters, digits and `_`.
 local WORD = '_'
 
-local yield = coroutine.yield
-
 local TABSIZE = 4
 local SCROLLMARGIN = 3
 local SCROLLSPEED = 2
@@ -785,7 +783,7 @@ local function next_event(mouse)
     if quit then return { kind = 'key', code = 'esc', ctrl = false, alt = false, shift = false } end
     render()
     while true do
-        local event = yield({ 'input' })
+        local event = coroutine.yield({ 'input' })
         if event.kind == 'key' then return event end
         if event.kind == 'mouse' then
             if mouse and event.action ~= 'move' then return event end
@@ -901,7 +899,7 @@ end
 
 -- micro ignores case by default; `flags` says otherwise.
 local function search(regex, start, dir, flags)
-    local spans = yield({ 'search', doc.buf, (flags or '(?mi)') .. regex })
+    local spans = coroutine.yield({ 'search', doc.buf, (flags or '(?mi)') .. regex })
     if not spans or #spans == 0 then return nil end
     if dir > 0 then
         for _, s in ipairs(spans) do
@@ -1004,7 +1002,7 @@ local function command_mode(text)
             message = 'Usage: replaceall "search" "value"'
             return
         end
-        local spans = yield({ 'search', doc.buf, '(?m)' .. search_text })
+        local spans = coroutine.yield({ 'search', doc.buf, '(?m)' .. search_text })
         local changes = {}
         for _, s in ipairs(spans or {}) do
             table.insert(changes, { s.from, s.to, value })

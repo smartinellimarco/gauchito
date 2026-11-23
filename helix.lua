@@ -1197,7 +1197,6 @@ end
 -- Helix's char_is_word: letters, digits and `_`.
 local WORD = '_'
 
-local yield = coroutine.yield
 local splice = gauchito.splice.new
 
 local SCROLLOFF = 5
@@ -1412,7 +1411,7 @@ end
 
 local function branch(path)
     local dir = path and path:match('^(.*)/[^/]*$') or '.'
-    local out = yield({ 'run', 'git', 'rev-parse', '--abbrev-ref', 'HEAD', cwd = dir })
+    local out = coroutine.yield({ 'run', 'git', 'rev-parse', '--abbrev-ref', 'HEAD', cwd = dir })
     if out and out.code == 0 then return (out.stdout:gsub('%s+$', '')) end
 end
 
@@ -1488,7 +1487,7 @@ end
 -- Helix trims on write when trim-trailing-whitespace and trim-final-newlines are on.
 local function trim(d)
     local buf, changes = d.buf, {}
-    for _, span in ipairs(yield({ 'search', buf, '(?mR)[ \t]+$' })) do
+    for _, span in ipairs(coroutine.yield({ 'search', buf, '(?mR)[ \t]+$' })) do
         table.insert(changes, { span.from, span.to, '' })
     end
     local len, start = buf:len(), buf:len()
@@ -1587,7 +1586,7 @@ local function escape(text) return (text:gsub('[%^%$%(%)%.%[%]%*%+%-%?\\|{}]', '
 local function matches(regex, from_pos, to_pos)
     if regex == '' then return {} end
     regex = (regex:find('%u') and '(?m)' or '(?mi)') .. regex
-    local spans, err = yield({ 'search', doc.buf, regex, from_pos, to_pos })
+    local spans, err = coroutine.yield({ 'search', doc.buf, regex, from_pos, to_pos })
     return spans or {}, err
 end
 
@@ -1949,7 +1948,7 @@ local function next_key()
     if quit then return { kind = 'key', code = 'esc', ctrl = false, alt = false, shift = false } end
     render()
     while true do
-        local event = yield({ 'input' })
+        local event = coroutine.yield({ 'input' })
         if event.kind == 'key' then
             if recording then table.insert(recording.keys, event) end
             return event
@@ -2027,7 +2026,7 @@ local previews = {}
 local function file_preview(path, line)
     local cached = previews[path]
     if not cached then
-        local buf, err = yield({ 'read', path, buffer = true })
+        local buf, err = coroutine.yield({ 'read', path, buffer = true })
         if buf then
             cached = { buf = buf, tw = (settings(path, buf)) }
         else
@@ -3529,7 +3528,7 @@ end)
 -- Shell
 
 local function shell(cmd, input)
-    local out, err = yield({ 'run', 'sh', '-c', cmd, input = input, cwd = cwd })
+    local out, err = coroutine.yield({ 'run', 'sh', '-c', cmd, input = input, cwd = cwd })
     if not out then return nil, err end
     if out.code ~= 0 then
         local message = out.stderr ~= '' and out.stderr or ('exit code ' .. tostring(out.code))
@@ -3798,7 +3797,7 @@ end
 
 local function list_files(dir)
     local files = {}
-    for _, path in ipairs(yield({ 'walk', dir, ignore = true, exclude = { '.git' } }) or {}) do
+    for _, path in ipairs(coroutine.yield({ 'walk', dir, ignore = true, exclude = { '.git' } }) or {}) do
         if path:sub(-1) ~= '/' then table.insert(files, path) end
     end
     return files
@@ -3827,7 +3826,7 @@ command(
 
 local function explorer(dir)
     local items = { { label = '../', path = dir .. '/..', dir = true } }
-    for _, line in ipairs(yield({ 'walk', dir, depth = 1, ignore = true, exclude = { '.git' } }) or {}) do
+    for _, line in ipairs(coroutine.yield({ 'walk', dir, depth = 1, ignore = true, exclude = { '.git' } }) or {}) do
         table.insert(items, { label = line, path = dir .. '/' .. line:gsub('/$', ''), dir = line:sub(-1) == '/' })
     end
     picker({
@@ -3913,7 +3912,7 @@ command('jumplist_picker', 'Open jumplist picker', function()
 end)
 
 command('changed_file_picker', 'Open changed file picker', function()
-    local out = yield({ 'run', 'git', 'status', '--porcelain', cwd = cwd })
+    local out = coroutine.yield({ 'run', 'git', 'status', '--porcelain', cwd = cwd })
     if not out or out.code ~= 0 then return fail('No changed files: not a git repository') end
     local items = {}
     for line in out.stdout:gmatch('[^\n]+') do
@@ -3933,7 +3932,7 @@ command('global_search', 'Global search in workspace folder', function()
         -- The query is the regex, searched again on every change, like Helix.
         search = function(regex)
             if regex == '' then return {} end
-            local lines = yield({
+            local lines = coroutine.yield({
                 'grep',
                 cwd,
                 regex:find('%u') and regex or '(?i)' .. regex,
@@ -4476,7 +4475,7 @@ typable(
 )
 typable('change-current-directory', { 'cd' }, 'Change the current working directory.', function(args)
     local dir = args[1] or '~'
-    local out = yield({ 'run', 'sh', '-c', 'cd ' .. dir .. ' && pwd', cwd = cwd })
+    local out = coroutine.yield({ 'run', 'sh', '-c', 'cd ' .. dir .. ' && pwd', cwd = cwd })
     if not out or out.code ~= 0 then return fail('cd: ' .. dir .. ': No such file or directory') end
     cwd = out.stdout:gsub('\n$', '')
     cwd_name = cwd:match('[^/]+$') or cwd
@@ -4583,14 +4582,14 @@ typable('redraw', {}, 'Clear and re-render the whole UI', function() end)
 typable('move', { 'mv' }, 'Move the current buffer and its corresponding file to a different path', function(args)
     local target = args[1]
     if not target or not doc.file.path then return fail('move needs a path') end
-    local out = yield({ 'run', 'mv', doc.file.path, target, cwd = cwd })
+    local out = coroutine.yield({ 'run', 'mv', doc.file.path, target, cwd = cwd })
     if not out or out.code ~= 0 then return fail(out and out.stderr or 'mv failed') end
     doc.file.path, doc.name = relative(target), relative(target)
-    doc.file.stamp = yield({ 'changed', doc.file.path, since = false })
+    doc.file.stamp = coroutine.yield({ 'changed', doc.file.path, since = false })
 end)
 typable('read', { 'r' }, 'Load a file into buffer', function(args)
     if not args[1] then return fail('read needs a path') end
-    local bytes, err = yield({ 'read', args[1] })
+    local bytes, err = coroutine.yield({ 'read', args[1] })
     if not bytes then return fail(err) end
     local changes = {}
     for i, r in ipairs(doc.sel.ranges) do
@@ -4633,7 +4632,7 @@ local function command_names(text)
             seen[t.name] = true
         end
     end
-    for _, hit in ipairs((yield({ 'match', names, text, #typed }))) do
+    for _, hit in ipairs((coroutine.yield({ 'match', names, text, #typed }))) do
         local name = typed[hit.index].name
         if not seen[name] then table.insert(out, name) end
     end
@@ -4655,7 +4654,7 @@ command('command_mode', 'Enter command mode', function()
     if line then run_typed(line) end
 end)
 
-command('suspend', 'Suspend and return to shell', function() yield({ 'suspend' }) end)
+command('suspend', 'Suspend and return to shell', function() coroutine.yield({ 'suspend' }) end)
 
 command('command_palette', 'Open command palette', function()
     local bound = {}
