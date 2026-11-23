@@ -3,7 +3,6 @@
 -- A minimal editor. Arrows, home and end move; typing, enter, tab, backspace and del edit; ctrl-s
 -- saves; ctrl-q quits, twice with unsaved changes.
 
-local yield = coroutine.yield
 local TAB = 8
 local buf, sel
 local file = {}
@@ -45,7 +44,8 @@ local function save()
         return
     end
     local version = buf.version
-    local stamp, err = yield({ 'write', file.path, buf:slice(0, buf:len()), expected = file.stamp })
+    local stamp, err =
+        coroutine.yield({ 'write', file.path, buf:slice(0, buf:len()), expected = file.stamp })
     if stamp then file.stamp, file.saved = stamp, version end
     message = stamp and 'saved' or err
 end
@@ -92,7 +92,7 @@ return function()
     file.stamp = false
     local bytes = ''
     if file.path then
-        local read, how = yield({ 'read', file.path })
+        local read, how = coroutine.yield({ 'read', file.path })
         if read then
             bytes, file.stamp = read, how
         elseif how ~= 'missing' then
@@ -106,7 +106,7 @@ return function()
 
     local warned = false
     while true do
-        local event = yield({ 'input' })
+        local event = coroutine.yield({ 'input' })
         if event.kind == 'signal' then return end
         if event.kind == 'error' then
             message = event.message
