@@ -19,8 +19,23 @@ end)
 coroutine.yield(co)
 ```
 
-It must be made with `coroutine.create`. A function from `coroutine.wrap` isn't a coroutine, and
-yielding it stops your function with `unknown request`.
+It must be made with `coroutine.create`. `coroutine.wrap` makes a coroutine too, but hands you a
+function that resumes it, and keeps the coroutine itself hidden; `gau` needs the coroutine, so
+yielding that function stops yours with `unknown request`. `wrap` is for coroutines you drive
+yourself, like a generator you loop over:
+
+```lua
+local function words(text)
+    return coroutine.wrap(function()
+        for word in text:gmatch('%S+') do coroutine.yield(word) end
+    end)
+end
+
+for word in words('hola mundo') do ... end
+```
+
+There `coroutine.yield(word)` goes to the `for` loop, which is driving that coroutine, and never
+reaches `gau`; [Your own coroutines](#your-own-coroutines) below says more.
 
 All coroutines share your variables and take turns on the same thread: one runs until its next
 yield, then another. So between two yields, nobody else touches your state.
@@ -74,7 +89,8 @@ elseif ev.kind == 'changed' and ev.stamp ~= file.stamp then
 end
 ```
 
-The watcher waits on `changed` forever. When you close the file, or save it under another name,
+`gau` keeps nothing running for the watcher: each `changed` request answers once, and it is the
+`while true` loop that asks again, forever. When you close the file, or save it under another name,
 cancel it (see [Cancelling](#cancelling)) and start a new one for the new path; otherwise it keeps
 watching a file you no longer have open.
 
@@ -167,8 +183,8 @@ An error in a background coroutine stops only that coroutine. The main loop rece
 `{ kind = 'error', message = ... }` with the error and where it happened, and everything else goes
 on. Show it, or ignore it.
 
-A background coroutine that finishes tells nobody. If something waits for its result, post it
-before returning.
+A background coroutine that finishes tells nobody, and no request waits for another coroutine to
+finish. If something waits for its result, post it before returning.
 
 ## Cancelling
 
@@ -179,6 +195,9 @@ finishes, so no file is left half written.
 Use this instead of Lua's `coroutine.close`: `gau` doesn't hear about that one, and the work it
 was waiting on would go on. A coroutine can't cancel itself, and cancelling your main function
 quits `gau`.
+
+`run` has no timeout: to give up on a program that hangs, cancel its coroutine. When `gau` quits,
+writes in progress finish and everything else is cancelled.
 
 Search as you type cancels the previous search on every key:
 
@@ -230,9 +249,3 @@ end)
 local _, request = coroutine.resume(co)
 coroutine.resume(co, coroutine.yield(request))
 ```
-
-## Limits
-
-- `run` has no timeout. Cancel it yourself if it takes too long.
-- There is no way to wait for a coroutine to finish. Have it post.
-- When `gau` quits, writes in progress finish and everything else is cancelled.

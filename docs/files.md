@@ -30,6 +30,11 @@ never passes through Lua, which matters for big files:
 local buf, stamp = coroutine.yield({ 'read', path, buffer = true })
 ```
 
+Use `buffer = true` for a file you are going to edit. Plain `read` gives you the bytes as a Lua
+string, for everything else: inserting the contents of another file into a buffer (as `:read` does
+in Vim), checking whether a file is text before opening it, or reading a small file you parse and
+never edit.
+
 When it fails, it answers `nil` and one of:
 
 | Message | Means |
@@ -146,7 +151,15 @@ if the file was deleted. If it is already different, it answers at once.
 
 Your own writes change the stamp too, so after a save `changed` answers with the stamp you just
 stored; compare with it to skip your own saves. To wait for the next change, ask again with `since`
-set to the last answer.
+set to the last answer. One request is one answer: to keep watching, ask again in a loop.
 
 Waiting on `changed` in your main loop would block your keys. It belongs in a coroutine of its own,
 running in the background; [Background work](background.md#watching-a-file) shows the watcher.
+
+## Two processes on one file
+
+Each read and write holds a lock on the file's folder while it touches the disk, so two `gau`
+processes working on the same file take turns, and a read never sees another `gau`'s write halfway.
+Other programs don't take part: the lock only binds programs that ask for it. What protects you
+from them is `expected`, which refuses to write over a change you haven't seen, and the write
+itself, which never leaves a half-written file.

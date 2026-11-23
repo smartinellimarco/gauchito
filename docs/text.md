@@ -63,11 +63,19 @@ mark; `👍🏽` is a thumb followed by a skin tone; a flag is two letters. Each
 | `buf:char(pos)` | the character right after `pos`, or `''` at the end |
 | `buf:slice(from, to)` | the text between two positions, as a string |
 
+Positions always go in the order the bytes are stored. In text that mixes left-to-right and
+right-to-left, the terminal decides how a line looks on screen, and `buf:left` and `buf:right` move
+in storage order, which can differ from the order on screen.
+
 ## Lines
 
-Lines are numbered from 0. The line break, `\n`, is a byte like any other and belongs to the line
-it ends. A text that ends with a line break has one more line after it, empty, where a cursor can
-stand: `hola\n` has 2 lines, `hola` and the empty one.
+Lines are numbered from 0. A line ends with a line break: `\n`, or `\r\n` in files written on
+Windows. The break belongs to the line it ends, and line calls never include it: in `a\r\nb`,
+`buf:line(0)` is `'a'`, `buf:eol(0)` is 1, and `buf:bol(1)` is 3. `\r\n` is one grapheme, so
+`buf:left` and `buf:right` step over it whole.
+
+A text that ends with a line break has one more line after it, empty, where a cursor can stand:
+`hola\n` has 2 lines, `hola` and the empty one.
 
 | Call | Answers |
 |---|---|
@@ -167,19 +175,55 @@ which line break enter types. Another source is the project's `.editorconfig` fi
 gauchito.editorconfig(path)  -- { indent_style = 'space', indent_size = '2', ... }
 ```
 
-It answers the properties for that path, every value a lowercase string. Which source wins is your
-call:
+It answers the properties for that path, every value a lowercase string.
+
+Nothing in the text changes by itself: a file with `\r\n` stays `\r\n` when you open it and when
+you save it. Trimming spaces, adding a final line break or converting line endings are edits your
+config makes.
+
+## Choosing the options
+
+What a tab inserts, what enter inserts and how wide a tab is can come from several places: your
+own defaults, what you know about the file's language, what the text already does, and the
+project's `.editorconfig`. Which one wins is your call. This function goes through them in layers,
+each one overriding the one before:
 
 ```lua
-local function indent_unit(path)
-    local ec = path and gauchito.editorconfig(path) or {}
-    if ec.indent_style == 'tab' then return '\t' end
-    if ec.indent_style == 'space' then return string.rep(' ', tonumber(ec.indent_size) or 4) end
+-- per language, by extension: what your config knows about each one
+local languages = {
+    lua = { indent = '    ', tab_width = 4 },
+    go = { indent = '\t', tab_width = 4 },
+}
+
+local function options(path)
+    -- your defaults
+    local opts = { indent = '\t', tab_width = 8, newline = '\n' }
+
+    -- the file's language
+    local lang = path and languages[path:match('%.(%w+)$')]
+    if lang then opts.indent, opts.tab_width = lang.indent, lang.tab_width end
+
+    -- what the file already does
     local guess = buf:indent()
-    if guess and guess.style == 'spaces' then return string.rep(' ', guess.size) end
-    return '\t'
+    if guess then opts.indent = guess.style == 'tabs' and '\t' or string.rep(' ', guess.size) end
+    if buf:line_ending() == 'crlf' then opts.newline = '\r\n' end
+
+    -- the project's .editorconfig, last, so it wins
+    local ec = path and gauchito.editorconfig(path) or {}
+    if ec.indent_style == 'tab' then opts.indent = '\t' end
+    if ec.indent_style == 'space' then
+        opts.indent = string.rep(' ', tonumber(ec.indent_size) or 4)
+    end
+    if ec.tab_width then opts.tab_width = tonumber(ec.tab_width) end
+    if ec.end_of_line == 'crlf' then opts.newline = '\r\n' end
+    if ec.end_of_line == 'lf' then opts.newline = '\n' end
+
+    return opts
 end
 ```
 
-Nothing in the text changes by itself. Trimming spaces, adding a final line break or converting line
-endings are edits your config makes.
+Tab inserts `opts.indent`, enter inserts `opts.newline`, and `opts.tab_width` is the `tw` you pass
+to the column calls and to [`f:line`](drawing.md#drawing-a-line-of-the-buffer).
+
+This is Helix's order. Another editor may let the file win over `.editorconfig`; the order is
+yours.

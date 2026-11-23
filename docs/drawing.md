@@ -92,9 +92,22 @@ A **style** is a table of how cells look:
 | `fg`, `bg` | the text color and the background color |
 | `bold`, `dim`, `italic`, `underline`, `reverse` | `true` to turn on, `false` to turn off |
 
-A color is a name (`'red'`, `'light-blue'`, `'dark-gray'`, `'gray'`), `'#rrggbb'`, a number from 0
-to 255 from the terminal's palette, or `'reset'` for the terminal's own color. An unknown color
-raises an error.
+A color is one of:
+
+- a name: `'black'`, `'red'`, `'green'`, `'yellow'`, `'blue'`, `'magenta'`, `'cyan'`, `'gray'`,
+  `'dark-gray'`, `'light-red'`, `'light-green'`, `'light-yellow'`, `'light-blue'`,
+  `'light-magenta'`, `'light-cyan'`, `'white'`. These are the 16 colors every terminal has, and
+  what each one looks like is up to the terminal's theme: `'red'` is whatever red the user picked.
+  Case, spaces, `-` and `_` don't matter, `bright` means `light` and `grey` means `gray`.
+- a number from 0 to 255, from the terminal's 256-color palette. 0 to 15 are the same 16 colors as
+  the names.
+- `'#rrggbb'`, an exact color that looks the same in every terminal that supports it.
+- `'reset'`, the terminal's own default foreground or background.
+
+Anything else raises an error.
+
+`gau` has no themes and no palette of its own. A theme is a table of styles in your config.
+Names and numbers follow the user's terminal theme, and `#rrggbb` fixes the color.
 
 A style changes only the fields it sets. Drawing a style over a cell that already has one keeps what
 the new style leaves out:

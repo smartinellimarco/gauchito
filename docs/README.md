@@ -1,7 +1,7 @@
 # gauchito
 
-gauchito lets you build your own terminal text editor. The editor you end up with is a single Lua
-file you wrote.
+gauchito is for building editor distributions, or, if you dare, your own editor. The editor you end
+up with is a single Lua file.
 
 ## Why
 
@@ -33,6 +33,19 @@ Everything else: modes or none, every key, what's on screen and where, how up an
 a word is, how undo steps group, when to save, what to do with unsaved changes, pickers, prompts,
 the status line. The host has no keymap, no panes, no widgets, no settings and no defaults. If
 your config doesn't do something, it doesn't happen.
+
+## How much code
+
+<!-- TODO: update these counts when helix.lua, micro.lua or the editors they follow change -->
+
+| Editor | Its own source | As a gauchito config |
+|---|---|---|
+| Helix 25.07 | 87,789 lines of Rust | `helix.lua`, 4,871 lines of Lua |
+| micro | 22,429 lines of Go | `micro.lua`, 1,430 lines of Lua |
+
+The configs reproduce how each editor edits: modes, keys, selections, undo, search, pickers,
+prompts. They don't have syntax highlighting, language servers or splits yet, so the comparison is
+about the editing model, not the whole editor.
 
 ## With an LLM
 

@@ -161,5 +161,9 @@ local text, err = gauchito.clipboard.get()
 
 These reach the system clipboard on macOS and on Linux with X11 or Wayland. They are plain calls;
 on failure they answer `nil` and the system's message. On Linux, text you copy stays available
-while `gau` runs, and after it quits only if a clipboard manager kept it. Over ssh there is no
-system clipboard to reach.
+while `gau` runs, and after it quits only if a clipboard manager kept it.
+
+Over ssh, these reach the clipboard of the machine `gau` runs on, which usually has none, and never
+yours: your clipboard is on the machine where your terminal runs. Terminals can copy to it through
+an escape sequence, OSC 52, which travels over the same ssh connection, but `gau` doesn't offer it
+yet.

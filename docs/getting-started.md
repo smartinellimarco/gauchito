@@ -8,6 +8,18 @@ cargo install --path gauchito-cli
 
 This installs `gau`.
 
+## Try it
+
+Two configs imitate editors you may know:
+
+```sh
+git clone https://github.com/smartinellimarco/gauchito-configs
+gau -c gauchito-configs/helix.lua somefile.txt
+gau -c gauchito-configs/micro.lua somefile.txt
+```
+
+`example.lua` in this repo is the smallest one, about 130 lines you can read in a few minutes.
+
 ## Run a config
 
 ```text

@@ -53,11 +53,12 @@ This is how a config knows whether there are unsaved changes, or whether the tex
 was waiting for something. `buf:apply` returns the new version too, or `nil` when the list was
 empty and nothing changed.
 
-A version isn't a number. You can't add to it, subtract from it or tell which of two is newer; the
-only thing you can do with one is compare it with `==`, or hand it back to its buffer. The undo
-page shows calls that take a version and answer what happened to the text since then. Those calls
-only accept versions of the same buffer, since another buffer has a different history, and give an
-error otherwise.
+A version isn't a number you can do arithmetic on. Inside, it holds which buffer it belongs to and
+a count of that buffer's batches, and you can't read either: you can't add to it, subtract from it,
+or tell which of two is newer. The only things you can do with one are compare it with `==`, and
+hand it back to its buffer. The undo page shows calls that take a version and answer what happened
+to the text since then. Since a version knows its buffer, handing it to a different one is an
+error, which catches the bug where a config mixes up two buffers.
 
 ## Replacing the whole text
 

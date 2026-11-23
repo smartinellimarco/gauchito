@@ -53,13 +53,22 @@ Inserting what was typed is checking that there is a character and no ctrl or al
 if ev.ch and not ev.ctrl and not ev.alt then insert(ev.ch) end
 ```
 
-Some keys never arrive or arrive as others, because terminals don't report them: the super key
-(cmd on a Mac) doesn't arrive at all, and ctrl-i arrives as tab.
+Terminals send keys the way they did decades ago: ctrl-i and tab are the same byte, so they arrive
+as the same key, and the super key (cmd on a Mac) isn't sent at all. Terminals that speak the kitty
+keyboard protocol, like kitty, ghostty and wezterm, report every key with its modifiers apart, but
+`gau` doesn't turn that protocol on yet.
+
+Input methods for languages like Chinese or Japanese compose text in the terminal, outside `gau`.
+Your config receives only the final characters, as keys, and never sees the composition while it
+happens.
 
 ## Naming keys
 
-To bind keys to actions it helps to turn each key into a short name. Which notation is yours; this
-one is Helix's:
+A key arrives as five fields, and a table can only be looked up by one value. Turning each key into
+a short name gives you that value: a keymap becomes `keys['C-s']`, one lookup, instead of a chain of
+`if ev.ctrl and ev.ch == 's'`. The name also settles the odd cases once, like shift-a arriving with
+`shift = true` and `ch = 'A'`, and lets you copy bindings from Helix or Vim as they are written.
+Which notation is yours; this one is Helix's:
 
 ```lua
 local function name(key)
@@ -174,6 +183,11 @@ end
 The mouse is off when `gau` starts, so the terminal lets you select and copy text with it as usual.
 `gauchito.mouse(true)` turns it on: from then on mouse events arrive in the queue, and the terminal
 no longer selects. `gauchito.mouse(false)` turns it off again, and `gau` turns it off when it quits.
+
+It is a switch, instead of always on, because a terminal that reports the mouse stops selecting
+text on its own, and ignoring the events doesn't give that back. Leave it off to keep the
+terminal's own selection and copy, or turn it on to click, drag and scroll in your editor. Many
+terminals still select while you hold a modifier key, usually shift.
 
 | Field | What |
 |---|---|

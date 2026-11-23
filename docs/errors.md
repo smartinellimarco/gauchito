@@ -40,33 +40,19 @@ with it `gau`, printing the error. You can catch them with `pcall`, like any Lua
 local ok, err = pcall(buf.apply, buf, splices)
 ```
 
-| Error | Cause |
-|---|---|
-| `position N is not a char boundary` | a position that falls inside a character |
-| `buf:apply: the splices of a batch overlap` | two splices in one batch touch the same bytes |
-| `splice.new: p (N) must be <= q (M)` | `p` greater than `q` |
-| `tab width must be at least 1` | a tab width of 0 or less |
-| `sel:set: at least one range required` | `sel:set({})` |
-| `fg: unknown color ...`, `bg: ...` | a color name that doesn't exist |
-| `unknown cursor shape: ...` | a shape other than `'block'`, `'bar'`, `'underline'` |
-| `buf:mark: data ...` | mark data with a function, a buffer, or a table that contains itself |
-| `buf:unmark: N is not a mark ...` | an id of a mark that was removed, also in `buf:marks` |
-| the undo errors | see [Undo](undo.md#mistakes) |
+Two of them can come from almost any call: `position N is not a char boundary`, for a position
+that falls inside a character, and `bad argument #N to ...`, for a value of the wrong type or a
+negative number where a position or a size goes. The rest belong to one call each, and the
+[reference](reference.md) lists them under it.
 
 ## A request asked wrong
 
 A request that makes no sense, like a write that says neither `expected` nor `force`, is also a bug,
-but it is found by `gau` after your coroutine has already paused. `pcall` can't catch it: the
-coroutine that yielded it stops. In your main function that quits `gau`; in a background coroutine,
-the main loop gets an `error` event.
-
-| Error | Cause |
-|---|---|
-| `unknown request: ...` | a misspelled request name, a table with no name, or a `coroutine.wrap` function |
-| `input: another coroutine is reading` | two coroutines waiting on `input` at once |
-| `cancel: a coroutine can't cancel itself` | `{ 'cancel', co }` from inside `co` |
-| `write: needs expected, or force = true` | a write with neither |
-| `run: no program to run` | `{ 'run' }` with no program |
+but `gau` finds it after your coroutine has already paused. `pcall` can't catch it: the coroutine
+that yielded it stops. In your main function that quits `gau`; in a background coroutine, the main
+loop gets an `error` event. The most common one is `unknown request: ...`, for a misspelled request
+name, a table with no name, or a function from `coroutine.wrap`; the rest are under each request in
+the [reference](reference.md#requests).
 
 ## An error in a background coroutine
 

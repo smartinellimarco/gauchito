@@ -21,7 +21,10 @@ splices that removes all of them from the text as it is now.
 
 The splices `inverse` answers are computed for the text at that moment. Apply them immediately,
 before any other edit: if the text changes in between, `buf:apply` refuses them with an error. In
-practice, never keep them across a `coroutine.yield`.
+practice, never keep them across a `coroutine.yield`: while your coroutine is paused, others run,
+and any of them can edit the buffer, like your main loop handling a key or a watcher reloading the
+file. When your coroutine continues, the splices describe a text that is gone. Ask `inverse` again
+after the yield instead.
 
 ## Redo
 
@@ -45,7 +48,8 @@ buf:apply({ gauchito.splice.new(0, 0, '!!') })             -- '!!aXYbc', someone
 buf:apply(buf:inverse({ v }))                              -- '!!abc': only XY is gone
 ```
 
-Text that an undo brings back brings back the [marks](marks.md) that were on it.
+Text that an undo brings back brings back the [marks](marks.md#undo-brings-marks-back) that were
+on it.
 
 If there is nothing left to take back, because the batches' text was already deleted or you passed
 no versions, `inverse` answers an empty list, and applying an empty list changes nothing and
@@ -97,9 +101,13 @@ Each step saves `sel.ranges`, so a config that wants the cursor back where it wa
 
 ## Answers that arrive late
 
-Sometimes you hold a position computed for an older text: a search that ran while the user kept
-typing, or a place reported by an external tool. `buf:map(pos, v, gravity)` moves a position that
-was valid at version `v` to where that spot is now:
+Only positions that live in a selection or a mark follow the text. A number you got any other way
+is just a number, and nothing moves it. That includes every position a request answers: a search,
+or a place reported by an external tool, is computed on a copy of the text as it was when you
+asked, and comes back as plain numbers. If the text changed while the request ran, those numbers
+point at the old text.
+
+`buf:map(pos, v, gravity)` moves such a number from version `v` to where that spot is now:
 
 ```lua
 local v = buf.version
@@ -110,6 +118,9 @@ buf:map(10, v, 'right')   -- 12
 `gravity` decides what happens if text was inserted exactly at that position: `'left'` keeps it
 before the new text, `'right'` moves it after.
 
+If you are going to keep those positions around, turn them into [marks](marks.md) instead, and
+they will follow the text from then on.
+
 ## Forgetting
 
 The log keeps every batch until you drop it. In a long session it grows with everything typed.
@@ -119,13 +130,6 @@ when it drops its oldest step.
 
 ## Mistakes
 
-These raise an error, since they are bugs in the config:
-
-| Error | Cause |
-|---|---|
-| `buf:apply: the inverse is older than the text` | the text changed between `inverse` and `apply` |
-| `buf:apply: an inverse of another buffer` | splices from one buffer's `inverse` applied to another |
-| `buf:inverse: a version of another buffer` | a version from a different buffer, also in `map` and `forget` |
-| `buf:inverse: that version was forgotten` | a version `forget` already dropped, also in `map` from before it |
-| `buf:inverse: the version a buffer starts at has no batch` | the version the buffer had before any edit, which names no batch |
-| `buf:map: gravity is 'left' or 'right', not ...` | any other gravity |
+Applying an inverse after the text changed, mixing versions or inverses of two buffers, using a
+version `forget` dropped, or asking for the version a buffer had before any edit are bugs in the
+config, and raise an error. The [reference](reference.md#bufinverseversions) lists each message.

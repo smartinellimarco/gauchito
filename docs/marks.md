@@ -7,7 +7,7 @@ reported an error, a bookmark, the previous cursor positions for a jump list. A 
 goes wrong after the next edit before it (see [Cursors and selections](selections.md)).
 
 A **mark** is a range of the text, `from` to `to`, that follows its text through every edit the way
-a cursor does, with any data you want attached. `gau` never draws or reads that data; it is yours.
+a cursor does, with any data you want attached. `gau` never draws or reads that data.
 
 ## Namespaces
 
@@ -90,6 +90,26 @@ remove a mark: if everything it covered is deleted, it stays with `from == to`, 
 Using an id of a mark that is gone is an error.
 
 `mark` and `unmark` are all or nothing: if one entry of the list is wrong, none is made or removed.
+
+## Undo brings marks back
+
+Deleting the text under a mark leaves the mark empty, and undoing that delete puts the text back
+with the mark on it, as it was:
+
+```lua
+local buf = gauchito.buf.new('x = nil + 1')
+local ns = gauchito.ns()
+local id = buf:mark(ns, { { from = 4, to = 7, data = { message = 'nil value' } } })[1]
+
+local v = buf:apply({ gauchito.splice.new(0, 11, '') })   -- delete everything
+buf:marks(ns, { id })[1]                                  -- from = 0, to = 0
+
+buf:apply(buf:inverse({ v }))                             -- undo
+buf:marks(ns, { id })[1]                                  -- from = 4, to = 7 again
+```
+
+A diagnostic, a bookmark or a search match survives deleting its text and undoing it. A mark you
+removed with `unmark` in between stays removed.
 
 ## Data
 
