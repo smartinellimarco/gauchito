@@ -22,3 +22,5 @@ Whatever the host doesn't take, and everything after `--`, reaches the config
 as `gauchito.argv`.
 
 `gau -c example.lua file` runs a minimal editor.
+
+`mdbook serve --open` serves the docs, from `docs/`.

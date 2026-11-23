@@ -60,23 +60,8 @@ Work in progress. The Lua API changes without notice until 1.0.
 
 ## Reading these pages
 
-They assume you know Lua and nothing about how editors work inside. Read them in order: each page
-uses only what the ones before it explained.
-
-1. [Getting started](getting-started.md): install `gau` and run a first config
-2. [How a config runs](running.md): coroutines, requests, and what Lua you get
-3. [Text](text.md): how text is stored, what a position is, lines, columns
-4. [Changing text](edits.md): splices, batches, versions
-5. [Cursors and selections](selections.md): ranges, and how they follow edits
-6. [Keys and events](input.md): reading input, naming keys, keymaps, modes
-7. [Drawing](drawing.md): putting text, cursors and colors on screen
-8. [Files](files.md): opening, saving safely, noticing changes on disk
-9. [Undo](undo.md): taking edits back, redo, a history
-10. [Marks](marks.md): ranges that stay on their text
-11. [Tools](tools.md): programs, search, folders, grep, fuzzy matching, clipboard
-12. [Background work](background.md): doing several things at once
-13. [Errors](errors.md): every way a call can fail, and what to do
-14. [Reference](reference.md): every call in one place
+They assume you know Lua and nothing about how editors work inside. Read them in order, as the table
+of contents lists them: each page uses only what the ones before it explained.
 
 `gauchito-script/lua/gauchito.lua` has the whole API as LuaLS annotations. Point your language
 server at it for completion and types.

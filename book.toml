@@ -1,0 +1,6 @@
+[book]
+title = "gauchito"
+src = "docs"
+
+[build]
+build-dir = "target/book"
