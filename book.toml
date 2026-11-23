@@ -4,6 +4,3 @@ src = "docs"
 
 [build]
 build-dir = "target/book"
-
-[output.html]
-additional-css = ["docs/theme.css"]
