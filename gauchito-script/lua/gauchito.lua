@@ -574,6 +574,12 @@ function Frame:draw() end
 ---@field force? boolean write over whatever is there
 ---@field parents? boolean create the missing folders first
 
+--- Answers the file's stamp as it is now, or `false` when there is no file. A read or a write of
+--- the file already on its way finishes first, so it never answers in the middle of a write.
+---@class gauchito.StatRequest
+---@field [1] "stat"
+---@field [2] string path
+
 --- Answers the file's stamp once it differs from `since`, right away if it already does. `false`
 --- means the file is gone. It never answers in the middle of a write.
 ---
@@ -682,7 +688,7 @@ function Frame:draw() end
 ---
 --- Errors: `unknown request: ...`, for a misspelled name, a table with no name, or a function from
 --- `coroutine.wrap`.
----@alias gauchito.Request gauchito.InputRequest | gauchito.PostRequest | gauchito.CancelRequest | gauchito.SuspendRequest | gauchito.SleepRequest | gauchito.ReadRequest | gauchito.WriteRequest | gauchito.ChangedRequest | gauchito.RunRequest | gauchito.WalkRequest | gauchito.SearchRequest | gauchito.MatchRequest | gauchito.GrepRequest | thread
+---@alias gauchito.Request gauchito.InputRequest | gauchito.PostRequest | gauchito.CancelRequest | gauchito.SuspendRequest | gauchito.SleepRequest | gauchito.ReadRequest | gauchito.WriteRequest | gauchito.StatRequest | gauchito.ChangedRequest | gauchito.RunRequest | gauchito.WalkRequest | gauchito.SearchRequest | gauchito.MatchRequest | gauchito.GrepRequest | thread
 
 --- The editor's API. The config sees this, Lua's string, table, utf8, math and coroutine, os.time,
 --- os.clock and os.date, and the base functions except print, warn, load, loadfile, dofile and

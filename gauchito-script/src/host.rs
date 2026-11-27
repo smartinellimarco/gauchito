@@ -189,6 +189,7 @@ impl ScriptRuntime {
                                 flag("parents")?,
                             )
                         }
+                        Some("stat") => self.wait_stat(co, t.get(2)?),
                         Some("changed") => {
                             let since = stamp_of(t.get("since")?, "changed: since")?;
                             self.wait_changed(co, t.get(2)?, since)

@@ -175,6 +175,28 @@ impl ScriptRuntime {
         });
     }
 
+    // Waits only for a read or a write already on the file's turn, so it never answers mid-write.
+    pub(crate) fn wait_stat(&self, co: LuaThread, path: String) {
+        let Some(real) = self.real(&co, &path) else {
+            return;
+        };
+        let host = self.host.clone();
+        let waiting = co.clone();
+        self.host.work(&waiting, async move {
+            let stamp = {
+                let turn = host.turn(&real);
+                let _turn = turn.lock().await;
+                worker(move || disk::stamp(&real)).await
+            };
+            let answer = match stamp {
+                Ok(stamp) => Answer::Stamp(stamp),
+                Err(e) => Answer::Failed(e),
+            };
+            host.answer(co, answer);
+            host.recheck();
+        });
+    }
+
     // Answers once the file's stamp differs from `since`, right away if it already does.
     pub(crate) fn wait_changed(&self, co: LuaThread, path: String, since: Option<Stamp>) {
         let Some(real) = self.real(&co, &path) else {

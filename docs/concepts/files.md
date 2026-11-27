@@ -83,6 +83,16 @@ if stamp then file.stamp, file.saved = stamp, v end
 -- buf.version ~= file.saved means unsaved changes, including what was typed during the save
 ```
 
+## The stamp now
+
+```lua
+local now = coroutine.yield({ 'stat', path })
+```
+
+It answers the file's stamp as it is, or `false` if there is no file, without waiting for a change.
+It is quick enough to ask on every key, which is how micro notices a change: compare `now` with the
+stamp you hold.
+
 ## Watching for changes
 
 ```lua
@@ -97,7 +107,8 @@ stored; compare with it to skip your own saves. One request is one answer: to ke
 again with `since` set to the last answer.
 
 Waiting on `changed` in the main loop would block keys, so it runs in a background coroutine (see
-[External file changes](../recipes/external-changes.md)).
+[External file changes](../recipes/external-changes.md)). It tells you of a change with no key in
+between; `stat` only when you ask.
 
 ## File locking
 
