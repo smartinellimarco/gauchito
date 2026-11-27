@@ -89,7 +89,7 @@ local id = buf:mark(ns, { { from = 4, to = 7, data = { message = 'nil value' } }
 local v = buf:apply({ gauchito.splice.new(0, 11, '') })   -- delete everything
 buf:marks(ns, { id })[1]                                  -- from = 0, to = 0
 
-buf:apply(buf:inverse({ v }))                             -- undo
+buf:undo({ v })                                           -- undo
 buf:marks(ns, { id })[1]                                  -- from = 4, to = 7 again
 ```
 

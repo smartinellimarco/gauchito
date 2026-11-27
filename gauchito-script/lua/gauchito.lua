@@ -117,9 +117,10 @@ local Buffer = {}
 --- so the order of the list doesn't matter. Splices that overlap are an error, and so are offsets
 --- inside a char.
 ---
---- Every position on the buffer moves. One before a splice stays, one after it shifts by the size
---- change, and one inside it goes after the inserted text when its selection is `by`, and before it
---- otherwise.
+--- Every position on the buffer holds on to a byte: a left one to the byte before it, a right one to
+--- the byte after it, and a cursor as a left one. Text put in exactly at a position goes after a left
+--- one and before a right one; a cursor of `by` that a splice lands on goes after what it put in.
+--- A position whose byte is deleted sits where that byte was, until an undo brings it back.
 ---
 --- The version moves once, unless `splices` is empty. Every batch goes in the buffer's log, which
 --- `undo` and `map` read and `forget` trims.

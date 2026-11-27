@@ -61,20 +61,20 @@ needs. With bytes that aren't UTF-8 it answers `nil` and `'not utf-8'`, and noth
 
 ## How positions move
 
-Every position that lives on the buffer, the ends of every selection range and every mark, moves
-with each batch to stay on the same text. For a splice that replaces `p` to `q`, a position:
+Every position that lives on the buffer, the ends of every selection range and every mark, holds on
+to one byte of the text: a `'left'` one to the byte before it, a `'right'` one to the byte after it.
+That is its **gravity**, and it is all a position needs to stay on the same text:
 
-- before `p` stays where it is
-- after `q` moves by however much the text grew or shrank
-- between `p` and `q` moves to the start or the end of the new text
+- text put in somewhere else moves it with the text around it
+- text put in exactly at it goes after a `'left'` position and before a `'right'` one
+- deleting the byte it holds on to leaves it where that byte was, at the start of whatever replaced
+  it, and an undo that brings the byte back brings the position back with it
 
-The last case, which includes a position exactly where text is inserted, is decided by
-**gravity**: `'left'` stays before the new text, `'right'` goes after it. It is one rule, set in
-three places:
+Gravity is set in three places:
 
 | What | Where gravity comes from | Default |
 |---|---|---|
-| selection ranges | the second argument of `buf:apply`: the selection making the edit goes `'right'`, every other one `'left'` | an edit with no selection is `'left'` for all |
+| selection ranges | `'left'`, and the second argument of `buf:apply`: the cursors of the selection making the edit that the edit lands on go after what it put in | an edit with no selection leaves every cursor before the new text |
 | marks | `gravity = { start, end }` when the mark is made | `{ 'right', 'left' }`: text typed at either edge stays out |
 | a stored number | the third argument of `buf:map(pos, v, gravity)` | none, it is required |
 

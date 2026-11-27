@@ -23,14 +23,14 @@ local function undo()
     local step = table.remove(history.steps)
     if not step then return end
     local before = sel.ranges
-    local v = buf:apply(buf:inverse(step.versions), sel)
+    local v = buf:undo(step.versions)
     table.insert(history.redo, { versions = { v }, ranges = before })
 end
 
 local function redo()
     local step = table.remove(history.redo)
     if not step then return end
-    local v = buf:apply(buf:inverse(step.versions), sel)
+    local v = buf:undo(step.versions)
     table.insert(history.steps, { versions = { v }, ranges = step.ranges })
 end
 ```
@@ -44,4 +44,4 @@ with them after an undo. Since an undo leaves later edits alone (see
 another user's edit.
 
 A history with a size limit drops its oldest step and calls `buf:forget` with the last version of
-that step, so the buffer's log doesn't grow forever.
+that step, so nothing tries to undo it again.
