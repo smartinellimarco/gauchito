@@ -141,27 +141,7 @@ impl Fragments {
             return self.seq.offset(id)[0] + c.at - f.start + usize::from(after);
         }
 
-        let gone = self.gone(f);
-        let joins = |j: ItemId| !self.seq.get(j).visible || self.seq.get(j).insert.0 >= gone;
-        let mut j = id;
-
-        if after {
-            while let Some(prev) = self.seq.prev(j)
-                && joins(prev)
-            {
-                j = prev;
-            }
-
-            return self.seq.offset(j)[0];
-        }
-
-        while let Some(next) = self.seq.next(j)
-            && joins(next)
-        {
-            j = next;
-        }
-
-        self.seq.offset(j)[0] + self.seq.get(j).width()[0]
+        self.seq.offset(id)[0]
     }
 
     fn check(&self, v: u64) -> Result<(), Missing> {
@@ -193,10 +173,6 @@ impl Fragments {
 
     fn shows(&self, f: &Fragment) -> bool {
         !self.out.contains(&f.insert.0) && f.deletes.iter().all(|d| self.out.contains(d))
-    }
-
-    fn gone(&self, f: &Fragment) -> u64 {
-        f.deletes.iter().copied().filter(|d| !self.out.contains(d)).min().unwrap_or(f.insert.0)
     }
 
     fn char(&self, id: ItemId, k: usize) -> Char {
