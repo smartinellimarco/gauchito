@@ -5,14 +5,13 @@ use gauchito_ui::{Cursor, CursorShape, KeyCode, KeyEvent, KeyModifiers, MouseBut
 
 use super::*;
 
-mod engines;
-mod files;
+mod buffer;
+mod env;
 mod frame;
-mod host;
-mod lua;
 mod machine;
-mod marks;
-mod undo;
+mod requests;
+mod scheduler;
+mod selection;
 
 fn run<F: Future>(f: F) -> F::Output {
     tokio::runtime::Builder::new_current_thread()
@@ -165,4 +164,51 @@ async fn until_done(rt: &ScriptRuntime) {
             panic!("the config was still waiting after 2s");
         }
     }
+}
+
+fn boot_drawing(rt: &ScriptRuntime, source: &str) -> Drawn {
+    boot_on(rt, source, true)
+}
+
+fn boot_on(rt: &ScriptRuntime, source: &str, clusters: bool) -> Drawn {
+    let drawn = Drawn::default();
+    rt.load(source).unwrap();
+    rt.start(Some(Box::new(FakeScreen(drawn.clone(), clusters)))).unwrap();
+    drawn
+}
+
+#[test]
+fn a_missing_config_is_an_error() {
+    let (rt, _keys) = runtime(vec![]);
+    let err = rt.load_config(Path::new("/nonexistent/init.lua")).unwrap_err();
+    assert!(err.to_string().starts_with("no config at /nonexistent/init.lua"), "{err}");
+}
+
+#[test]
+fn a_config_that_returns_no_function_is_done_once_loaded() {
+    run(async {
+        let (rt, _keys) = runtime(vec![]);
+        boot(&rt, "").unwrap();
+        assert!(rt.done());
+    })
+}
+
+#[test]
+fn keys_edit_the_buffer_through_the_returned_function() {
+    run(async {
+        let (rt, keys) = runtime(vec![]);
+        boot(&rt, EDITOR).unwrap();
+        for c in "añb".chars() {
+            keys.send(key(c)).unwrap();
+        }
+        keys.send(KeyEvent::new(KeyCode::Left, KeyModifiers::NONE)).unwrap();
+        keys.send(KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE)).unwrap();
+        settle(&rt).await;
+        assert_eq!(eval::<String>(&rt, "return buf:slice(0, buf:len())"), "ab");
+        assert!(!rt.done());
+
+        keys.send(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
+        settle(&rt).await;
+        assert!(rt.done());
+    })
 }
