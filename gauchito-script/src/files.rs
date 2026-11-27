@@ -1,10 +1,8 @@
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use mlua::prelude::*;
-use notify::Watcher;
 use tokio::sync::{Notify, mpsc};
 
 use gauchito_core::disk::{self, Stamp};
@@ -18,8 +16,7 @@ pub(crate) struct Files {
     pub(crate) writing: Cell<usize>,
     // Wakes every 'changed' to look again: a watcher event, or the end of a write.
     changes: Notify,
-    pub(crate) watched: RefCell<HashMap<PathBuf, usize>>,
-    watcher: RefCell<Option<notify::RecommendedWatcher>>,
+    pub(crate) watcher: RefCell<Option<disk::Watcher>>,
 }
 
 impl Host {
@@ -37,20 +34,16 @@ struct Watching {
 impl Watching {
     fn new(host: &Rc<Host>, path: &Path) -> LuaResult<Watching> {
         let dir = path.parent().unwrap_or(path).to_path_buf();
-        let mut watched = host.files.watched.borrow_mut();
-        let count = watched.entry(dir.clone()).or_insert(0);
+        let mut watcher = host.files.watcher.borrow_mut();
 
-        if *count == 0 {
-            let mut watcher = host.files.watcher.borrow_mut();
-            if watcher.is_none() {
-                *watcher = Some(start_watcher(host.clone())?);
-            }
-            if let Some(watcher) = watcher.as_mut() {
-                watcher.watch(&dir, notify::RecursiveMode::NonRecursive).map_err(LuaError::external)?;
-            }
+        if watcher.is_none() {
+            *watcher = Some(start_watcher(host.clone())?);
         }
 
-        *count += 1;
+        if let Some(watcher) = watcher.as_mut() {
+            watcher.watch(&dir).map_err(LuaError::external)?;
+        }
+
         // From here the 'changed' waits on the world, and whoever waits for work in flight hears it.
         host.wake.notify_one();
 
@@ -60,18 +53,8 @@ impl Watching {
 
 impl Drop for Watching {
     fn drop(&mut self) {
-        let mut watched = self.host.files.watched.borrow_mut();
-        let Some(count) = watched.get_mut(&self.dir) else {
-            return;
-        };
-
-        *count -= 1;
-
-        if *count == 0 {
-            watched.remove(&self.dir);
-            if let Some(watcher) = self.host.files.watcher.borrow_mut().as_mut() {
-                let _ = watcher.unwatch(&self.dir);
-            }
+        if let Some(watcher) = self.host.files.watcher.borrow_mut().as_mut() {
+            watcher.unwatch(&self.dir);
         }
     }
 }
@@ -243,12 +226,12 @@ fn properties(path: &str) -> anyhow::Result<Vec<(String, String)>> {
     Ok(pairs)
 }
 
-// notify calls back on a thread of its own; the events cross to this thread through a channel.
-fn start_watcher(host: Rc<Host>) -> LuaResult<notify::RecommendedWatcher> {
-    let (events, mut rx) = mpsc::unbounded_channel();
-    let watcher = notify::recommended_watcher(move |event| {
+// The watcher tells from a thread of its own; the news crosses to this thread through a channel.
+fn start_watcher(host: Rc<Host>) -> LuaResult<disk::Watcher> {
+    let (changes, mut rx) = mpsc::unbounded_channel();
+    let watcher = disk::Watcher::new(move || {
         // Fails only once the runtime is gone, and then nobody listens.
-        let _ = events.send(event);
+        let _ = changes.send(());
     })
     .map_err(LuaError::external)?;
     tokio::task::spawn_local(async move {

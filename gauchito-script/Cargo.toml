@@ -19,6 +19,5 @@ tokio         = { workspace = true }
 ec4rs         = "1.2.0"
 unicode-segmentation = "1.13"
 unicode-width = "0.2.3"
-notify        = "8.2.1"
 arboard       = { version = "3.7.0", default-features = false, features = ["wayland-data-control"] }
 

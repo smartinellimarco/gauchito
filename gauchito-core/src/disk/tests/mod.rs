@@ -6,6 +6,7 @@ mod lock;
 mod read;
 mod save;
 mod walk;
+mod watch;
 
 fn dir(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("gauchito-disk-{name}-{}", std::process::id()));
