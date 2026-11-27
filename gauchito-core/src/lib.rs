@@ -8,6 +8,7 @@ pub mod marks;
 pub mod movement;
 pub mod paths;
 pub mod search;
+mod seq;
 pub mod selection;
 pub mod splice;
 pub mod style;

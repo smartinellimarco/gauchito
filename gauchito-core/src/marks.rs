@@ -140,9 +140,8 @@ impl Marks {
 
     pub(crate) fn ends(&self, text: &Fragments, id: MarkId) -> (usize, usize) {
         let mark = &self.marks[&id];
-        let at = text.resolve(&[mark.from.anchor, mark.to.anchor]);
 
-        (at[0], at[1])
+        (text.place(mark.from.anchor), text.place(mark.to.anchor))
     }
 
     pub(crate) fn carried(&self, text: &Fragments, author: Author) -> Vec<(MarkId, bool, usize)> {
@@ -179,22 +178,12 @@ impl Marks {
     }
 
     fn read(&self, text: &Fragments, ids: &[MarkId]) -> Vec<Read<'_>> {
-        let mut anchors = Vec::new();
-
-        for id in ids {
-            let mark = &self.marks[id];
-
-            anchors.push(mark.from.anchor);
-            anchors.push(mark.to.anchor);
-        }
-
-        let at = text.resolve(&anchors);
         let mut reads = Vec::new();
 
-        for (i, id) in ids.iter().enumerate() {
-            let (from, to) = (at[2 * i], at[2 * i + 1]);
+        for &id in ids {
+            let (from, to) = self.ends(text, id);
 
-            reads.push(Read { id: *id, from: from.min(to), to, data: self.marks[id].data.as_ref() });
+            reads.push(Read { id, from: from.min(to), to, data: self.marks[&id].data.as_ref() });
         }
 
         reads

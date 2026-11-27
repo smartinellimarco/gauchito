@@ -1,8 +1,8 @@
-use std::cell::OnceCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use ropey::Rope;
 
+use crate::seq::{ItemId, Seq, Width};
 use crate::splice::{Gravity, Splice};
 
 #[derive(Debug, PartialEq, Eq)]
@@ -33,7 +33,6 @@ struct Fragment {
     len: usize,
     deletes: Vec<u64>,
     visible: bool,
-    text: String,
 }
 
 impl Fragment {
@@ -42,42 +41,38 @@ impl Fragment {
     }
 }
 
-struct Index {
-    starts: Vec<usize>,
-    len: usize,
-    by_insert: HashMap<Insert, Vec<usize>>,
+impl Width for Fragment {
+    fn width(&self) -> [usize; 2] {
+        if self.visible { [self.len, 0] } else { [0, self.len] }
+    }
 }
 
-#[derive(Default)]
 pub(crate) struct Fragments {
-    list: Vec<Fragment>,
+    seq: Seq<Fragment>,
+    by_char: BTreeMap<(Insert, usize), ItemId>,
+    hidden: Rope,
     undos: HashMap<u64, Vec<u64>>,
     out: HashSet<u64>,
     forgotten: u64,
-    index: OnceCell<Index>,
 }
 
 impl Fragments {
     pub(crate) fn new(len: usize) -> Self {
-        let mut fragments = Fragments::default();
+        let mut fragments = Fragments {
+            seq: Seq::new(),
+            by_char: BTreeMap::new(),
+            hidden: Rope::new(),
+            undos: HashMap::new(),
+            out: HashSet::new(),
+            forgotten: 0,
+        };
 
-        if len > 0 {
-            fragments.list.push(Fragment {
-                insert: (0, 0),
-                start: 0,
-                len,
-                deletes: Vec::new(),
-                visible: true,
-                text: String::new(),
-            });
-        }
+        fragments.insert(0, (0, 0), len);
 
         fragments
     }
 
     pub(crate) fn edit(&mut self, version: u64, cuts: &[(Splice, String)]) {
-        self.index = OnceCell::new();
-
         for (i, (splice, removed)) in cuts.iter().enumerate() {
             self.delete(splice.p(), splice.q(), version, removed);
             self.insert(splice.p(), (version, i), splice.text().len());
@@ -89,7 +84,6 @@ impl Fragments {
             self.check(v)?;
         }
 
-        self.index = OnceCell::new();
         self.undos.insert(version, versions.to_vec());
         self.out = self.taken_out(version);
 
@@ -101,7 +95,21 @@ impl Fragments {
     }
 
     pub(crate) fn anchor(&self, pos: usize, gravity: Gravity) -> Anchor {
-        self.anchor_where(pos, gravity, |f| f.visible)
+        if gravity == Gravity::Right {
+            return match self.seq.find(pos) {
+                Some((id, k)) => Anchor::Before(self.char(id, k)),
+                None => Anchor::End,
+            };
+        }
+
+        if pos == 0 {
+            return Anchor::Start;
+        }
+
+        match self.seq.find(pos - 1) {
+            Some((id, k)) => Anchor::After(self.char(id, k)),
+            None => Anchor::End,
+        }
     }
 
     pub(crate) fn map(&self, pos: usize, v: u64, gravity: Gravity) -> Result<usize, Missing> {
@@ -110,20 +118,50 @@ impl Fragments {
         }
 
         let out = self.taken_out(v);
-        let anchor = self.anchor_where(pos, gravity, |f| self.shown_at(f, v, &out));
+        let anchor = self.anchor_then(pos, gravity, |f| shown_at(f, v, &out));
 
-        Ok(self.resolve(&[anchor])[0])
+        Ok(self.place(anchor))
     }
 
-    pub(crate) fn resolve(&self, anchors: &[Anchor]) -> Vec<usize> {
-        let index = self.index.get_or_init(|| self.build_index());
-        let mut out = Vec::new();
+    pub(crate) fn place(&self, anchor: Anchor) -> usize {
+        let (c, after) = match anchor {
+            Anchor::Start => return 0,
+            Anchor::End => return self.seq.width()[0],
+            Anchor::After(c) => (c, true),
+            Anchor::Before(c) => (c, false),
+        };
 
-        for &anchor in anchors {
-            out.push(self.place(index, anchor));
+        let Some(id) = self.holder(c) else {
+            return if after { 0 } else { self.seq.width()[0] };
+        };
+
+        let f = self.seq.get(id);
+
+        if f.visible {
+            return self.seq.offset(id)[0] + c.at - f.start + usize::from(after);
         }
 
-        out
+        let gone = self.gone(f);
+        let joins = |j: ItemId| !self.seq.get(j).visible || self.seq.get(j).insert.0 >= gone;
+        let mut j = id;
+
+        if after {
+            while let Some(prev) = self.seq.prev(j)
+                && joins(prev)
+            {
+                j = prev;
+            }
+
+            return self.seq.offset(j)[0];
+        }
+
+        while let Some(next) = self.seq.next(j)
+            && joins(next)
+        {
+            j = next;
+        }
+
+        self.seq.offset(j)[0] + self.seq.get(j).width()[0]
     }
 
     fn check(&self, v: u64) -> Result<(), Missing> {
@@ -157,10 +195,20 @@ impl Fragments {
         !self.out.contains(&f.insert.0) && f.deletes.iter().all(|d| self.out.contains(d))
     }
 
-    fn shown_at(&self, f: &Fragment, v: u64, out: &HashSet<u64>) -> bool {
-        let deleted = f.deletes.iter().any(|&d| d <= v && !out.contains(&d));
+    fn gone(&self, f: &Fragment) -> u64 {
+        f.deletes.iter().copied().filter(|d| !self.out.contains(d)).min().unwrap_or(f.insert.0)
+    }
 
-        f.insert.0 <= v && !out.contains(&f.insert.0) && !deleted
+    fn char(&self, id: ItemId, k: usize) -> Char {
+        let f = self.seq.get(id);
+
+        Char { insert: f.insert, at: f.start + k }
+    }
+
+    fn holder(&self, c: Char) -> Option<ItemId> {
+        let (_, &id) = self.by_char.range(..=(c.insert, c.at)).next_back()?;
+
+        self.seq.get(id).holds(c).then_some(id)
     }
 
     fn delete(&mut self, p: usize, q: usize, version: u64, removed: &str) {
@@ -168,19 +216,22 @@ impl Fragments {
             return;
         }
 
-        let from = self.seek(p);
-        let to = self.seek(q);
+        let mut at_id = self.seek(p);
+        let end = self.seek(q);
         let mut at = 0;
 
-        for f in &mut self.list[from..to] {
-            if !f.visible {
-                continue;
+        while at_id != end {
+            let id = at_id.expect("a cut ends inside the text");
+
+            if self.seq.get(id).visible {
+                let len = self.seq.get(id).len;
+
+                self.hide(id, &removed[at..at + len]);
+                self.seq.update(id, |f| f.deletes.push(version));
+                at += len;
             }
 
-            f.deletes.push(version);
-            f.visible = false;
-            f.text = removed[at..at + f.len].to_string();
-            at += f.len;
+            at_id = self.seq.next(id);
         }
     }
 
@@ -189,65 +240,69 @@ impl Fragments {
             return;
         }
 
-        let i = self.seek(p);
-        let fragment = Fragment { insert, start: 0, len, deletes: Vec::new(), visible: true, text: String::new() };
+        let at = self.seek(p);
+        let id = self.seq.insert_before(at, Fragment { insert, start: 0, len, deletes: Vec::new(), visible: true });
 
-        self.list.insert(i, fragment);
+        self.by_char.insert((insert, 0), id);
     }
 
-    fn seek(&mut self, pos: usize) -> usize {
-        let mut at = 0;
-
-        for i in 0..self.list.len() {
-            let f = &self.list[i];
-
-            if !f.visible {
-                continue;
-            }
-
-            if at == pos {
-                return i;
-            }
-
-            if pos < at + f.len {
-                self.split(i, pos - at);
-
-                return i + 1;
-            }
-
-            at += f.len;
+    fn seek(&mut self, pos: usize) -> Option<ItemId> {
+        match self.seq.find(pos) {
+            Some((id, 0)) => Some(id),
+            Some((id, k)) => Some(self.split(id, k)),
+            None => None,
         }
-
-        self.list.len()
     }
 
-    fn split(&mut self, i: usize, k: usize) {
-        let f = &mut self.list[i];
-        let text = if f.text.is_empty() { String::new() } else { f.text.split_off(k) };
+    fn split(&mut self, id: ItemId, k: usize) -> ItemId {
+        let f = self.seq.get(id);
         let right = Fragment {
             insert: f.insert,
             start: f.start + k,
             len: f.len - k,
             deletes: f.deletes.clone(),
             visible: f.visible,
-            text,
         };
+        let key = (right.insert, right.start);
 
-        f.len = k;
-        self.list.insert(i + 1, right);
+        self.seq.update(id, |f| f.len = k);
+
+        let right = self.seq.insert_after(id, right);
+
+        self.by_char.insert(key, right);
+
+        right
+    }
+
+    fn hide(&mut self, id: ItemId, text: &str) {
+        let at = self.seq.offset(id)[1];
+
+        self.hidden.insert(at, text);
+        self.seq.update(id, |f| f.visible = false);
+    }
+
+    fn show(&mut self, id: ItemId) -> String {
+        let at = self.seq.offset(id)[1];
+        let len = self.seq.get(id).len;
+        let text = self.hidden.slice(at..at + len).to_string();
+
+        self.hidden.remove(at..at + len);
+        self.seq.update(id, |f| f.visible = true);
+
+        text
     }
 
     fn refresh(&mut self, text: &Rope) -> Vec<Splice> {
         let mut changes: Vec<(usize, usize, String)> = Vec::new();
         let mut old = 0;
 
-        for i in 0..self.list.len() {
-            let shows = self.shows(&self.list[i]);
-            let f = &mut self.list[i];
+        for id in self.seq.ids() {
+            let f = self.seq.get(id);
+            let (visible, len, shows) = (f.visible, f.len, self.shows(f));
 
-            if f.visible == shows {
-                if f.visible {
-                    old += f.len;
+            if visible == shows {
+                if visible {
+                    old += len;
                 }
 
                 continue;
@@ -257,18 +312,15 @@ impl Fragments {
                 changes.push((old, old, String::new()));
             }
 
-            let change = changes.last_mut().expect("just pushed or touching");
-
-            if f.visible {
-                f.text = text.slice(old..old + f.len).to_string();
-                change.1 += f.len;
-                old += f.len;
+            if visible {
+                self.hide(id, &text.slice(old..old + len).to_string());
+                changes.last_mut().expect("just pushed or touching").1 += len;
+                old += len;
             } else {
-                change.2.push_str(&f.text);
-                f.text.clear();
-            }
+                let shown = self.show(id);
 
-            f.visible = shows;
+                changes.last_mut().expect("just pushed or touching").2.push_str(&shown);
+            }
         }
 
         let mut splices = Vec::new();
@@ -280,7 +332,7 @@ impl Fragments {
         splices
     }
 
-    fn anchor_where(&self, pos: usize, gravity: Gravity, shown: impl Fn(&Fragment) -> bool) -> Anchor {
+    fn anchor_then(&self, pos: usize, gravity: Gravity, shown: impl Fn(&Fragment) -> bool) -> Anchor {
         let right = gravity == Gravity::Right;
 
         if pos == 0 && !right {
@@ -290,7 +342,9 @@ impl Fragments {
         let target = if right { pos } else { pos - 1 };
         let mut at = 0;
 
-        for f in &self.list {
+        for id in self.seq.ids() {
+            let f = self.seq.get(id);
+
             if !shown(f) {
                 continue;
             }
@@ -306,71 +360,12 @@ impl Fragments {
 
         Anchor::End
     }
+}
 
-    fn build_index(&self) -> Index {
-        let mut starts = Vec::new();
-        let mut by_insert: HashMap<Insert, Vec<usize>> = HashMap::new();
-        let mut at = 0;
+fn shown_at(f: &Fragment, v: u64, out: &HashSet<u64>) -> bool {
+    let deleted = f.deletes.iter().any(|&d| d <= v && !out.contains(&d));
 
-        for (i, f) in self.list.iter().enumerate() {
-            starts.push(at);
-            by_insert.entry(f.insert).or_default().push(i);
-
-            if f.visible {
-                at += f.len;
-            }
-        }
-
-        Index { starts, len: at, by_insert }
-    }
-
-    fn place(&self, index: &Index, anchor: Anchor) -> usize {
-        let (c, after) = match anchor {
-            Anchor::Start => return 0,
-            Anchor::End => return index.len,
-            Anchor::After(c) => (c, true),
-            Anchor::Before(c) => (c, false),
-        };
-
-        let Some(i) = self.holder(index, c) else {
-            return if after { 0 } else { index.len };
-        };
-
-        let f = &self.list[i];
-
-        if f.visible {
-            return index.starts[i] + c.at - f.start + usize::from(after);
-        }
-
-        let gone = self.gone(f);
-        let joins = |j: usize| !self.list[j].visible || self.list[j].insert.0 >= gone;
-        let mut j = i;
-
-        if after {
-            while j > 0 && joins(j - 1) {
-                j -= 1;
-            }
-
-            return index.starts[j];
-        }
-
-        while j + 1 < self.list.len() && joins(j + 1) {
-            j += 1;
-        }
-
-        index.starts.get(j + 1).copied().unwrap_or(index.len)
-    }
-
-    fn holder(&self, index: &Index, c: Char) -> Option<usize> {
-        let list = index.by_insert.get(&c.insert)?;
-        let k = list.partition_point(|&i| self.list[i].start + self.list[i].len <= c.at);
-
-        list.get(k).copied().filter(|&i| self.list[i].holds(c))
-    }
-
-    fn gone(&self, f: &Fragment) -> u64 {
-        f.deletes.iter().copied().filter(|d| !self.out.contains(d)).min().unwrap_or(f.insert.0)
-    }
+    f.insert.0 <= v && !out.contains(&f.insert.0) && !deleted
 }
 
 #[cfg(test)]
