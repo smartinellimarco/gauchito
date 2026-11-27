@@ -81,6 +81,7 @@ enum Answer {
     Spans(Vec<(usize, usize)>),
     Matches(Vec<gauchito_core::fuzzy::Hit>, usize),
     Lines(Vec<gauchito_core::disk::Hit>),
+    Properties(Vec<(String, String)>),
     Failed(String),
 }
 

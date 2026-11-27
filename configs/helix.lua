@@ -1391,7 +1391,7 @@ local function settings(path, buf)
     local language = languages.of(path)
     local tw = language and language.tab_width or 4
     local unit = language and language.indent or '\t'
-    local ec = path and gauchito.editorconfig(path) or {}
+    local ec = path and coroutine.yield({ 'editorconfig', path }) or {}
     tw = tonumber(ec.tab_width) or tw
     local guess = buf:indent()
     if ec.indent_style == 'tab' then

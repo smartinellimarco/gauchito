@@ -53,7 +53,6 @@ pub(crate) fn env(lua: &Lua, argv: Vec<String>, host: Rc<Host>) -> LuaResult<Lua
     gauchito.set("selection", selection_table(lua)?)?;
     gauchito.set("splice", splice_table(lua)?)?;
     gauchito.set("ns", lua.create_function(crate::marks::ns)?)?;
-    gauchito.set("editorconfig", lua.create_function(editorconfig)?)?;
     gauchito.set("cwd", std::env::current_dir()?.to_string_lossy().into_owned())?;
     gauchito.set("clipboard", clipboard_table(lua, host.clone())?)?;
     gauchito.set("matcher", crate::engines::matcher_table(lua)?)?;
@@ -183,25 +182,6 @@ pub(crate) fn tab_width(width: usize) -> LuaResult<usize> {
     }
 
     Ok(width)
-}
-
-// The properties that apply to `path` as written, values lowercased as the spec reads them; which
-// one wins over what the file already uses is the config's call.
-fn editorconfig(lua: &Lua, path: String) -> LuaResult<(Option<LuaTable>, Option<String>)> {
-    let mut properties = match ec4rs::properties_of(&path) {
-        Ok(properties) => properties,
-        Err(e) => return Ok((None, Some(e.to_string()))),
-    };
-
-    properties.use_fallbacks();
-
-    let t = lua.create_table()?;
-
-    for (key, value) in &properties {
-        t.set(key, value.to_lowercase().into_str())?;
-    }
-
-    Ok((Some(t), None))
 }
 
 pub(crate) fn event_table(lua: &Lua, event: Event) -> LuaResult<LuaTable> {

@@ -25,7 +25,7 @@ local function options(path)
     if buf:line_ending() == 'crlf' then opts.newline = '\r\n' end
 
     -- the project's .editorconfig, last, so it wins
-    local ec = path and gauchito.editorconfig(path) or {}
+    local ec = path and coroutine.yield({ 'editorconfig', path }) or {}
     if ec.indent_style == 'tab' then opts.indent = '\t' end
     if ec.indent_style == 'space' then
         opts.indent = string.rep(' ', tonumber(ec.indent_size) or 4)

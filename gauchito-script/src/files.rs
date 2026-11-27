@@ -197,6 +197,20 @@ impl ScriptRuntime {
         });
     }
 
+    // The properties that apply to `path` as written, values lowercased as the spec reads them; which
+    // one wins over what the file already uses is the config's call.
+    pub(crate) fn wait_editorconfig(&self, co: LuaThread, path: String) {
+        let host = self.host.clone();
+        let waiting = co.clone();
+        self.host.work(&waiting, async move {
+            let answer = match worker(move || properties(&path)).await {
+                Ok(properties) => Answer::Properties(properties),
+                Err(e) => Answer::Failed(e),
+            };
+            host.answer(co, answer);
+        });
+    }
+
     // Answers once the file's stamp differs from `since`, right away if it already does.
     pub(crate) fn wait_changed(&self, co: LuaThread, path: String, since: Option<Stamp>) {
         let Some(real) = self.real(&co, &path) else {
@@ -208,6 +222,20 @@ impl ScriptRuntime {
         self.host.files.changing.borrow_mut().push((co, real, since));
         self.host.recheck();
     }
+}
+
+fn properties(path: &str) -> anyhow::Result<Vec<(String, String)>> {
+    let mut properties = ec4rs::properties_of(path)?;
+
+    properties.use_fallbacks();
+
+    let mut pairs = Vec::new();
+
+    for (key, value) in &properties {
+        pairs.push((key.to_string(), value.to_lowercase().into_str().to_string()));
+    }
+
+    Ok(pairs)
 }
 
 fn watch(host: &Rc<Host>, path: &Path) -> LuaResult<()> {

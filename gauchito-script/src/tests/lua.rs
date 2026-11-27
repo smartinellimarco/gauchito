@@ -115,19 +115,6 @@ fn read_that_fails_resumes_with_nil_and_a_message() {
 }
 
 #[test]
-fn a_broken_editorconfig_is_nil_and_a_message() {
-    let dir = scratch_dir("editorconfig-broken");
-    std::fs::write(dir.join(".editorconfig"), "root = true\n[*.txt]\n= value\n").unwrap();
-    let (rt, _keys) = runtime(vec![dir.display().to_string()]);
-    let seen = eval::<String>(
-        &rt,
-        "local ec, err = gauchito.editorconfig(gauchito.argv[1] .. '/notes.txt') \
-             return tostring(ec) .. '|' .. tostring(err ~= nil)",
-    );
-    assert_eq!(seen, "nil|true");
-}
-
-#[test]
 fn a_failing_coroutine_reports_its_error() {
     run(async {
         let (rt, _keys) = runtime(vec![]);

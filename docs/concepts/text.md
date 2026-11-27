@@ -127,11 +127,12 @@ Three calls look at the text and guess how it is written. They are computed on e
 | `buf:line_ending()` | `'lf'` for `\n`, `'crlf'` for `\r\n`, or `nil` when there is no line break |
 | `buf:ends_with_newline()` | whether the last char is a line break |
 
-`gauchito.editorconfig(path)` answers the project's `.editorconfig` properties for a path, every
-value a lowercase string:
+The `editorconfig` request answers the project's `.editorconfig` properties for a path, every
+value a lowercase string. It reads every `.editorconfig` from the file's folder up to the root, so
+it is a request like any other read of the disk:
 
 ```lua
-gauchito.editorconfig(path)  -- { indent_style = 'space', indent_size = '2', ... }
+coroutine.yield({ 'editorconfig', path })  -- { indent_style = 'space', indent_size = '2', ... }
 ```
 
 Nothing in the text changes by itself: a file with `\r\n` stays `\r\n` when you open it and when

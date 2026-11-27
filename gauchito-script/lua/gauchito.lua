@@ -580,6 +580,12 @@ function Frame:draw() end
 ---@field [1] "stat"
 ---@field [2] string path
 
+--- Answers the EditorConfig properties for `path`, values lowercased:
+--- `{ indent_style = 'space', ... }`, or nil and the message when an `.editorconfig` is malformed.
+---@class gauchito.EditorconfigRequest
+---@field [1] "editorconfig"
+---@field [2] string path
+
 --- Answers the file's stamp once it differs from `since`, right away if it already does. `false`
 --- means the file is gone. It never answers in the middle of a write.
 ---
@@ -688,7 +694,7 @@ function Frame:draw() end
 ---
 --- Errors: `unknown request: ...`, for a misspelled name, a table with no name, or a function from
 --- `coroutine.wrap`.
----@alias gauchito.Request gauchito.InputRequest | gauchito.PostRequest | gauchito.CancelRequest | gauchito.SuspendRequest | gauchito.SleepRequest | gauchito.ReadRequest | gauchito.WriteRequest | gauchito.StatRequest | gauchito.ChangedRequest | gauchito.RunRequest | gauchito.WalkRequest | gauchito.SearchRequest | gauchito.MatchRequest | gauchito.GrepRequest | thread
+---@alias gauchito.Request gauchito.InputRequest | gauchito.PostRequest | gauchito.CancelRequest | gauchito.SuspendRequest | gauchito.SleepRequest | gauchito.ReadRequest | gauchito.WriteRequest | gauchito.StatRequest | gauchito.EditorconfigRequest | gauchito.ChangedRequest | gauchito.RunRequest | gauchito.WalkRequest | gauchito.SearchRequest | gauchito.MatchRequest | gauchito.GrepRequest | thread
 
 --- The editor's API. The config sees this, Lua's string, table, utf8, math and coroutine, os.time,
 --- os.clock and os.date, and the base functions except print, warn, load, loadfile, dofile and
@@ -752,12 +758,6 @@ function gauchito.width(text) end
 --- Errors: `frame: no terminal at the top level, or when stdout isn't one`.
 ---@return gauchito.Frame
 function gauchito.frame() end
-
---- The EditorConfig properties for `path`, values lowercased: `{ indent_style = 'space', ... }`.
----@param path string
----@return table<string, string>? properties
----@return string? err when an `.editorconfig` is malformed
-function gauchito.editorconfig(path) end
 
 --- Makes buffers.
 gauchito.buf = {}

@@ -137,6 +137,13 @@ impl ScriptRuntime {
                 Answer::Spans(spans) => spans_table(&self.lua, spans)?.into_lua_multi(&self.lua)?,
                 Answer::Matches(hits, total) => (hits_table(&self.lua, hits)?, total).into_lua_multi(&self.lua)?,
                 Answer::Lines(hits) => lines_table(&self.lua, hits)?.into_lua_multi(&self.lua)?,
+                Answer::Properties(properties) => {
+                    let t = self.lua.create_table()?;
+                    for (key, value) in properties {
+                        t.set(key, value)?;
+                    }
+                    t.into_lua_multi(&self.lua)?
+                }
                 Answer::Failed(e) => (LuaNil, e).into_lua_multi(&self.lua)?,
             };
             let request: LuaValue = co.resume(args)?;
@@ -190,6 +197,7 @@ impl ScriptRuntime {
                             )
                         }
                         Some("stat") => self.wait_stat(co, t.get(2)?),
+                        Some("editorconfig") => self.wait_editorconfig(co, t.get(2)?),
                         Some("changed") => {
                             let since = stamp_of(t.get("since")?, "changed: since")?;
                             self.wait_changed(co, t.get(2)?, since)
