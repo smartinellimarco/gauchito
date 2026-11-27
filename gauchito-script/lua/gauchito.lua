@@ -143,13 +143,12 @@ function Buffer:apply(splices, by) end
 ---
 --- ```lua
 --- local v = buf:apply(splices, sel)
---- local undone = buf:undo({ v }, sel)
---- buf:undo({ undone }, sel)
+--- local undone = buf:undo({ v })
+--- buf:undo({ undone })
 --- ```
 ---@param versions gauchito.Version[]
----@param by? gauchito.Selection whose edit it is; nobody's when left out
 ---@return gauchito.Version? version of the undo, nil when `versions` is empty
-function Buffer:undo(versions, by) end
+function Buffer:undo(versions) end
 
 --- Where `pos` at version `v` is now, carried by every batch since as a pin with that gravity.
 ---@param pos integer

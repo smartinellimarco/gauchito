@@ -112,6 +112,10 @@ impl Fragments {
         }
     }
 
+    pub(crate) fn after_insert(&self, version: u64, splice: usize, len: usize) -> Anchor {
+        Anchor::After(Char { insert: (version, splice), at: len - 1 })
+    }
+
     pub(crate) fn map(&self, pos: usize, v: u64, gravity: Gravity) -> Result<usize, Missing> {
         if v < self.forgotten {
             return Err(Missing::Forgotten);

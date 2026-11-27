@@ -41,8 +41,8 @@ fn pin(buf: &mut Buffer, ns: &Namespace, at: usize, gravity: Gravity) -> MarkId 
     buf.mark(ns, vec![Spec { from: at, to: at, gravity: (gravity, gravity), data: None }])[0]
 }
 
-fn undo(buf: &mut Buffer, versions: &[u64], by: Option<Author>) -> Option<u64> {
-    buf.undo(versions, by).unwrap()
+fn undo(buf: &mut Buffer, versions: &[u64]) -> Option<u64> {
+    buf.undo(versions).unwrap()
 }
 
 #[test]
@@ -76,7 +76,7 @@ fn alone_an_undo_of_the_last_batches_is_exact() {
             let versions: Vec<u64> = (buf.version() - k as u64 + 1..=buf.version()).collect();
             let (text, at) = &seen[&(buf.version() - k as u64)];
             let had = at.len();
-            let v = undo(&mut buf, &versions, Some(me));
+            let v = undo(&mut buf, &versions);
             assert_eq!(&buf.text().to_string(), text, "undo of {versions:?}");
             for (i, &(pin, gravity)) in pins.iter().take(had).enumerate() {
                 if !matches!(gravity, Gravity::Author(_)) {
@@ -122,7 +122,7 @@ fn undoing_all_of_mine_keeps_every_insert_of_theirs() {
             }
         }
 
-        undo(&mut buf, &mine, Some(me));
+        undo(&mut buf, &mine);
 
         let text = buf.text().to_string();
 
@@ -148,7 +148,7 @@ fn undoing_all_of_mine_takes_out_all_i_typed() {
             }
         }
 
-        undo(&mut buf, &mine, Some(me));
+        undo(&mut buf, &mine);
         assert!(!buf.text().to_string().contains('m'), "seed {seed}");
     }
 }
@@ -162,7 +162,7 @@ fn a_pin_let_go_stays_out() {
     let v = buf.apply(&[Splice::new(5, 10, String::new())], None).unwrap();
 
     buf.unmark(&ns, &[gone]).unwrap();
-    buf.undo(&[v], None).unwrap();
+    buf.undo(&[v]).unwrap();
     assert_eq!(buf.text().to_string(), "hola mundo");
     assert_eq!(buf.ends(kept).0, 7);
     assert!(buf.marks(&ns, &[gone]).is_err());
@@ -176,7 +176,7 @@ fn an_undo_of_another_buffer_s_edit_through_a_reload_holds() {
     let v = buf.apply(&[Splice::new(4, 8, String::new())], None).unwrap();
 
     buf.replace(b"cero\nuno\n").unwrap();
-    buf.undo(&[v], None).unwrap();
+    buf.undo(&[v]).unwrap();
     assert_eq!(buf.text().to_string(), "cero\nuno\ndos\n");
     assert_eq!(buf.ends(mark).0, 10);
 }
@@ -200,11 +200,11 @@ fn forget_drops_the_log_up_to_a_version() {
     let b = buf.apply(&[Splice::new(0, 0, "b".into())], None).unwrap();
 
     buf.forget(a);
-    assert_eq!(buf.undo(&[a], None).unwrap_err(), Missing::Forgotten);
+    assert_eq!(buf.undo(&[a]).unwrap_err(), Missing::Forgotten);
     assert_eq!(buf.map(0, 0, Gravity::Left), Err(Missing::Forgotten));
     assert_eq!(buf.map(0, a, Gravity::Right), Ok(1));
-    assert!(buf.undo(&[b], None).is_ok());
-    assert_eq!(buf.undo(&[0], None).unwrap_err(), Missing::Start);
+    assert!(buf.undo(&[b]).is_ok());
+    assert_eq!(buf.undo(&[0]).unwrap_err(), Missing::Start);
 }
 
 #[test]
@@ -216,8 +216,8 @@ fn an_empty_batch_has_no_version_and_an_undo_of_nothing_is_empty() {
     let v = buf.apply(&[Splice::new(0, 4, String::new())], None).unwrap();
 
     buf.apply(&[Splice::new(0, 0, "x".into())], None);
-    assert_eq!(buf.undo(&[], None), Ok(None));
-    assert!(buf.undo(&[v], None).is_ok());
+    assert_eq!(buf.undo(&[]), Ok(None));
+    assert!(buf.undo(&[v]).is_ok());
 }
 
 #[test]
@@ -225,11 +225,11 @@ fn a_redo_past_an_undo_and_redo_of_another_step_lands_where_it_was() {
     let mut buf = Buffer::from_rope("line 0".into());
     let hola = buf.apply(&[Splice::new(0, 0, "hola".into())], None).unwrap();
     let enter = buf.apply(&[Splice::new(4, 4, "\n".into())], None).unwrap();
-    let undone_enter = undo(&mut buf, &[enter], None).unwrap();
-    let undone_hola = undo(&mut buf, &[hola], None).unwrap();
+    let undone_enter = undo(&mut buf, &[enter]).unwrap();
+    let undone_hola = undo(&mut buf, &[hola]).unwrap();
 
-    undo(&mut buf, &[undone_hola], None);
-    undo(&mut buf, &[undone_enter], None);
+    undo(&mut buf, &[undone_hola]);
+    undo(&mut buf, &[undone_enter]);
     assert_eq!(buf.text().to_string(), "hola\nline 0");
 }
 
@@ -247,7 +247,7 @@ fn an_undo_tree_walked_at_random_gives_each_node_its_text() {
             return Vec::new();
         }
 
-        undo(buf, versions, None).into_iter().collect()
+        undo(buf, versions).into_iter().collect()
     }
 
     for seed in 1..30 {

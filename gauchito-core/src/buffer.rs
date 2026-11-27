@@ -5,7 +5,7 @@ use ropey::Rope;
 
 use crate::fragments::{Fragments, Missing};
 use crate::marks::{MarkId, Marks, Namespace, Read, Spec};
-use crate::splice::{Author, Gravity, Splice, phi};
+use crate::splice::{Author, Gravity, Splice};
 
 static NEXT_BUFFER_ID: AtomicUsize = AtomicUsize::new(1);
 
@@ -81,22 +81,23 @@ impl Buffer {
 
         self.version += 1;
         self.fragments.edit(self.version, &cuts);
-        self.carry(carried, batch, by);
+
+        for (id, to, pos) in carried {
+            self.carry(id, to, pos, &cuts);
+        }
 
         Some(self.version)
     }
 
-    pub fn undo(&mut self, versions: &[u64], by: Option<Author>) -> Result<Option<u64>, Missing> {
+    pub fn undo(&mut self, versions: &[u64]) -> Result<Option<u64>, Missing> {
         if versions.is_empty() {
             return Ok(None);
         }
 
-        let carried = self.carried(by);
         let batch = self.fragments.undo(self.version + 1, versions, &self.text)?;
 
         self.cut(&batch);
         self.version += 1;
-        self.carry(carried, &batch, by);
 
         Ok(Some(self.version))
     }
@@ -162,17 +163,18 @@ impl Buffer {
         }
     }
 
-    fn carry(&mut self, carried: Vec<(MarkId, bool, usize)>, batch: &[Splice], by: Option<Author>) {
-        let Some(author) = by else { return };
+    // An author's end that a splice of its own lands on goes after what that splice put in.
+    fn carry(&mut self, id: MarkId, to: bool, pos: usize, cuts: &[(Splice, String)]) {
+        for (i, (splice, _)) in cuts.iter().enumerate() {
+            let len = splice.text().len();
 
-        for (id, to, pos) in carried {
-            let mut pos = pos;
+            if splice.p() <= pos && pos <= splice.q() && len > 0 {
+                let anchor = self.fragments.after_insert(self.version, i, len);
 
-            for i in ordered(batch) {
-                pos = phi(&batch[i], by, pos, Gravity::Author(author));
+                self.marks.hold(id, to, anchor);
+
+                return;
             }
-
-            self.marks.carry(&self.fragments, id, to, pos);
         }
     }
 }

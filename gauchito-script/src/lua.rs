@@ -47,6 +47,7 @@ const ALLOWED: &[&str] = &[
 
 pub(crate) fn env(lua: &Lua, argv: Vec<String>, host: Rc<Host>) -> LuaResult<LuaTable> {
     let gauchito = lua.create_table()?;
+
     gauchito.set("version", env!("CARGO_PKG_VERSION"))?;
     gauchito.set("argv", argv)?;
     gauchito.set("buf", buf_table(lua)?)?;
@@ -61,7 +62,9 @@ pub(crate) fn env(lua: &Lua, argv: Vec<String>, host: Rc<Host>) -> LuaResult<Lua
         "width",
         lua.create_function(|lua, text: LuaString| Ok(crate::frame::width(&text.to_string_lossy(), clusters(lua))))?,
     )?;
+
     let screen = host.clone();
+
     gauchito.set(
         "mouse",
         lua.create_function(move |_, on: bool| {
@@ -69,6 +72,7 @@ pub(crate) fn env(lua: &Lua, argv: Vec<String>, host: Rc<Host>) -> LuaResult<Lua
             let screen = screen
                 .as_mut()
                 .ok_or_else(|| LuaError::runtime("mouse: no terminal until the config runs"))?;
+
             screen.mouse(on).map_err(LuaError::external)
         })?,
     )?;
@@ -80,20 +84,25 @@ pub(crate) fn env(lua: &Lua, argv: Vec<String>, host: Rc<Host>) -> LuaResult<Lua
 
     let globals = lua.globals();
     let env = lua.create_table()?;
+
     for name in ALLOWED {
         env.set(*name, globals.get::<LuaValue>(*name)?)?;
     }
+
     env.set("os", clock_table(lua, globals.get("os")?)?)?;
     env.set("gauchito", gauchito)?;
+
     Ok(env)
 }
 
 // Only the clock of os: the rest of it is the host's to decide.
 fn clock_table(lua: &Lua, os: LuaTable) -> LuaResult<LuaTable> {
     let t = lua.create_table()?;
+
     for name in ["time", "clock", "date"] {
         t.set(name, os.get::<LuaFunction>(name)?)?;
     }
+
     Ok(t)
 }
 
@@ -128,6 +137,7 @@ pub(crate) fn text_of(value: LuaValue, what: &str) -> LuaResult<Text> {
     let len = buf.text().len();
     let to = boundary(&buf, to.unwrap_or(len).min(len))?;
     let from = boundary(&buf, from.unwrap_or(0).min(to))?;
+
     Ok(Text::Rope(buf.text().clone(), from, to))
 }
 
@@ -144,8 +154,10 @@ fn clipboard_table(lua: &Lua, host: Rc<Host>) -> LuaResult<LuaTable> {
         }
         f(clipboard.as_mut().expect("just made")).map_err(|e| e.to_string())
     }
+
     let t = lua.create_table()?;
     let reader = host.clone();
+
     t.set(
         "get",
         lua.create_function(move |_, ()| {
@@ -161,12 +173,14 @@ fn clipboard_table(lua: &Lua, host: Rc<Host>) -> LuaResult<LuaTable> {
             let Ok(text) = String::from_utf8(text_of(text, "clipboard.set")?.chunks().concat()) else {
                 return Ok((None, Some("not utf-8".to_string())));
             };
+
             Ok(match with(&host, |c| c.set_text(text)) {
                 Ok(()) => (Some(true), None),
                 Err(e) => (None, Some(e)),
             })
         })?,
     )?;
+
     Ok(t)
 }
 
@@ -183,6 +197,7 @@ pub(crate) fn tab_width(width: usize) -> LuaResult<usize> {
     if width == 0 {
         return Err(LuaError::runtime("tab width must be at least 1"));
     }
+
     Ok(width)
 }
 
@@ -193,11 +208,15 @@ fn editorconfig(lua: &Lua, path: String) -> LuaResult<(Option<LuaTable>, Option<
         Ok(properties) => properties,
         Err(e) => return Ok((None, Some(e.to_string()))),
     };
+
     properties.use_fallbacks();
+
     let t = lua.create_table()?;
+
     for (key, value) in &properties {
         t.set(key, value.to_lowercase().into_str())?;
     }
+
     Ok((Some(t), None))
 }
 
@@ -207,22 +226,28 @@ pub(crate) fn event_table(lua: &Lua, event: Event) -> LuaResult<LuaTable> {
         Event::Input(Input::Mouse(mouse)) => mouse_table(lua, mouse),
         Event::Input(Input::Resize(w, h)) => {
             let t = lua.create_table()?;
+
             t.set("kind", "resize")?;
             t.set("w", w)?;
             t.set("h", h)?;
+
             Ok(t)
         }
         Event::Input(Input::Signal(name)) => {
             let t = lua.create_table()?;
+
             t.set("kind", "signal")?;
             t.set("name", name)?;
+
             Ok(t)
         }
         Event::Posted(table) => Ok(table),
         Event::Failure(message) => {
             let t = lua.create_table()?;
+
             t.set("kind", "error")?;
             t.set("message", message)?;
+
             Ok(t)
         }
     }
@@ -245,6 +270,7 @@ fn mouse_table(lua: &Lua, event: MouseEvent) -> LuaResult<LuaTable> {
         MouseEventKind::ScrollRight => ("scroll", None, Some("right")),
     };
     let t = lua.create_table()?;
+
     t.set("kind", "mouse")?;
     t.set("action", action)?;
     t.set("button", button)?;
@@ -254,6 +280,7 @@ fn mouse_table(lua: &Lua, event: MouseEvent) -> LuaResult<LuaTable> {
     t.set("shift", event.modifiers.contains(KeyModifiers::SHIFT))?;
     t.set("ctrl", event.modifiers.contains(KeyModifiers::CONTROL))?;
     t.set("alt", event.modifiers.contains(KeyModifiers::ALT))?;
+
     Ok(t)
 }
 
@@ -280,6 +307,7 @@ fn key_table(lua: &Lua, event: KeyEvent) -> LuaResult<LuaTable> {
     };
 
     let t = lua.create_table()?;
+
     t.set("kind", "key")?;
     t.set("code", code)?;
     t.set("ch", ch.map(String::from))?;
@@ -289,11 +317,13 @@ fn key_table(lua: &Lua, event: KeyEvent) -> LuaResult<LuaTable> {
         "shift",
         event.modifiers.contains(KeyModifiers::SHIFT) || event.code == KeyCode::BackTab,
     )?;
+
     Ok(t)
 }
 
 fn buf_table(lua: &Lua) -> LuaResult<LuaTable> {
     let t = lua.create_table()?;
+
     t.set(
         "new",
         lua.create_function(|_, bytes: Option<LuaString>| {
@@ -301,32 +331,38 @@ fn buf_table(lua: &Lua) -> LuaResult<LuaTable> {
                 Some(bytes) => Buffer::from_utf8(&bytes.as_bytes()),
                 None => Ok(Buffer::new()),
             };
+
             Ok(match buf {
                 Ok(buf) => (Some(LuaBuffer(Rc::new(RefCell::new(buf)))), None),
                 Err(e) => (None, Some(e.to_string())),
             })
         })?,
     )?;
+
     Ok(t)
 }
 
 fn selection_table(lua: &Lua) -> LuaResult<LuaTable> {
     let t = lua.create_table()?;
+
     t.set(
         "new",
         lua.create_function(|_, buf: LuaUserDataRef<LuaBuffer>| {
             let selection = Selection::new(&mut *borrow_mut(&buf)?, 0);
+
             Ok(LuaSelection {
                 buf: buf.0.clone(),
                 selection: RefCell::new(selection),
             })
         })?,
     )?;
+
     Ok(t)
 }
 
 fn splice_table(lua: &Lua) -> LuaResult<LuaTable> {
     let t = lua.create_table()?;
+
     t.set(
         "new",
         lua.create_function(|_, (p, q, text): (usize, usize, String)| {
@@ -335,9 +371,11 @@ fn splice_table(lua: &Lua) -> LuaResult<LuaTable> {
                     "splice.new: p ({p}) must be <= q ({q})"
                 )));
             }
+
             Ok(LuaSplice(Splice::new(p, q, text)))
         })?,
     )?;
+
     Ok(t)
 }
 
@@ -347,8 +385,10 @@ pub(crate) struct LuaBuffer(pub(crate) Rc<RefCell<Buffer>>);
 impl LuaUserData for LuaBuffer {
     fn add_fields<F: LuaUserDataFields<Self>>(fields: &mut F) {
         fields.add_field_method_get("id", |_, this| Ok(this.0.borrow().id.0));
+
         fields.add_field_method_get("version", |_, this| {
             let buf = this.0.borrow();
+
             Ok(LuaVersion { buf: buf.id, n: buf.version() })
         });
     }
@@ -380,17 +420,13 @@ impl LuaUserData for LuaBuffer {
             },
         );
 
-        methods.add_method(
-            "undo",
-            |_, this, (versions, by): (Vec<LuaUserDataRef<LuaVersion>>, Option<LuaUserDataRef<LuaSelection>>)| {
-                let mut buf = borrow_mut(this)?;
-                let versions = versions_of(&buf, &versions, "buf:undo")?;
-                let version = buf
-                    .undo(&versions, by.map(|sel| sel.selection.borrow().author()))
-                    .map_err(|e| missing(e, "buf:undo"))?;
-                Ok(version.map(|n| LuaVersion { buf: buf.id, n }))
-            },
-        );
+        methods.add_method("undo", |_, this, versions: Vec<LuaUserDataRef<LuaVersion>>| {
+            let mut buf = borrow_mut(this)?;
+            let versions = versions_of(&buf, &versions, "buf:undo")?;
+            let version = buf.undo(&versions).map_err(|e| missing(e, "buf:undo"))?;
+
+            Ok(version.map(|n| LuaVersion { buf: buf.id, n }))
+        });
 
         methods.add_method(
             "map",
@@ -402,6 +438,7 @@ impl LuaUserData for LuaBuffer {
                     "right" => Gravity::Right,
                     other => return Err(LuaError::runtime(format!("buf:map: gravity is 'left' or 'right', not '{other}'"))),
                 };
+
                 buf.map(pos, v, gravity).map_err(|e| missing(e, "buf:map"))
             },
         );
@@ -409,12 +446,15 @@ impl LuaUserData for LuaBuffer {
         methods.add_method("forget", |_, this, v: LuaUserDataRef<LuaVersion>| {
             let mut buf = borrow_mut(this)?;
             let v = versions_of(&buf, &[v], "buf:forget")?[0];
+
             buf.forget(v);
+
             Ok(())
         });
 
         methods.add_method("replace", |_, this, source: LuaValue| {
             let bytes = text_of(source, "buf:replace")?.chunks().concat();
+
             Ok(match borrow_mut(this)?.replace(&bytes) {
                 Ok(()) => (Some(true), None),
                 Err(e) => (None, Some(e.to_string())),
@@ -424,6 +464,7 @@ impl LuaUserData for LuaBuffer {
         methods.add_method("col_of", |lua, this, (pos, tw): (usize, usize)| {
             let buf = this.0.borrow();
             let pos = boundary(&buf, pos)?;
+
             Ok(column_of(&buf.text().slice(..), pos, tab_width(tw)?, clusters(lua)))
         });
 
@@ -431,6 +472,7 @@ impl LuaUserData for LuaBuffer {
             "byte_of",
             |lua, this, (line, col, tw): (usize, usize, usize)| {
                 let buf = this.0.borrow();
+
                 Ok(byte_at(&buf.text().slice(..), line, col, tab_width(tw)?, clusters(lua)))
             },
         );
@@ -446,6 +488,7 @@ impl LuaUserData for LuaBuffer {
                 return Ok(None);
             };
             let t = lua.create_table()?;
+
             match indent {
                 Indent::Tabs => t.set("style", "tabs")?,
                 Indent::Spaces(size) => {
@@ -453,6 +496,7 @@ impl LuaUserData for LuaBuffer {
                     t.set("size", size)?;
                 }
             }
+
             Ok(Some(t))
         });
 
@@ -466,9 +510,11 @@ impl LuaUserData for LuaBuffer {
 
         methods.add_method("char", |_, this, pos: usize| {
             let buf = this.0.borrow();
+
             if pos >= buf.text().len() {
                 return Ok(String::new());
             }
+
             Ok(buf.text().char(boundary(&buf, pos)?).to_string())
         });
 
@@ -476,20 +522,24 @@ impl LuaUserData for LuaBuffer {
             let buf = this.0.borrow();
             let to = boundary(&buf, to.min(buf.text().len()))?;
             let from = boundary(&buf, from.min(to))?;
+
             Ok(buf.text().slice(from..to).to_string())
         });
 
         methods.add_method("line", |_, this, n: usize| {
             let buf = this.0.borrow();
+
             if n >= buf.text().len_lines(LINES) {
                 return Ok(String::new());
             }
+
             let line: String = buf
                 .text()
                 .line(n, LINES)
                 .chars()
                 .take_while(|&c| c != '\n')
                 .collect();
+
             Ok(line.trim_end_matches('\r').to_string())
         });
 
@@ -500,6 +550,7 @@ impl LuaUserData for LuaBuffer {
         methods.add_method("eol", |_, this, n: usize| {
             let buf = this.0.borrow();
             let text = buf.text().slice(..);
+
             Ok(move_line_end(&text, move_to_line(&text, n)))
         });
 
@@ -507,24 +558,31 @@ impl LuaUserData for LuaBuffer {
         methods.add_method("line_at", |_, this, pos: usize| {
             let buf = this.0.borrow();
             let len = buf.text().len();
+
             if len == 0 {
                 return Ok(0);
             }
+
             if pos >= len {
                 let last = buf.text().byte(len - 1);
+
                 if last == b'\n' || last == b'\r' {
                     return Ok(buf.text().len_lines(LINES) - 1);
                 }
+
                 return Ok(buf.text().byte_to_line_idx(len - 1, LINES));
             }
+
             Ok(buf.text().byte_to_line_idx(boundary(&buf, pos)?, LINES))
         });
 
         methods.add_method("char_class", |_, this, (pos, word): (usize, Option<String>)| {
             let buf = this.0.borrow();
+
             if pos >= buf.text().len() {
                 return Ok("eol");
             }
+
             Ok(match char_class(buf.text().char(boundary(&buf, pos)?), word.as_deref().unwrap_or("")) {
                 CharClass::Eol => "eol",
                 CharClass::Whitespace => "whitespace",
@@ -554,6 +612,7 @@ fn add_kernel<M: LuaUserDataMethods<LuaBuffer>>(
 ) {
     methods.add_method(name, move |_, this, pos: usize| {
         let buf = this.0.borrow();
+
         Ok(kernel(&buf.text().slice(..), boundary(&buf, pos)?))
     });
 }
@@ -650,6 +709,7 @@ struct LuaSelection {
 impl LuaSelection {
     fn spans(&self) -> (Vec<Span>, usize) {
         let buf = self.buf.borrow();
+
         self.selection.borrow().spans(&buf)
     }
 }
@@ -675,25 +735,30 @@ impl LuaUserData for LuaSelection {
                 if ranges.is_empty() {
                     return Err(LuaError::runtime("sel:set: at least one range required"));
                 }
+
                 let mut buf = this
                     .buf
                     .try_borrow_mut()
                     .map_err(|_| LuaError::runtime("sel:set: the buffer is being edited"))?;
                 let mut spans = Vec::with_capacity(ranges.len());
+
                 for r in &ranges {
                     let span = Span {
                         anchor: r.get("anchor")?,
                         head: r.get("head")?,
                     };
+
                     boundary(&buf, span.anchor)?;
                     boundary(&buf, span.head)?;
                     spans.push(span);
                 }
+
                 this.selection.borrow_mut().set(
                     &mut buf,
                     &spans,
                     primary.unwrap_or(1).saturating_sub(1),
                 );
+
                 Ok(())
             },
         );
@@ -702,8 +767,10 @@ impl LuaUserData for LuaSelection {
 
 fn range_table(lua: &Lua, anchor: usize, head: usize) -> LuaResult<LuaTable> {
     let t = lua.create_table()?;
+
     t.set("anchor", anchor)?;
     t.set("head", head)?;
+
     Ok(t)
 }
 

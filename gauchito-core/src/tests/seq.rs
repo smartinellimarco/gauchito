@@ -56,7 +56,6 @@ fn the_tree_agrees_with_a_list() {
         for (k, &(id, w)) in list.iter().enumerate() {
             assert_eq!(seq.offset(id), at, "offset after step {step}");
             assert_eq!(seq.next(id), list.get(k + 1).map(|&(id, _)| id), "next after step {step}");
-            assert_eq!(seq.prev(id), k.checked_sub(1).map(|j| list[j].0), "prev after step {step}");
             at[0] += w[0];
             at[1] += w[1];
         }

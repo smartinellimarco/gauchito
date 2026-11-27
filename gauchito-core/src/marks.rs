@@ -163,11 +163,14 @@ impl Marks {
         ends
     }
 
-    pub(crate) fn carry(&mut self, text: &Fragments, id: MarkId, to: bool, pos: usize) {
+    pub(crate) fn hold(&mut self, id: MarkId, to: bool, anchor: Anchor) {
         let mark = self.marks.get_mut(&id).expect("a carried end is a live mark");
-        let end = if to { &mut mark.to } else { &mut mark.from };
 
-        end.anchor = text.anchor(pos, Gravity::Left);
+        if to {
+            mark.to.anchor = anchor;
+        } else {
+            mark.from.anchor = anchor;
+        }
     }
 
     fn check(&self, ns: &Namespace, ids: &[MarkId]) -> Result<(), MarkId> {

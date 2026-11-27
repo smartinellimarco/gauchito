@@ -67,27 +67,6 @@ impl Splice {
     }
 }
 
-pub fn phi(s: &Splice, by: Option<Author>, r: usize, gravity: Gravity) -> usize {
-    let n = s.text.len();
-    let o = s.q - s.p;
-
-    if r < s.p {
-        r
-    } else if r <= s.q {
-        let after = match gravity {
-            Gravity::Left => false,
-            Gravity::Right => true,
-            Gravity::Author(author) => by == Some(author),
-        };
-
-        if after { s.p + n } else { s.p }
-    } else if n >= o {
-        r + (n - o)
-    } else {
-        r - (o - n)
-    }
-}
-
 #[cfg(test)]
 #[path = "tests/splice.rs"]
 mod tests;
