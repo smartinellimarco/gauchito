@@ -64,33 +64,40 @@ impl Marks {
 
     pub fn mark(&mut self, ns: &Namespace, specs: Vec<Spec>) -> Vec<MarkId> {
         self.prune();
+
         let ends: Vec<(usize, Gravity)> =
             specs.iter().flat_map(|spec| [(spec.from, spec.gravity.0), (spec.to, spec.gravity.1)]).collect();
         let pins = self.pins.add_many(&ends);
         let (_, ids) = self.by_ns.entry(ns.key()).or_insert_with(|| (Rc::downgrade(&ns.0), HashSet::new()));
         let mut made = Vec::new();
+
         for (spec, ends) in specs.into_iter().zip(pins.chunks(2)) {
             let (start, end) = (ends[0], ends[1]);
+
             self.pins.pair(start, end);
             self.marks.insert(start, Mark { ns: ns.key(), end, data: spec.data });
             ids.insert(start);
             made.push(MarkId(start.0));
         }
+
         made
     }
 
     pub fn unmark(&mut self, ns: &Namespace, ids: &[MarkId]) -> Result<(), MarkId> {
         self.prune();
         self.check(ns, ids)?;
+
         for id in ids {
             self.remove(PinId(id.0));
         }
+
         Ok(())
     }
 
     pub fn marks(&mut self, ns: &Namespace, ids: &[MarkId]) -> Result<Vec<Read<'_>>, MarkId> {
         self.prune();
         self.check(ns, ids)?;
+
         Ok(ids.iter().map(|id| self.read(PinId(id.0))).collect())
     }
 
@@ -101,6 +108,7 @@ impl Marks {
 
     pub fn marks_in(&mut self, ns: &Namespace, from: usize, to: usize) -> Vec<Read<'_>> {
         self.prune();
+
         let mut found: Vec<Read<'_>> = self
             .pins
             .ranges_in(from, to)
@@ -109,17 +117,21 @@ impl Marks {
             .map(|start| self.read(start))
             .filter(|r| if r.from == r.to { from <= r.from && r.from < to } else { r.from < to && r.to > from })
             .collect();
+
         found.sort_by_key(|r| (r.from, r.to, r.id));
+
         found
     }
 
     pub fn ends(&self, id: MarkId) -> (usize, usize) {
         let start = PinId(id.0);
+
         (self.pins.offset(start), self.pins.offset(self.marks[&start].end))
     }
 
     pub(crate) fn apply(&mut self, splice: &Splice, by: Option<Author>) -> Vec<Swallowed> {
         self.prune();
+
         self.pins
             .apply(splice, by)
             .into_iter()
@@ -152,29 +164,36 @@ impl Marks {
     fn read(&self, start: PinId) -> Read<'_> {
         let mark = &self.marks[&start];
         let (from, to) = (self.pins.offset(start), self.pins.offset(mark.end));
+
         Read { id: MarkId(start.0), from: from.min(to), to, data: mark.data.as_ref() }
     }
 
     fn remove(&mut self, start: PinId) {
         let mark = self.marks.remove(&start).expect("a mark is kept until removed");
+
         if let Some((_, ids)) = self.by_ns.get_mut(&mark.ns) {
             ids.remove(&start);
         }
+
         self.pins.remove_many(&[start, mark.end]);
     }
 
     fn drop_ns(&mut self, ns: usize) {
         let Some((_, ids)) = self.by_ns.remove(&ns) else { return };
         let mut pins = Vec::new();
+
         for start in ids {
             let mark = self.marks.remove(&start).expect("by_ns mirrors the marks");
+
             pins.extend([start, mark.end]);
         }
+
         self.pins.remove_many(&pins);
     }
 
     fn prune(&mut self) {
         let dead: Vec<usize> = self.by_ns.iter().filter(|(_, (ns, _))| ns.strong_count() == 0).map(|(&ns, _)| ns).collect();
+
         for ns in dead {
             self.drop_ns(ns);
         }

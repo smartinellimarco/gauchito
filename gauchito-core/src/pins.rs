@@ -13,9 +13,13 @@ pub struct Pins {
 impl Pins {
     pub fn add_many(&mut self, pins: &[(usize, Gravity)]) -> Vec<PinId> {
         let ids: Vec<PinId> = (self.next_id..self.next_id + pins.len()).map(PinId).collect();
+
         self.next_id += pins.len();
+
         let points: Vec<(PinId, usize, Gravity)> = ids.iter().zip(pins).map(|(&id, &(at, gravity))| (id, at, gravity)).collect();
+
         self.tree.insert_many(&points);
+
         ids
     }
 
@@ -55,8 +59,10 @@ impl Pins {
         let crossing = self.crossing(from).into_iter().map(|(start, _)| start);
         let inside = self.pins_in(from, to).filter_map(|id| self.tree.pair_of(id));
         let mut starts: Vec<PinId> = crossing.chain(inside).collect();
+
         starts.sort();
         starts.dedup();
+
         starts
     }
 
@@ -68,7 +74,9 @@ impl Pins {
             Vec::new()
         };
         let delta = s.text().len() as isize - (q - p) as isize;
+
         self.tree.edit(p, q, delta, |at, gravity| phi(s, by, at, gravity));
+
         swallowed
     }
 }

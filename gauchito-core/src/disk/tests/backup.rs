@@ -5,9 +5,11 @@ use crate::disk::backup::Backup;
 fn restoring_a_moved_backup_puts_the_old_file_back() {
     let dir = dir("restore-moved");
     let path = dir.join("keep.txt");
+
     fs::write(&path, "old\n").unwrap();
 
     let backup = Backup::take(&path).unwrap();
+
     fs::write(&path, "half").unwrap();
     backup.restore(&path);
 
@@ -20,10 +22,12 @@ fn restoring_a_copied_backup_puts_the_old_text_back_in_place() {
     let dir = dir("restore-copied");
     let path = dir.join("a.txt");
     let link = dir.join("b.txt");
+
     fs::write(&path, "old\n").unwrap();
     fs::hard_link(&path, &link).unwrap();
 
     let backup = Backup::take(&path).unwrap();
+
     fs::write(&path, "half").unwrap();
     backup.restore(&path);
 
@@ -36,6 +40,7 @@ fn aborting_a_backup_leaves_the_file_as_it_was() {
     let dir = dir("abort");
     let path = dir.join("a.txt");
     let link = dir.join("b.txt");
+
     fs::write(&path, "theirs\n").unwrap();
 
     Backup::take(&path).unwrap().abort(&path);

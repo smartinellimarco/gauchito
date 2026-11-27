@@ -30,9 +30,11 @@ pub fn grep(
         if cancelled.load(Ordering::Relaxed) {
             break;
         }
+
         if !entry.file_type().is_some_and(|t| t.is_file()) {
             continue;
         }
+
         let path = entry.path();
         let relative = path.strip_prefix(dir).expect("the walk stays under dir");
         let relative = relative.to_string_lossy();
@@ -41,12 +43,14 @@ pub fn grep(
             path,
             Lossy(|number, line| {
                 let column = matcher.find(line.as_bytes())?.map_or(0, |m| m.start());
+
                 hits.push(Hit {
                     path: relative.to_string(),
                     line: number as usize - 1,
                     column,
                     text: line.trim_end_matches(['\n', '\r']).to_string(),
                 });
+
                 Ok(!cancelled.load(Ordering::Relaxed))
             }),
         );

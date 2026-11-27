@@ -10,7 +10,9 @@ pub fn resolve(path: &Path) -> anyhow::Result<PathBuf> {
     if let Ok(real) = fs::canonicalize(path) {
         return Ok(real);
     }
+
     let path = std::path::absolute(path)?;
+
     match (path.parent(), path.file_name()) {
         (Some(dir), Some(name)) => match fs::canonicalize(dir) {
             Ok(dir) => Ok(dir.join(name)),
@@ -28,5 +30,6 @@ pub fn read(path: &Path) -> anyhow::Result<(Vec<u8>, Stamp)> {
         Ok(meta) => meta,
     };
     let stamp = Stamp::of(&meta)?;
+
     Ok((fs::read(path)?, stamp))
 }

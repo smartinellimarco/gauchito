@@ -10,7 +10,9 @@ mod walk;
 fn dir(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("gauchito-disk-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
+
     fs::create_dir_all(&dir).unwrap();
+
     dir
 }
 
@@ -19,6 +21,8 @@ fn entries(dir: &PathBuf) -> Vec<String> {
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
         .collect();
+
     names.sort();
+
     names
 }

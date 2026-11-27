@@ -7,6 +7,7 @@ pub fn config_dir() -> PathBuf {
 
     if let Some(home) = dirs::home_dir() {
         let dot_config = home.join(".config").join("gauchito");
+
         if dot_config.exists() {
             return dot_config;
         }

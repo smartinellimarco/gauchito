@@ -49,6 +49,7 @@ pub fn search(
         if cancelled.load(Ordering::Relaxed) {
             break;
         }
+
         found.push((m.start(), m.end()));
     }
     Ok(found)

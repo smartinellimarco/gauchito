@@ -5,6 +5,7 @@ use crate::disk::{read, resolve, stamp};
 fn a_missing_file_resolves_through_its_directory() {
     let dir = dir("resolve");
     let link = dir.join("link");
+
     std::os::unix::fs::symlink(&dir, &link).unwrap();
     assert_eq!(
         resolve(&link.join("new.txt")).unwrap(),
@@ -16,6 +17,7 @@ fn a_missing_file_resolves_through_its_directory() {
 fn a_dangling_symlink_resolves_to_itself() {
     let dir = dir("dangling-resolve");
     let link = dir.join("link.txt");
+
     std::os::unix::fs::symlink(dir.join("target.txt"), &link).unwrap();
     assert_eq!(
         resolve(&link).unwrap(),
@@ -27,8 +29,11 @@ fn a_dangling_symlink_resolves_to_itself() {
 fn read_hands_back_the_bytes_as_they_are_and_their_stamp() {
     let dir = dir("read");
     let path = dir.join("history.bin");
+
     fs::write(&path, [0xef, 0xbb, 0xbf, 0, 0xff]).unwrap();
+
     let (bytes, stamped) = read(&path).unwrap();
+
     assert_eq!(bytes, [0xef, 0xbb, 0xbf, 0, 0xff]);
     assert_eq!(Some(stamped), stamp(&path).unwrap());
 }
@@ -37,6 +42,7 @@ fn read_hands_back_the_bytes_as_they_are_and_their_stamp() {
 fn an_empty_file_reads_with_a_stamp() {
     let dir = dir("empty");
     let path = dir.join("empty.txt");
+
     fs::write(&path, "").unwrap();
     assert!(read(&path).unwrap().0.is_empty());
 }
@@ -45,7 +51,10 @@ fn an_empty_file_reads_with_a_stamp() {
 fn read_tells_a_missing_file_and_a_directory_apart() {
     let dir = dir("read-errors");
     let missing = read(&dir.join("none")).unwrap_err();
+
     assert_eq!(missing.to_string(), "missing");
+
     let folder = read(&dir).unwrap_err();
+
     assert_eq!(folder.to_string(), "is not a file");
 }

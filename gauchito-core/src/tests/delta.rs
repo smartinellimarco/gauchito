@@ -12,15 +12,18 @@ fn delta(splices: &[(usize, usize, &str)]) -> Delta {
 
 fn apply(text: &str, d: &Delta) -> String {
     let mut out = text.to_string();
+
     for (p, cut, t, _) in d.splices().iter().rev() {
         out.replace_range(*p..p + cut, t);
     }
+
     out
 }
 
 fn moved(mine: &[(usize, usize, &str)], theirs: &[(usize, usize, &str)]) -> String {
     let base = "hola mundo";
     let (mine, theirs) = (delta(mine), delta(theirs));
+
     apply(&apply(base, &theirs), &mine.transform(&theirs))
 }
 
@@ -28,6 +31,7 @@ fn moved(mine: &[(usize, usize, &str)], theirs: &[(usize, usize, &str)]) -> Stri
 fn splices_come_back_as_they_went_in() {
     let d = delta(&[(0, 0, "a"), (2, 4, "xy"), (7, 9, "")]);
     let back: Vec<_> = d.splices().into_iter().map(|(p, cut, t, _)| (p, p + cut, t)).collect();
+
     assert_eq!(back, vec![(0, 0, "a".into()), (2, 4, "xy".into()), (7, 9, String::new())]);
 }
 
@@ -35,6 +39,7 @@ fn splices_come_back_as_they_went_in() {
 fn compose_is_one_then_the_other() {
     let first = delta(&[(5, 5, "XYZ")]);
     let then = delta_on("hola XYZmundo", &[(0, 1, "H"), (6, 7, "")]);
+
     assert_eq!(apply("hola mundo", &first.compose(&then)), apply(&apply("hola mundo", &first), &then));
     assert_eq!(apply("hola mundo", &first.compose(&then)), "Hola XZmundo");
 }
@@ -46,6 +51,7 @@ fn text_inserted_and_then_deleted_never_shows_up_and_leaves_its_pins_where_it_wa
     let first = Delta::from_parts([Part { p: 2, deleted: "", inserted: "abc", pins: vec![carried] }]);
     let then = delta_on("hoabcla mundo", &[(2, 5, "")]);
     let both = first.compose(&then).splices();
+
     assert_eq!(both, vec![(2, 0, String::new(), vec![Carried { at: 0, ..carried }])]);
 }
 
@@ -53,8 +59,11 @@ fn text_inserted_and_then_deleted_never_shows_up_and_leaves_its_pins_where_it_wa
 fn a_pin_marked_inside_a_retain_sits_on_a_point() {
     let pin = crate::pins::PinId(0);
     let mut d = delta(&[(5, 10, "")]);
+
     d.mark(3, vec![Carried { pin, at: 0, version: 1, left: true }]);
+
     let got: Vec<_> = d.splices().into_iter().map(|(p, cut, _, pins)| (p, p + cut, pins.len())).collect();
+
     assert_eq!(got, vec![(3, 3, 1), (5, 10, 0)]);
 }
 
@@ -100,6 +109,7 @@ fn a_replace_of_mine_keeps_its_text_where_its_start_lands() {
 fn an_edit_and_its_undo_in_a_row_cancel_out() {
     let cut = delta(&[(0, 5, "")]);
     let back = delta_on("mundo", &[(0, 0, "hola ")]);
+
     assert_eq!(cut.compose(&back), Delta::default());
 }
 
@@ -107,5 +117,6 @@ fn an_edit_and_its_undo_in_a_row_cancel_out() {
 fn what_a_replace_keeps_at_both_ends_stays() {
     let d = delta(&[(0, 10, "hola, mundo")]);
     let got: Vec<_> = d.splices().into_iter().map(|(p, cut, t, _)| (p, cut, t)).collect();
+
     assert_eq!(got, vec![(4, 0, ",".to_string())]);
 }

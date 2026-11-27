@@ -29,7 +29,9 @@ pub struct Buffer {
 
 pub fn is_batch(splices: &[Splice]) -> bool {
     let mut sorted: Vec<&Splice> = splices.iter().collect();
+
     sorted.sort_by_key(|s| (s.p(), s.q()));
+
     sorted.windows(2).all(|pair| pair[0].q() <= pair[1].p())
 }
 
@@ -73,29 +75,37 @@ impl Buffer {
 
     pub fn apply(&mut self, batch: &[Splice], by: Option<Author>) -> Option<u64> {
         assert!(is_batch(batch), "the splices of a batch don't overlap");
+
         self.commit(batch, by, &[])
     }
 
     pub fn undo(&mut self, versions: &[u64], by: Option<Author>) -> Result<Option<u64>, Missing> {
         let (batch, back) = self.log.inverse(versions, &self.text)?;
+
         Ok(self.commit(&batch, by, &back))
     }
 
     fn commit(&mut self, batch: &[Splice], by: Option<Author>, back: &[(PinId, usize)]) -> Option<u64> {
         let placed = self.marks.placed(back);
+
         if batch.is_empty() && placed.is_empty() {
             return None;
         }
+
         let mut cuts = Vec::new();
+
         for i in ordered(batch) {
             let splice = &batch[i];
             let removed = splice.apply(&mut self.text).text().to_string();
             let swallowed = self.marks.apply(splice, by);
+
             cuts.push(Cut { splice: splice.clone(), removed, swallowed });
         }
+
         self.marks.place(&placed);
         self.version += 1;
         self.log.record(self.version, by, cuts, placed);
+
         Some(self.version)
     }
 

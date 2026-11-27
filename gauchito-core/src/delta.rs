@@ -35,12 +35,14 @@ impl Delta {
     pub(crate) fn from_parts<'a>(parts: impl IntoIterator<Item = Part<'a>>) -> Self {
         let mut d = Delta::default();
         let mut at = 0;
+
         for part in parts {
             d.push(Op::Retain(part.p - at));
             d.push(Op::Insert(part.inserted.to_string(), part.pins));
             d.push(Op::Delete(part.deleted.to_string()));
             at = part.p + part.deleted.len();
         }
+
         d.simplified()
     }
 
@@ -48,6 +50,7 @@ impl Delta {
         let mut out = Vec::new();
         let mut at = 0;
         let mut open: Option<(usize, usize, String, Vec<Carried>)> = None;
+
         for op in &self.0 {
             match op {
                 Op::Retain(n) => {
@@ -56,17 +59,21 @@ impl Delta {
                 }
                 Op::Insert(text, pins) => {
                     let (_, _, t, carried) = open.get_or_insert_with(|| (at, 0, String::new(), Vec::new()));
+
                     carried.extend(pins.iter().map(|c| c.at(t.len() + c.at)));
                     t.push_str(text);
                 }
                 Op::Delete(text) => {
                     let (_, cut, _, _) = open.get_or_insert_with(|| (at, 0, String::new(), Vec::new()));
+
                     *cut += text.len();
                     at += text.len();
                 }
             }
         }
+
         out.extend(open);
+
         out
     }
 
@@ -77,13 +84,16 @@ impl Delta {
             Op::Insert(ref text, ref pins) if text.is_empty() && pins.is_empty() => {}
             Op::Insert(text, pins) => {
                 let at = if matches!(self.0.last(), Some(Op::Delete(_))) { self.0.len() - 1 } else { self.0.len() };
+
                 if at > 0
                     && let Op::Insert(before, carried) = &mut self.0[at - 1]
                 {
                     carried.extend(pins.into_iter().map(|c| c.at(before.len() + c.at)));
                     before.push_str(&text);
+
                     return;
                 }
+
                 self.0.insert(at, Op::Insert(text, pins));
             }
             Op::Retain(n) => match self.0.last_mut() {
@@ -101,14 +111,17 @@ impl Delta {
         let mut out = Delta::default();
         let mut made = 0;
         let mut pins = Some(pins);
+
         for op in std::mem::take(&mut self.0) {
             let len = made_by(&op);
+
             if made <= at
                 && at <= made + len
                 && !matches!(op, Op::Delete(_))
                 && let Some(pins) = pins.take()
             {
                 let o = at - made;
+
                 match op {
                     Op::Retain(n) => {
                         out.push(Op::Retain(o));
@@ -121,22 +134,27 @@ impl Delta {
                     }
                     Op::Delete(_) => unreachable!("a delete makes no text"),
                 }
+
                 made += len;
                 continue;
             }
+
             made += len;
             out.push(op);
         }
+
         if let Some(pins) = pins {
             out.push(Op::Retain(at - made));
             out.push(Op::Insert(String::new(), pins));
         }
+
         *self = out;
     }
 
     fn simplified(self) -> Self {
         let mut out = Delta::default();
         let mut ops = self.0.into_iter().peekable();
+
         while let Some(op) = ops.next() {
             let Op::Insert(text, pins) = op else {
                 out.push(op);
@@ -155,20 +173,25 @@ impl Delta {
                 pins.iter().filter(|c| c.at > pre + mid.len()).map(|c| c.at(c.at - pre - mid.len())).collect();
             let kept = |out: &mut Delta, n: usize, mut pins: Vec<Carried>| {
                 pins.sort_by_key(|c| c.at);
+
                 let mut at = 0;
+
                 for c in pins {
                     out.push(Op::Retain(c.at - at));
                     out.push(Op::Insert(String::new(), vec![c.at(0)]));
                     at = c.at;
                 }
+
                 out.push(Op::Retain(n - at));
             };
+
             kept(&mut out, pre, head);
             out.push(Op::Insert(mid.to_string(), middle));
             out.push(Op::Delete(cut.to_string()));
             kept(&mut out, post, tail);
             ops.next();
         }
+
         out
     }
 
@@ -176,12 +199,14 @@ impl Delta {
         if matches!(self.0.last(), Some(Op::Retain(_))) {
             self.0.pop();
         }
+
         self
     }
 
     pub(crate) fn compose(&self, then: &Delta) -> Delta {
         let (mut a, mut b) = (Ops::new(&self.0), Ops::new(&then.0));
         let mut out = Composed { delta: Delta::default(), made: 0, here: 0 };
+
         while !a.done() || !b.done() {
             if matches!(b.peek(), Some(Op::Insert(..))) {
                 out.push(b.take(usize::MAX));
@@ -189,13 +214,16 @@ impl Delta {
                 out.push(a.take(usize::MAX));
             } else if matches!(a.peek(), Some(Op::Insert(t, _)) if t.is_empty()) {
                 let Op::Insert(_, pins) = a.take(usize::MAX) else { unreachable!("peeked an insert") };
+
                 out.pins(pins);
             } else {
                 let n = a.len().min(b.len());
+
                 match (a.take(n), b.take(n)) {
                     (Op::Retain(_), Op::Retain(_)) => out.push(Op::Retain(n)),
                     (Op::Insert(text, pins), Op::Retain(_)) => {
                         let (at_start, inside): (Vec<_>, Vec<_>) = pins.into_iter().partition(|c| c.at == 0);
+
                         out.pins(at_start);
                         out.push(Op::Insert(text, inside));
                     }
@@ -203,15 +231,18 @@ impl Delta {
                     (Op::Insert(_, pins), Op::Delete(_)) => out.pins(pins),
                     _ => {}
                 }
+
                 out.here = out.made;
             }
         }
+
         out.delta.simplified().chop()
     }
 
     pub(crate) fn transform(&self, other: &Delta) -> Delta {
         let (mut a, mut b) = (Ops::new(&self.0), Ops::new(&other.0));
         let mut out = Delta::default();
+
         while !a.done() || !b.done() {
             if matches!(a.peek(), Some(Op::Insert(..))) {
                 out.push(a.take(usize::MAX));
@@ -220,6 +251,7 @@ impl Delta {
                 b.take(usize::MAX);
             } else {
                 let n = a.len().min(b.len());
+
                 match (a.take(n), b.take(n)) {
                     (_, Op::Delete(_)) => {}
                     (cut @ Op::Delete(_), _) => out.push(cut),
@@ -227,6 +259,7 @@ impl Delta {
                 }
             }
         }
+
         out.chop()
     }
 }
@@ -234,15 +267,19 @@ impl Delta {
 fn affixes(a: &str, b: &str) -> (usize, usize) {
     let fits = |n: usize| a.is_char_boundary(n) && b.is_char_boundary(n);
     let mut pre = a.bytes().zip(b.bytes()).take_while(|(x, y)| x == y).count();
+
     while !fits(pre) {
         pre -= 1;
     }
+
     let (a, b) = (&a[pre..], &b[pre..]);
     let fits = |n: usize| a.is_char_boundary(a.len() - n) && b.is_char_boundary(b.len() - n);
     let mut post = a.bytes().rev().zip(b.bytes().rev()).take_while(|(x, y)| x == y).count();
+
     while !fits(post) {
         post -= 1;
     }
+
     (pre, post)
 }
 
@@ -268,6 +305,7 @@ impl Composed {
 
     fn pins(&mut self, pins: Vec<Carried>) {
         let (left, right): (Vec<_>, Vec<_>) = pins.into_iter().map(|c| c.at(0)).partition(|c| c.left);
+
         if !left.is_empty() {
             if self.here == self.made {
                 self.delta.push(Op::Insert(String::new(), left));
@@ -275,6 +313,7 @@ impl Composed {
                 self.delta.mark(self.here, left);
             }
         }
+
         self.delta.push(Op::Insert(String::new(), right));
     }
 }
@@ -310,7 +349,9 @@ impl<'a> Ops<'a> {
         let Some(op) = self.ops.get(self.at) else { return Op::Retain(n) };
         let n = n.min(self.len());
         let from = self.used;
+
         self.used += n;
+
         let piece = match op {
             Op::Retain(_) => Op::Retain(n),
             Op::Delete(text) => Op::Delete(text[from..from + n].to_string()),
@@ -322,10 +363,12 @@ impl<'a> Ops<'a> {
                     .collect(),
             ),
         };
+
         if self.len() == 0 {
             self.at += 1;
             self.used = 0;
         }
+
         piece
     }
 }

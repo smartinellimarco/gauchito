@@ -30,6 +30,7 @@ pub struct Splice {
 impl Splice {
     pub fn new(p: usize, q: usize, text: String) -> Self {
         assert!(p <= q, "Splice::new: p ({p}) must be <= q ({q})");
+
         Self { p, q, text }
     }
 
@@ -78,6 +79,7 @@ pub fn phi(s: &Splice, by: Option<Author>, r: usize, gravity: Gravity) -> usize 
             Gravity::Right => true,
             Gravity::Author(author) => by == Some(author),
         };
+
         if after { s.p + n } else { s.p }
     } else if n >= o {
         r + (n - o)

@@ -16,12 +16,16 @@ impl Backup {
         if !path.exists() {
             return Ok(Backup::None);
         }
+
         let backup = beside(path);
+
         if fs::metadata(path)?.nlink() > 1 {
             fs::copy(path, &backup)?;
+
             Ok(Backup::Copied(backup))
         } else {
             fs::rename(path, &backup)?;
+
             Ok(Backup::Moved(backup))
         }
     }
@@ -40,7 +44,9 @@ impl Backup {
             Backup::Moved(backup) => {
                 let old = fs::metadata(&backup)?;
                 let _ = std::os::unix::fs::chown(path, None, Some(old.gid()));
+
                 fs::set_permissions(path, old.permissions())?;
+
                 Ok(fs::remove_file(&backup)?)
             }
             Backup::Copied(backup) => Ok(fs::remove_file(&backup)?),
@@ -78,5 +84,6 @@ impl Backup {
 fn beside(path: &Path) -> PathBuf {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let n = BACKUP_COUNT.fetch_add(1, Ordering::Relaxed);
+
     path.with_file_name(format!(".{name}.gau-backup-{}-{n}", std::process::id()))
 }

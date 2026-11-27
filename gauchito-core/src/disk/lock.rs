@@ -8,6 +8,8 @@ pub fn locked<T>(path: &Path, work: impl FnOnce() -> anyhow::Result<T>) -> anyho
         Err(e) if e.kind() == io::ErrorKind::NotFound => return work(),
         Err(e) => return Err(e.into()),
     };
+
     dir.lock()?;
+
     work()
 }

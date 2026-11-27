@@ -14,6 +14,7 @@ pub fn prev_grapheme_boundary(slice: &RopeSlice, byte_idx: usize) -> usize {
             Err(GraphemeIncomplete::PrevChunk) => cur_byte = chunk_start,
             Err(GraphemeIncomplete::PreContext(needed)) => {
                 let (ctx_chunk, ctx_start) = slice.chunk(needed.saturating_sub(1));
+
                 cursor.provide_context(ctx_chunk, ctx_start);
             }
             _ => unreachable!(),
@@ -34,6 +35,7 @@ pub fn next_grapheme_boundary(slice: &RopeSlice, byte_idx: usize) -> usize {
             Err(GraphemeIncomplete::NextChunk) => cur_byte = chunk_start + chunk.len(),
             Err(GraphemeIncomplete::PreContext(needed)) => {
                 let (ctx_chunk, ctx_start) = slice.chunk(needed.saturating_sub(1));
+
                 cursor.provide_context(ctx_chunk, ctx_start);
             }
             _ => unreachable!(),

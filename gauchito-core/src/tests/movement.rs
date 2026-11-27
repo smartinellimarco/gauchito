@@ -26,12 +26,14 @@ fn classify_chars() {
 #[test]
 fn h_move_clamps_at_start() {
     let text = rope("hello");
+
     assert_eq!(move_grapheme(&text.slice(..), 0, -1), 0);
 }
 
 #[test]
 fn l_move_clamps_at_end() {
     let text = rope("hi");
+
     assert_eq!(move_grapheme(&text.slice(..), 2, 5), 2);
 }
 
@@ -93,6 +95,7 @@ fn first_non_ws_no_indent() {
 fn grapheme_moves_step_over_multibyte_clusters() {
     let text = rope("añ👍🏽b");
     let t = text.slice(..);
+
     assert_eq!(move_grapheme(&t, 1, 1), 3);
     assert_eq!(move_grapheme(&t, 3, 1), 11);
     assert_eq!(move_grapheme(&t, 11, -1), 3);
@@ -102,6 +105,7 @@ fn grapheme_moves_step_over_multibyte_clusters() {
 #[test]
 fn grapheme_moves_on_empty_rope_stay_at_zero() {
     let text = rope("");
+
     assert_eq!(move_grapheme(&text.slice(..), 0, 1), 0);
     assert_eq!(move_grapheme(&text.slice(..), 0, -1), 0);
 }

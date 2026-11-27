@@ -12,6 +12,7 @@ const MAX_INDENT: usize = 8;
 
 pub fn line_ending(text: &RopeSlice) -> Option<&'static str> {
     let newline = text.bytes().position(|b| b == b'\n')?;
+
     if newline > 0 && text.byte(newline - 1) == b'\r' {
         Some("crlf")
     } else {
@@ -28,16 +29,20 @@ pub fn indent(text: &RopeSlice) -> Option<Indent> {
         let tabs = chars.peek() == Some(&'\t');
         let lead = if tabs { '\t' } else { ' ' };
         let mut width = 0;
+
         while chars.peek() == Some(&lead) {
             chars.next();
             width += 1;
         }
+
         let rest = chars.find(|c| *c != ' ' && *c != '\t');
+
         if matches!(rest, None | Some('\n' | '\r')) {
             continue;
         }
 
         let (was_tabs, was_width) = previous;
+
         if width > was_width && (was_tabs == tabs || was_width == 0) {
             if tabs {
                 votes[0] += 1;
@@ -45,10 +50,12 @@ pub fn indent(text: &RopeSlice) -> Option<Indent> {
                 votes[width - was_width] += 1;
             }
         }
+
         previous = (tabs, width);
     }
 
     votes[0] *= 2;
+
     if votes[1] > 1 {
         votes[1] /= 2;
     }
@@ -61,9 +68,11 @@ pub fn indent(text: &RopeSlice) -> Option<Indent> {
         .map(|(_, v)| *v)
         .max()
         .unwrap_or(0);
+
     if most == 0 || runner_up * 3 >= most * 2 {
         return None;
     }
+
     Some(if best == 0 {
         Indent::Tabs
     } else {
@@ -73,6 +82,7 @@ pub fn indent(text: &RopeSlice) -> Option<Indent> {
 
 pub fn ends_with_newline(text: &RopeSlice) -> bool {
     let len = text.len();
+
     len > 0 && text.byte(len - 1) == b'\n'
 }
 

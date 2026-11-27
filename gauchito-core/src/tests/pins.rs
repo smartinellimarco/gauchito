@@ -94,6 +94,7 @@ fn pins_in_returns_offsets_in_range() {
     let d = add(&mut t, 20, Gravity::Right);
 
     let got: Vec<_> = t.pins_in(5, 15).collect();
+
     assert_eq!(got, vec![b, c]);
     assert!(!got.contains(&a));
     assert!(!got.contains(&d));
@@ -106,6 +107,7 @@ fn pins_in_is_half_open() {
     let _b = add(&mut t, 10, Gravity::Right);
 
     let got: Vec<_> = t.pins_in(5, 10).collect();
+
     assert_eq!(got, vec![a]);
 }
 
@@ -125,10 +127,13 @@ fn mixed_gravity_inside_splice_rebuckets() {
     assert_eq!(t.offset(right_at_7), 3);
 
     use std::collections::HashSet;
+
     let lefts: HashSet<_> = t.pins_in(2, 3).collect();
+
     assert_eq!(lefts, HashSet::from([left_at_5, left_at_9]));
 
     let rights: HashSet<_> = t.pins_in(3, 4).collect();
+
     assert_eq!(rights, HashSet::from([right_at_3, right_at_7]));
 }
 
@@ -142,6 +147,7 @@ fn dropping_a_pin_keeps_the_index_consistent() {
     t.remove_many(&[b]);
 
     let got: Vec<_> = t.pins_in(0, 100).collect();
+
     assert_eq!(got, vec![a, c]);
     assert_eq!(t.pins_in(0, usize::MAX).count(), 2);
 }
@@ -156,6 +162,7 @@ fn place_repositions_in_index() {
     t.place(&[(b, 20)]);
 
     let got: Vec<_> = t.pins_in(0, 100).collect();
+
     assert_eq!(got, vec![a, c, b]);
 }
 
@@ -173,6 +180,7 @@ fn apply_preserves_tail_order() {
     assert_eq!(t.offset(p25), 17);
 
     let got: Vec<_> = t.pins_in(0, 100).collect();
+
     assert_eq!(got, vec![p15, p20, p25]);
 }
 
@@ -224,6 +232,7 @@ fn the_tree_agrees_with_a_sorted_list() {
         seed ^= seed << 13;
         seed ^= seed >> 7;
         seed ^= seed << 17;
+
         (seed % n as u64) as usize
     };
     let authors = [Author::next(), Author::next()];
@@ -238,37 +247,45 @@ fn the_tree_agrees_with_a_sorted_list() {
     let mut held = Vec::new();
     let mut model: Vec<(usize, usize, Gravity)> = Vec::new();
     let mut len = 10_000;
+
     for step in 0..8_000 {
         match next(10) {
             0..=2 => {
                 let (at, gravity) = (next(len + 1), gravities[next(4)]);
                 let pin = add(&mut t, at, gravity);
                 let i = model.partition_point(|&(_, o, _)| o <= at);
+
                 model.insert(i, (pin.0, at, gravity));
                 held.push(pin);
             }
             3 => {
                 let size = if next(4) == 0 && held.len() < 3_000 { held.len() / 8 + 1 + next(8) } else { next(8) };
                 let batch: Vec<_> = (0..size).map(|_| (next(len + 1), gravities[next(4)])).collect();
+
                 for (pin, &(at, gravity)) in t.add_many(&batch).into_iter().zip(&batch) {
                     let i = model.partition_point(|&(_, o, _)| o <= at);
+
                     model.insert(i, (pin.0, at, gravity));
                     held.push(pin);
                 }
             }
             4 | 5 if !held.is_empty() => {
                 let pin = held.swap_remove(next(held.len()));
+
                 t.remove_many(&[pin]);
                 model.retain(|&(id, _, _)| id != pin.0);
             }
             6 if !held.is_empty() => {
                 let pin = held[next(held.len())];
                 let at = next(len + 1);
+
                 if t.offset(pin) != at {
                     t.place(&[(pin, at)]);
+
                     let i = model.iter().position(|&(id, _, _)| id == pin.0).unwrap();
                     let (id, _, gravity) = model.remove(i);
                     let i = model.partition_point(|&(_, o, _)| o <= at);
+
                     model.insert(i, (id, at, gravity));
                 }
             }
@@ -277,25 +294,34 @@ fn the_tree_agrees_with_a_sorted_list() {
                 let q = p + next((len - p).min(50) + 1);
                 let s = Splice::new(p, q, "x".repeat(next(40)));
                 let by = [None, Some(authors[0]), Some(authors[1])][next(3)];
+
                 t.apply(&s, by);
+
                 for entry in &mut model {
                     entry.1 = phi(&s, by, entry.1, entry.2);
                 }
+
                 model.sort_by_key(|&(_, o, _)| o);
                 len = len - (q - p) + s.text().len();
             }
         }
+
         if step % 97 == 0 || step == 7_999 {
             let got: Vec<_> = t.pins_in(0, usize::MAX).map(|id| id.0).collect();
             let want: Vec<_> = model.iter().map(|&(id, _, _)| id).collect();
+
             assert_eq!(got, want, "order after step {step}");
+
             let offsets: std::collections::HashMap<_, _> = model.iter().map(|&(id, o, _)| (id, o)).collect();
+
             for &pin in &held {
                 assert_eq!(t.offset(pin), offsets[&pin.0], "offset after step {step}");
             }
+
             assert_eq!(t.pins_in(0, usize::MAX).count(), held.len());
         }
     }
+
     t.remove_many(&held);
     assert_eq!(t.pins_in(0, usize::MAX).count(), 0);
     assert_eq!(t.pins_in(0, usize::MAX).count(), 0);
@@ -308,6 +334,7 @@ fn crossing_finds_every_pair_around_a_position() {
         seed ^= seed << 13;
         seed ^= seed >> 7;
         seed ^= seed << 17;
+
         (seed % n as u64) as usize
     };
     let gravities = [Gravity::Left, Gravity::Right];
@@ -316,18 +343,23 @@ fn crossing_finds_every_pair_around_a_position() {
     let mut loose = Vec::new();
     let mut pairs = Vec::new();
     let mut len = 5_000;
+
     for step in 0..4_000 {
         match next(10) {
             0..=2 => {
                 let count = if next(5) == 0 && pairs.len() < 400 { pairs.len() / 8 + 1 } else { 1 };
                 let mut ends = Vec::new();
+
                 for _ in 0..count {
                     let a = next(len + 1);
                     let b = (a + [next(5), next(200), next(len)][next(3)]).min(len);
+
                     ends.push((a, gravities[next(2)]));
                     ends.push((b, gravities[next(2)]));
                 }
+
                 let mut made = t.add_many(&ends).into_iter();
+
                 while let (Some(start), Some(end)) = (made.next(), made.next()) {
                     t.pair(start, end);
                     pairs.push((start, end));
@@ -336,29 +368,35 @@ fn crossing_finds_every_pair_around_a_position() {
             3 | 4 => loose.push(add(&mut t, next(len + 1), gravities[next(2)])),
             5 if !pairs.is_empty() => {
                 let (start, end) = pairs.swap_remove(next(pairs.len()));
+
                 t.remove_many(&[start, end]);
             }
             9 if next(8) == 0 && pairs.len() > 16 => {
                 let keep = pairs.len() / 2;
                 let gone: Vec<PinId> = pairs.drain(keep..).flat_map(|(start, end)| [start, end]).collect();
+
                 t.remove_many(&gone);
             }
             6 if !loose.is_empty() => {
                 let pin = loose.swap_remove(next(loose.len()));
+
                 t.remove_many(&[pin]);
             }
             7 if !pairs.is_empty() => {
                 let (start, end) = &pairs[next(pairs.len())];
+
                 t.place(&[([*start, *end][next(2)], next(len + 1))]);
             }
             _ => {
                 let p = next(len + 1);
                 let q = p + next((len - p).min(80) + 1);
                 let s = Splice::new(p, q, "x".repeat(next(60)));
+
                 t.apply(&s, None);
                 len = len - (q - p) + s.text().len();
             }
         }
+
         if step % 97 == 0 {
             for _ in 0..8 {
                 let at = next(len + 2);
@@ -368,6 +406,7 @@ fn crossing_finds_every_pair_around_a_position() {
                     .filter(|&&(s, e)| t.offset(s) < at && at < t.offset(e))
                     .map(|(s, e)| (s.0, e.0))
                     .collect();
+
                 got.sort();
                 want.sort();
                 assert_eq!(got, want, "crossing {at} after step {step}");

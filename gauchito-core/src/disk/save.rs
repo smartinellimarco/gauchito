@@ -21,16 +21,19 @@ pub fn save(
     let backup = Backup::take(path)?;
     if let Err(e) = recheck(&backup, path, expected, force) {
         backup.abort(path);
+
         return Err(e);
     }
     match write(path, chunks) {
         Ok(written) => {
             backup.finish(path)?;
             sync_dir(path)?;
+
             Ok(written)
         }
         Err(e) => {
             backup.restore(path);
+
             Err(e)
         }
     }
@@ -40,12 +43,15 @@ fn check(path: &Path, expected: Option<Stamp>, force: bool) -> anyhow::Result<()
     if !path.parent().is_some_and(Path::is_dir) {
         bail!("no folder");
     }
+
     if !force && stamp(path)? != expected {
         bail!("changed on disk");
     }
+
     if path.exists() {
         writable(path)?;
     }
+
     Ok(())
 }
 
@@ -74,11 +80,15 @@ fn recheck(
 
 fn write(path: &Path, chunks: &[&[u8]]) -> anyhow::Result<Stamp> {
     let mut file = io::BufWriter::new(fs::File::create(path)?);
+
     for chunk in chunks {
         file.write_all(chunk)?;
     }
+
     let file = file.into_inner()?;
+
     file.sync_all()?;
+
     Stamp::of(&file.metadata()?)
 }
 

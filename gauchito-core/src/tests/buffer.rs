@@ -18,6 +18,7 @@ fn apply_edits_the_text_moves_the_pins_and_the_version() {
 #[test]
 fn a_batch_moves_the_version_once() {
     let mut buf = Buffer::new();
+
     buf.apply(&[Splice::new(0, 0, "ab".into())], None);
     buf.apply(
         &[Splice::new(2, 2, "d".into()), Splice::new(1, 1, "c".into())],
@@ -30,6 +31,7 @@ fn a_batch_moves_the_version_once() {
 #[test]
 fn an_empty_batch_changes_nothing() {
     let mut buf = Buffer::new();
+
     buf.apply(&[], None);
     assert_eq!(buf.version(), 0);
 }
@@ -39,6 +41,7 @@ fn a_batch_takes_any_order_and_no_overlap() {
     let right = Splice::new(4, 6, String::new());
     let left = Splice::new(1, 4, String::new());
     let overlapping = Splice::new(1, 5, String::new());
+
     assert!(is_batch(&[right.clone(), left.clone()]));
     assert!(is_batch(&[left, right.clone()]));
     assert!(!is_batch(&[right, overlapping]));
@@ -47,6 +50,7 @@ fn a_batch_takes_any_order_and_no_overlap() {
 #[test]
 fn every_offset_of_a_batch_speaks_about_the_text_before_it() {
     let mut buf = Buffer::new();
+
     buf.apply(&[Splice::new(0, 0, "hola mundo".into())], None);
     buf.apply(
         &[Splice::new(2, 2, "!".into()), Splice::new(7, 7, "?".into())],
@@ -58,6 +62,7 @@ fn every_offset_of_a_batch_speaks_about_the_text_before_it() {
 #[test]
 fn inserts_at_one_spot_keep_the_order_they_came_in_and_follow_a_cut_there() {
     let mut buf = Buffer::new();
+
     buf.apply(&[Splice::new(0, 0, "hola".into())], None);
     buf.apply(
         &[
@@ -88,6 +93,7 @@ fn replace_moves_the_pins_with_the_edits_and_leaves_the_rest() {
 #[test]
 fn replace_with_the_same_text_changes_nothing() {
     let mut buf = Buffer::from_utf8(b"igual\n").unwrap();
+
     buf.replace(b"igual\n").unwrap();
     assert_eq!(buf.version(), 0);
 }
@@ -96,6 +102,7 @@ fn replace_with_the_same_text_changes_nothing() {
 fn bytes_that_are_not_utf8_are_refused() {
     let latin1 = [b'a', 0xf1, b'b'];
     let utf16 = [0xff, 0xfe, b'a', 0];
+
     assert_eq!(
         Buffer::from_utf8(&latin1).err().unwrap().to_string(),
         "not utf-8"
@@ -106,6 +113,7 @@ fn bytes_that_are_not_utf8_are_refused() {
     );
 
     let mut buf = Buffer::from_utf8(b"kept").unwrap();
+
     assert_eq!(buf.replace(&latin1).unwrap_err().to_string(), "not utf-8");
     assert_eq!(buf.text().to_string(), "kept");
 }
@@ -113,6 +121,7 @@ fn bytes_that_are_not_utf8_are_refused() {
 #[test]
 fn a_nul_byte_and_a_byte_order_mark_are_text_like_any_other() {
     let buf = Buffer::from_utf8("\u{feff}a\0b".as_bytes()).unwrap();
+
     assert_eq!(buf.text().to_string(), "\u{feff}a\0b");
     assert_eq!(buf.text().len(), 6);
 }

@@ -29,6 +29,7 @@ pub fn best(
         if cancelled.load(Ordering::Relaxed) {
             break;
         }
+
         if let Some(score) = pattern.score(Utf32Str::new(item, &mut buf), &mut matcher) {
             scored.push((score, index));
         }
@@ -43,9 +44,11 @@ pub fn best(
             let haystack = Utf32Str::new(item, &mut buf);
             let ascii = matches!(haystack, Utf32Str::Ascii(_));
             let mut indices = Vec::new();
+
             pattern.indices(haystack, &mut matcher, &mut indices);
             indices.sort_unstable();
             indices.dedup();
+
             let starts: Vec<usize> = if ascii {
                 Vec::new()
             } else {
@@ -55,6 +58,7 @@ pub fn best(
                 .into_iter()
                 .map(|i| if ascii { i as usize } else { starts[i as usize] })
                 .collect();
+
             Hit { index, positions }
         })
         .collect();

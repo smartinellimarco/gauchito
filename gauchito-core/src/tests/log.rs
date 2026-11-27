@@ -13,21 +13,27 @@ impl Rng {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
+
         (self.0 % n as u64) as usize
     }
 }
 
 fn batch(rng: &mut Rng, len: usize, ch: char) -> Vec<Splice> {
     let mut cuts: Vec<usize> = (0..2 * (1 + rng.next(3))).map(|_| rng.next(len + 1)).collect();
+
     cuts.sort();
+
     let mut out: Vec<Splice> = cuts
         .chunks(2)
         .map(|c| {
             let q = if rng.next(2) == 0 { c[0] } else { c[1].min(c[0] + 8) };
+
             Splice::new(c[0], q, ch.to_string().repeat(rng.next(4)))
         })
         .collect();
+
     out.reverse();
+
     out
 }
 
@@ -48,13 +54,16 @@ fn alone_an_undo_of_the_last_batches_is_exact() {
     };
     let mut seen = HashMap::from([(0u64, snapshot(&buf, &pins))]);
     let mut checked = 0;
+
     for _ in 0..3_000 {
         if rng.next(3) == 0 && pins.len() < 300 {
             let len = buf.text().len();
+
             for _ in 0..1 + rng.next(4) {
                 pins.push(buf.marks.pins.add_many(&[(rng.next(len + 1), gravities[rng.next(3)])])[0]);
             }
         }
+
         let v = if rng.next(4) == 0 && buf.version() > 0 {
             let k = 1 + rng.next(buf.version().min(6) as usize);
             let versions: Vec<u64> = (buf.version() - k as u64 + 1..=buf.version()).collect();
@@ -71,12 +80,15 @@ fn alone_an_undo_of_the_last_batches_is_exact() {
             v
         } else {
             let batch = batch(&mut rng, buf.text().len(), 'x');
+
             buf.apply(&batch, [None, Some(me)][rng.next(2)])
         };
+
         if v.is_some() {
             seen.insert(buf.version(), snapshot(&buf, &pins));
         }
     }
+
     assert!(checked > 500);
 }
 
@@ -89,19 +101,24 @@ fn undoing_all_of_mine_keeps_every_insert_of_theirs() {
         let mut buf = Buffer::from_rope(base.as_str().into());
         let mut mine = Vec::new();
         let mut typed = 0;
+
         for _ in 0..60 {
             if rng.next(2) == 0 {
                 let len = buf.text().len();
                 let batch: Vec<Splice> =
                     batch(&mut rng, len, 'o').into_iter().map(|s| Splice::new(s.p(), s.p(), s.text().into())).collect();
+
                 typed += batch.iter().map(|s| s.text().len()).sum::<usize>();
                 buf.apply(&batch, Some(them));
             } else if let Some(v) = buf.apply(&batch(&mut rng, buf.text().len(), 'm'), Some(me)) {
                 mine.push(v);
             }
         }
+
         undo(&mut buf, &mine, Some(me));
+
         let text = buf.text().to_string();
+
         assert!(!text.contains('m'), "seed {seed}: {text}");
         assert_eq!(text.matches('o').count(), typed, "seed {seed}");
         assert_eq!(text.replace('o', ""), base, "seed {seed}");
@@ -115,6 +132,7 @@ fn undoing_all_of_mine_takes_out_all_i_typed() {
         let (me, them) = (Author::next(), Author::next());
         let mut buf = Buffer::from_rope("b".repeat(100).as_str().into());
         let mut mine = Vec::new();
+
         for _ in 0..60 {
             if rng.next(2) == 0 {
                 buf.apply(&batch(&mut rng, buf.text().len(), 'o'), Some(them));
@@ -122,6 +140,7 @@ fn undoing_all_of_mine_takes_out_all_i_typed() {
                 mine.push(v);
             }
         }
+
         undo(&mut buf, &mine, Some(me));
         assert!(!buf.text().to_string().contains('m'), "seed {seed}");
     }
@@ -133,6 +152,7 @@ fn a_pin_let_go_stays_out() {
     let kept = buf.marks.pins.add_many(&[(7, Gravity::Left)])[0];
     let gone = buf.marks.pins.add_many(&[(8, Gravity::Left)])[0];
     let v = buf.apply(&[Splice::new(5, 10, String::new())], None).unwrap();
+
     buf.marks.pins.remove_many(&[gone]);
     buf.undo(&[v], None).unwrap();
     assert_eq!(buf.text().to_string(), "hola mundo");
@@ -145,6 +165,7 @@ fn an_undo_of_another_buffer_s_edit_through_a_reload_holds() {
     let mut buf = Buffer::from_rope("uno\ndos\n".into());
     let mark = buf.marks.pins.add_many(&[(5, Gravity::Left)])[0];
     let v = buf.apply(&[Splice::new(4, 8, String::new())], None).unwrap();
+
     buf.replace(b"cero\nuno\n").unwrap();
     buf.undo(&[v], None).unwrap();
     assert_eq!(buf.text().to_string(), "cero\nuno\ndos\n");
@@ -155,6 +176,7 @@ fn an_undo_of_another_buffer_s_edit_through_a_reload_holds() {
 fn map_follows_the_batches_after_a_version() {
     let mut buf = Buffer::from_rope("hola mundo".into());
     let v = buf.version();
+
     buf.apply(&[Splice::new(0, 0, "ay ".into())], None);
     buf.apply(&[Splice::new(2, 2, "!".into())], None);
     assert_eq!(buf.map(5, v, Gravity::Left), Ok(9));
@@ -167,6 +189,7 @@ fn forget_drops_the_log_up_to_a_version() {
     let mut buf = Buffer::from_rope("hola".into());
     let a = buf.apply(&[Splice::new(0, 0, "a".into())], None).unwrap();
     let b = buf.apply(&[Splice::new(0, 0, "b".into())], None).unwrap();
+
     buf.forget(a);
     assert_eq!(buf.undo(&[a], None).unwrap_err(), Missing::Forgotten);
     assert_eq!(buf.map(0, 0, Gravity::Left), Err(Missing::Forgotten));
@@ -178,8 +201,11 @@ fn forget_drops_the_log_up_to_a_version() {
 #[test]
 fn an_empty_batch_has_no_version_and_an_undo_of_nothing_is_empty() {
     let mut buf = Buffer::from_rope("hola".into());
+
     assert_eq!(buf.apply(&[], None), None);
+
     let v = buf.apply(&[Splice::new(0, 4, String::new())], None).unwrap();
+
     buf.apply(&[Splice::new(0, 0, "x".into())], None);
     assert_eq!(buf.undo(&[], None), Ok(None));
     assert!(buf.undo(&[v], None).is_ok());
@@ -192,6 +218,7 @@ fn a_redo_past_an_undo_and_redo_of_another_step_lands_where_it_was() {
     let enter = buf.apply(&[Splice::new(4, 4, "\n".into())], None).unwrap();
     let undone_enter = undo(&mut buf, &[enter], None).unwrap();
     let undone_hola = undo(&mut buf, &[hola], None).unwrap();
+
     undo(&mut buf, &[undone_hola], None);
     undo(&mut buf, &[undone_enter], None);
     assert_eq!(buf.text().to_string(), "hola\nline 0");
@@ -210,22 +237,29 @@ fn an_undo_tree_walked_at_random_gives_each_node_its_text() {
         if versions.is_empty() {
             return Vec::new();
         }
+
         undo(buf, versions, None).into_iter().collect()
     }
+
     for seed in 1..30 {
         let mut rng = Rng(0x51af2c7d93e04b18 ^ seed);
         let mut buf = Buffer::from_rope("b".repeat(80).as_str().into());
         let mut nodes = vec![Node { parent: 0, last: None, versions: Vec::new(), undone: Vec::new(), text: buf.text().to_string() }];
         let mut at = 0;
+
         for step in 0..400 {
             match rng.next(6) {
                 0 | 1 => {
                     let mut versions = Vec::new();
+
                     for _ in 0..1 + rng.next(3) {
                         versions.extend(buf.apply(&batch(&mut rng, buf.text().len(), 'x'), None));
                     }
+
                     nodes.push(Node { parent: at, last: None, versions, undone: Vec::new(), text: buf.text().to_string() });
+
                     let new = nodes.len() - 1;
+
                     nodes[at].last = Some(new);
                     at = new;
                 }
@@ -243,31 +277,40 @@ fn an_undo_tree_walked_at_random_gives_each_node_its_text() {
                     let to = rng.next(nodes.len());
                     let mut up = std::collections::HashSet::new();
                     let mut n = to;
+
                     while n != 0 {
                         up.insert(n);
                         n = nodes[n].parent;
                     }
+
                     up.insert(0);
+
                     let mut lca = at;
+
                     while !up.contains(&lca) {
                         lca = nodes[lca].parent;
                     }
+
                     while at != lca {
                         nodes[at].undone = revert(&mut buf, &nodes[at].versions.clone());
                         at = nodes[at].parent;
                     }
+
                     let mut down = Vec::new();
                     let mut n = to;
+
                     while n != lca {
                         down.push(n);
                         n = nodes[n].parent;
                     }
+
                     for i in down.into_iter().rev() {
                         nodes[i].versions = revert(&mut buf, &nodes[i].undone.clone());
                         at = i;
                     }
                 }
             }
+
             assert_eq!(buf.text().to_string(), nodes[at].text, "seed {seed} step {step} at node {at}");
         }
     }
