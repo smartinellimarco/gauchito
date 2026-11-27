@@ -5,7 +5,7 @@ use tokio::io::AsyncWriteExt;
 
 use super::{Answer, failed};
 use crate::ScriptRuntime;
-use crate::api::text_of;
+use crate::api::Text;
 
 // The program and its arguments go as they are, no shell in between. A program that exits with an
 // error still answers, with its code; only one that can't start fails.
@@ -13,7 +13,7 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
     let argv: Vec<String> = request.sequence_values().skip(1).collect::<LuaResult<_>>()?;
     let input = match request.get::<LuaValue>("input")? {
         LuaNil => None,
-        value => Some(text_of(value, "run: input")?),
+        value => Some(Text::read(value, "run: input")?),
     };
     let cwd: Option<String> = request.get("cwd")?;
     let Some((program, args)) = argv.split_first() else {

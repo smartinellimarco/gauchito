@@ -8,12 +8,12 @@ use super::stamp::{stamp_answer, stamp_of};
 use super::worker::worker;
 use super::{Answer, failed, flag};
 use crate::ScriptRuntime;
-use crate::api::text_of;
+use crate::api::Text;
 
 // Never cancelled: stopping halfway is the half-written file this exists to prevent.
 pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
     let path: String = request.get(2)?;
-    let text = text_of(request.get(3)?, "write")?;
+    let text = Text::read(request.get(3)?, "write")?;
     let force = flag(request, "force")?;
     let parents = flag(request, "parents")?;
     let expected = match request.get::<LuaValue>("expected")? {

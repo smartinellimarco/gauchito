@@ -5,7 +5,7 @@ use gauchito_core::search;
 use super::worker::{answer_later, cancellable};
 use super::{Answer, failed};
 use crate::ScriptRuntime;
-use crate::api::{LuaBuffer, boundary};
+use crate::api::LuaBuffer;
 
 // The worker gets a clone of the rope, which costs a pointer, so typing goes on meanwhile.
 pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
@@ -15,8 +15,8 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
     let (rope, from, to) = {
         let buf = buf.0.borrow();
         let len = buf.text().len();
-        let to = boundary(&buf, to.unwrap_or(len).min(len))?;
-        let from = boundary(&buf, from.unwrap_or(0).min(to))?;
+        let to = LuaBuffer::boundary(&buf, to.unwrap_or(len).min(len))?;
+        let from = LuaBuffer::boundary(&buf, from.unwrap_or(0).min(to))?;
         (buf.text().clone(), from, to)
     };
 
