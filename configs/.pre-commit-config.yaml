@@ -1,0 +1,16 @@
+repos:
+  - repo: https://github.com/JohnnyMorganz/StyLua
+    rev: v2.6.0
+    hooks:
+      - id: stylua-github
+        args: [--check]
+  # TODO: back to LuaLS's lua-language-server-check once the EmmyLuaCodeStyle rock builds on macOS: its
+  # CodeFormatLib is SHARED, so CMake makes code_format.dylib and the rock copies code_format.so.
+  - repo: local
+    hooks:
+      - id: lua-language-server
+        name: lua-language-server
+        entry: lua-language-server --check .
+        language: system
+        types: [lua]
+        pass_filenames: false
