@@ -4,7 +4,7 @@ use super::*;
 
 fn columns(text: &str) -> Vec<(usize, usize, usize)> {
     let rope = Rope::from_str(text);
-    let (glyphs, _, _) = layout(&rope.slice(..), 0, 8, true);
+    let Line { glyphs, .. } = layout(&rope.slice(..), 0, 8, true);
     glyphs.iter().map(|glyph| (glyph.byte, glyph.column, glyph.width)).collect()
 }
 
@@ -21,7 +21,7 @@ fn wide_chars_take_two_columns_and_accents_stay_with_their_letter() {
 #[test]
 fn control_chars_are_spelled_out() {
     let rope = Rope::from_str("\u{1}\u{7f}");
-    let (glyphs, _, _) = layout(&rope.slice(..), 0, 8, true);
+    let Line { glyphs, .. } = layout(&rope.slice(..), 0, 8, true);
     assert_eq!(glyphs[0].shown, "^A");
     assert_eq!(glyphs[1].shown, "^?");
 }
@@ -29,7 +29,7 @@ fn control_chars_are_spelled_out() {
 #[test]
 fn invisible_chars_are_spelled_out_and_keep_the_columns_honest() {
     let rope = Rope::from_str("a\u{200b}b");
-    let (glyphs, end_column, _) = layout(&rope.slice(..), 0, 8, true);
+    let Line { glyphs, end_column, .. } = layout(&rope.slice(..), 0, 8, true);
     assert_eq!(glyphs[1].shown, "<200b>");
     assert_eq!(glyphs[1].width, 6);
     assert!(glyphs[1].spelled_out);
@@ -39,7 +39,7 @@ fn invisible_chars_are_spelled_out_and_keep_the_columns_honest() {
 #[test]
 fn a_grapheme_of_many_chars_is_one_symbol() {
     let rope = Rope::from_str("🇦🇷");
-    let (glyphs, _, _) = layout(&rope.slice(..), 0, 8, true);
+    let Line { glyphs, .. } = layout(&rope.slice(..), 0, 8, true);
     assert_eq!(glyphs.len(), 1);
     assert_eq!(glyphs[0].width, 2);
     assert!(!glyphs[0].spelled_out);
@@ -48,15 +48,25 @@ fn a_grapheme_of_many_chars_is_one_symbol() {
 #[test]
 fn the_line_ending_takes_no_columns() {
     let rope = Rope::from_str("ab\r\ncd");
-    let (glyphs, end_column, end_byte) = layout(&rope.slice(..), 0, 8, true);
+    let Line { glyphs, end_column, end_byte, .. } = layout(&rope.slice(..), 0, 8, true);
     assert_eq!(glyphs.len(), 2);
     assert_eq!((end_column, end_byte), (2, 2));
 }
 
 #[test]
-fn a_line_past_the_end_is_empty() {
-    let rope = Rope::from_str("ab");
-    assert_eq!(layout(&rope.slice(..), 5, 8, true), (Vec::new(), 0, 2));
+fn a_line_holds_its_break_and_the_last_one_the_end_of_the_text() {
+    let rope = Rope::from_str("ab\r\ncd");
+    let first = layout(&rope.slice(..), 0, 8, true);
+    let last = layout(&rope.slice(..), 1, 8, true);
+    assert!(first.holds(3) && !first.holds(4));
+    assert_eq!(first.column_of(3), 2);
+    assert!(last.holds(4) && last.holds(6));
+}
+
+#[test]
+fn a_line_past_the_last_one_means_the_last() {
+    let rope = Rope::from_str("ab\ncd");
+    assert_eq!(byte_at(&rope.slice(..), 5, 1, 8, true), 4);
 }
 
 #[test]

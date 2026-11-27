@@ -8,8 +8,10 @@ use ratatui::style::{Color, Modifier, Style};
 
 use unicode_segmentation::UnicodeSegmentation;
 
+use gauchito_core::movement::last_navigable_line;
+
 use crate::Host;
-use crate::display::{Glyph, grapheme_width, layout, pieces};
+use crate::display::{Glyph, Line, grapheme_width, layout, pieces};
 use crate::lua::{LuaBuffer, clusters, tab_width};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -128,7 +130,8 @@ impl LuaFrame {
                 self.put(window.x + left as u16, window.y, " ", style);
             }
         }
-        let left = line.column_of(request.at?) as i64 - request.col as i64;
+        let at = request.at.filter(|at| line.holds(*at))?;
+        let left = line.column_of(at) as i64 - request.col as i64;
         let visible = (0..window.width as i64).contains(&left);
         visible.then(|| window.x + left as u16)
     }
@@ -139,22 +142,6 @@ struct Window {
     x: u16,
     y: u16,
     width: u16,
-}
-
-struct Line {
-    glyphs: Vec<Glyph>,
-    end_column: usize,
-    end_byte: usize,
-}
-
-impl Line {
-    fn column_of(&self, byte: usize) -> usize {
-        let holder = self.glyphs.iter().rfind(|glyph| glyph.byte <= byte);
-        match holder {
-            Some(glyph) if byte < self.end_byte => glyph.column,
-            _ => self.end_column,
-        }
-    }
 }
 
 struct LineRequest {
@@ -273,9 +260,17 @@ impl LuaUserData for LuaFrame {
         methods.add_method_mut("line", |lua, this, arguments: LineArguments| {
             let (x, y, width, buf, n, col, tw, span_table, at) = arguments;
             let clusters = clusters(lua);
-            let (glyphs, end_column, end_byte) = layout(&buf.0.borrow().text().slice(..), n, tab_width(tw)?, clusters);
-            let line = Line { glyphs, end_column, end_byte };
+            let tw = tab_width(tw)?;
             let request = LineRequest { col, spans: spans(span_table)?, at };
+            let buf = buf.0.borrow();
+            let text = buf.text().slice(..);
+
+            if n > last_navigable_line(&text) {
+                return Ok(None);
+            }
+
+            let line = layout(&text, n, tw, clusters);
+
             Ok(this.line(&Window { x, y, width }, &line, &request, clusters))
         });
 

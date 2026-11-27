@@ -431,8 +431,8 @@ function Frame:text(x, y, text, style) end
 --- `tw` wide. Tabs become spaces, control chars show as `^A`, and invisible chars as their code
 --- point, so every char takes visible room. Past the last line it draws nothing.
 ---
---- Returns the screen `x` where byte `at` landed, or nil when `at` is left out or off the window.
---- `at` goes on line `n`: for a position on another line it returns the x of the end of line `n`.
+--- Returns the screen `x` where byte `at` landed, or nil when `at` is left out, on another line or
+--- off the window.
 ---
 --- Errors: `tab width must be at least 1`.
 ---@param x integer

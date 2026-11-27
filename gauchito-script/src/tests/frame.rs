@@ -95,6 +95,31 @@ fn line_draws_from_col_and_says_where_a_byte_landed() {
 }
 
 #[test]
+fn a_byte_on_another_line_lands_nowhere() {
+    run(async {
+        let (rt, _keys) = runtime(vec![]);
+        boot_drawing(
+            &rt,
+            r#"
+                return function()
+                    local buf = gauchito.buf.new()
+                    buf:apply({ gauchito.splice.new(0, 0, 'año\n\tx日') })
+                    local f = gauchito.frame()
+                    after = f:line(0, 0, 10, buf, 0, 0, 8, nil, 7)
+                    before = f:line(0, 1, 10, buf, 1, 0, 8, nil, 3)
+                    past = f:line(0, 2, 10, buf, 2, 0, 8, nil, buf:len())
+                    f:draw()
+                end
+                "#,
+        );
+        settle(&rt).await;
+        assert!(eval::<bool>(&rt, "return after == nil"));
+        assert!(eval::<bool>(&rt, "return before == nil"));
+        assert!(eval::<bool>(&rt, "return past == nil"));
+    })
+}
+
+#[test]
 fn a_span_draws_in_its_style() {
     run(async {
         let (rt, _keys) = runtime(vec![]);

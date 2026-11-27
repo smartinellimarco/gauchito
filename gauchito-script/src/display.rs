@@ -2,7 +2,7 @@ use ropey::RopeSlice;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
-use gauchito_core::movement::{LINES, line_of, line_start};
+use gauchito_core::movement::{LINES, last_navigable_line, line_of, line_start};
 
 // Columns are a fact about the screen, so this lives next to the frame and outside the text core.
 // The same line has different columns with a different tab width.
@@ -48,12 +48,34 @@ pub fn pieces(grapheme: &str, clusters: bool) -> Vec<(String, usize)> {
     out
 }
 
-// The line's glyphs from column 0, and the column and byte where the line ends.
-pub fn layout(text: &RopeSlice, line: usize, tab_width: usize, clusters: bool) -> (Vec<Glyph>, usize, usize) {
-    // A line past the end of the text is empty.
-    if line >= text.len_lines(LINES) {
-        return (Vec::new(), 0, text.len());
+// A line's glyphs from column 0. Its text runs from `start_byte` to `end_byte`, before the break,
+// and its positions on to `last_byte`, inside the break or at the end of the text.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Line {
+    pub glyphs: Vec<Glyph>,
+    pub start_byte: usize,
+    pub end_byte: usize,
+    pub last_byte: usize,
+    pub end_column: usize,
+}
+
+impl Line {
+    pub fn holds(&self, byte: usize) -> bool {
+        (self.start_byte..=self.last_byte).contains(&byte)
     }
+
+    // A byte inside a grapheme lands on the column where it starts, and the break takes no columns.
+    pub fn column_of(&self, byte: usize) -> usize {
+        if byte >= self.end_byte {
+            return self.end_column;
+        }
+
+        let holder = self.glyphs.iter().rfind(|glyph| glyph.byte <= byte);
+        holder.map_or(self.end_column, |glyph| glyph.column)
+    }
+}
+
+pub fn layout(text: &RopeSlice, line: usize, tab_width: usize, clusters: bool) -> Line {
     let start = line_start(text, line);
     // Take the line without its break: the break takes no columns.
     let content = text.line(line, LINES).to_string();
@@ -74,7 +96,18 @@ pub fn layout(text: &RopeSlice, line: usize, tab_width: usize, clusters: bool) -
         glyphs.push(Glyph { byte: start + offset, column, width, shown, spelled_out });
         column += width;
     }
-    (glyphs, column, start + content.len())
+    let end = start + content.len();
+
+    Line { glyphs, start_byte: start, end_byte: end, last_byte: last_position(text, line), end_column: column }
+}
+
+// A line's positions run up to where the next one starts; the last line's, to the end of the text.
+fn last_position(text: &RopeSlice, line: usize) -> usize {
+    if line == last_navigable_line(text) {
+        return text.len();
+    }
+
+    line_start(text, line + 1) - 1
 }
 
 // A terminal gives an invisible char no cell, so it would pull the rest of the line one cell left.
@@ -95,23 +128,17 @@ fn code_points(grapheme: &str) -> String {
     grapheme.chars().map(|c| format!("<{:04x}>", c as u32)).collect()
 }
 
-// The display column of `byte`, on the grapheme that holds it.
 pub fn column_of(text: &RopeSlice, byte: usize, tab_width: usize, clusters: bool) -> usize {
-    let (glyphs, end_column, end_byte) = layout(text, line_of(text, byte), tab_width, clusters);
-    // Past the last glyph is the end of the line.
-    if byte >= end_byte {
-        return end_column;
-    }
-    // A byte inside a grapheme lands on the column where that grapheme starts.
-    let holder = glyphs.iter().rfind(|glyph| glyph.byte <= byte);
-    holder.map_or(end_column, |glyph| glyph.column)
+    layout(text, line_of(text, byte), tab_width, clusters).column_of(byte)
 }
 
-// The byte of the grapheme on `column`, or where the line ends past it.
+// The byte of the grapheme on `column`, or where the line ends past it. Past the last line, the last.
 pub fn byte_at(text: &RopeSlice, line: usize, column: usize, tab_width: usize, clusters: bool) -> usize {
-    let (glyphs, _, end_byte) = layout(text, line, tab_width, clusters);
+    let line = layout(text, line.min(last_navigable_line(text)), tab_width, clusters);
     // A column inside a wide char or a tab gives the byte of the glyph that covers it.
-    glyphs.iter().find(|glyph| column < glyph.column + glyph.width).map_or(end_byte, |glyph| glyph.byte)
+    let glyph = line.glyphs.iter().find(|glyph| column < glyph.column + glyph.width);
+
+    glyph.map_or(line.end_byte, |glyph| glyph.byte)
 }
 
 #[cfg(test)]
