@@ -3,7 +3,7 @@ use crate::pins::PinId;
 use crate::splice::Gravity;
 
 // Every node but the root holds MIN to MAX entries and every leaf sits at one depth; returns it.
-fn shape(t: &Tree, node: NodeId) -> usize {
+fn shape(t: &Tree<PinId, Gravity>, node: NodeId) -> usize {
     let size = t.size(node);
     if node != t.root {
         assert!((MIN..=MAX).contains(&size), "a node holds {size}");
@@ -20,7 +20,7 @@ fn shape(t: &Tree, node: NodeId) -> usize {
 
 #[test]
 fn a_tree_that_shrinks_stays_as_shallow_as_one_built_small() {
-    let mut t = Tree::default();
+    let mut t: Tree<PinId, Gravity> = Tree::default();
     let mut next = 0;
     let mut id = || {
         next += 1;
@@ -53,7 +53,7 @@ fn a_tree_that_shrinks_stays_as_shallow_as_one_built_small() {
     }
     let gone: Vec<PinId> = pairs.drain(pairs.len().min(5)..).flat_map(|(start, end)| [start, end]).collect();
     t.remove_many(&gone);
-    t.splice(0, 0, 1, |at, gravity| if gravity == Gravity::Right { at + 1 } else { at });
+    t.edit(0, 0, 1, |at, gravity| if gravity == Gravity::Right { at + 1 } else { at });
 
     let small = shape(&t, t.root);
     assert!(small < tall, "depth {small} after shrinking from {tall}");

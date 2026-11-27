@@ -1,40 +1,38 @@
 use std::collections::{HashMap, HashSet};
+use std::hash::Hash;
 
-use crate::pins::PinId;
-use crate::splice::Gravity;
-
-// Wide nodes keep the tree shallow: a million pins sit three levels down. A node under MIN joins a
+// Wide nodes keep the tree shallow: a million points sit three levels down. A node under MIN joins a
 // sibling, so a tree that shrank stays as shallow as one built at that size.
 const MAX: usize = 32;
 const MIN: usize = MAX / 4;
 
 type NodeId = usize;
 
-struct Item {
-    id: PinId,
+struct Item<K, V> {
+    id: K,
     at: isize,
-    gravity: Gravity,
+    value: V,
 }
 
-enum Kind {
-    Leaf(Vec<Item>),
+enum Kind<K, V> {
+    Leaf(Vec<Item<K, V>>),
     Inner(Vec<NodeId>),
 }
 
 // Offsets count from `origin`, which counts from the parent's, so an edit moves a whole subtree
 // by changing one number, as Neovim's marktree does. `first` and `last` are the offsets at both
-// ends of the subtree, from its origin: the pins are in order, so they are all routing needs.
+// ends of the subtree, from its origin: the points are in order, so they are all routing needs.
 // `cover` holds the pairs that start before the subtree and end after it, by their start.
-struct Node {
+struct Node<K, V> {
     parent: Option<NodeId>,
     origin: isize,
     first: isize,
     last: isize,
-    cover: HashSet<PinId>,
-    kind: Kind,
+    cover: HashSet<K>,
+    kind: Kind<K, V>,
 }
 
-impl Node {
+impl<K, V> Node<K, V> {
     fn leaf() -> Self {
         Node {
             parent: None,
@@ -48,24 +46,24 @@ impl Node {
 }
 
 // The nodes a pair covers, so it leaves them when it moves or goes.
-struct Pair {
-    end: PinId,
+struct Pair<K> {
+    end: K,
     nodes: Vec<NodeId>,
 }
 
-// Points in offset order, each with an id and a gravity, in a B+ tree. Two points can be paired
+// Points in offset order, each with an id and a value, in a B+ tree. Two points can be paired
 // into a range, and `crossing` finds the ranges around an offset.
-pub struct Tree {
-    nodes: Vec<Node>,
+pub struct Tree<K, V> {
+    nodes: Vec<Node<K, V>>,
     free: Vec<NodeId>,
     root: NodeId,
-    leaf_of: HashMap<PinId, NodeId>,
-    pairs: HashMap<PinId, Pair>,
+    leaf_of: HashMap<K, NodeId>,
+    pairs: HashMap<K, Pair<K>>,
     // Either end of a pair to its start.
-    pair_of: HashMap<PinId, PinId>,
+    pair_of: HashMap<K, K>,
 }
 
-impl Default for Tree {
+impl<K, V> Default for Tree<K, V> {
     fn default() -> Self {
         Tree {
             nodes: vec![Node::leaf()],
@@ -78,17 +76,17 @@ impl Default for Tree {
     }
 }
 
-impl Tree {
+impl<K: Copy + Eq + Hash + Ord, V: Copy> Tree<K, V> {
     // Among equal offsets they go after the points already there, in the order given, as one by one
     // would. A batch large next to the tree rebuilds it from the merged list in one pass, which beats
     // a path down per point once it is a sixteenth of the tree.
-    pub fn insert_many(&mut self, points: &[(PinId, usize, Gravity)]) {
+    pub fn insert_many(&mut self, points: &[(K, usize, V)]) {
         if points.len() * 16 < self.leaf_of.len() {
-            for &(id, at, gravity) in points {
-                self.insert(id, at as isize, gravity);
+            for &(id, at, value) in points {
+                self.insert(id, at as isize, value);
             }
         } else {
-            let mut fresh: Vec<(isize, PinId, Gravity)> = points.iter().map(|&(id, at, gravity)| (at as isize, id, gravity)).collect();
+            let mut fresh: Vec<(isize, K, V)> = points.iter().map(|&(id, at, value)| (at as isize, id, value)).collect();
             fresh.sort_by_key(|&(at, _, _)| at);
             let mut old = Vec::new();
             self.walk(self.root, 0, &mut old);
@@ -102,20 +100,20 @@ impl Tree {
         }
     }
 
-    pub fn has(&self, id: PinId) -> bool {
+    pub fn has(&self, id: K) -> bool {
         self.leaf_of.contains_key(&id)
     }
 
-    pub fn offset(&self, id: PinId) -> usize {
+    pub fn offset(&self, id: K) -> usize {
         self.at(id) as usize
     }
 
-    pub fn gravity(&self, id: PinId) -> Gravity {
-        self.item(self.leaf_of[&id], id).gravity
+    pub fn value(&self, id: K) -> V {
+        self.item(self.leaf_of[&id], id).value
     }
 
     // `start` and `end` become the ends of one range, so `crossing` finds it from inside.
-    pub fn pair(&mut self, start: PinId, end: PinId) {
+    pub fn pair(&mut self, start: K, end: K) {
         self.pairs.insert(start, Pair { end, nodes: Vec::new() });
         self.pair_of.insert(start, start);
         self.pair_of.insert(end, start);
@@ -123,16 +121,16 @@ impl Tree {
     }
 
     // The start of the pair `id` is an end of.
-    pub fn pair_of(&self, id: PinId) -> Option<PinId> {
+    pub fn pair_of(&self, id: K) -> Option<K> {
         self.pair_of.get(&id).copied()
     }
 
     // The pairs that start before `at` and end after it, as their two ends. A pair that covers the
     // leaf of `at` sits on its path; one that doesn't has an end in that leaf.
-    pub fn crossing(&self, at: usize) -> Vec<(PinId, PinId)> {
+    pub fn crossing(&self, at: usize) -> Vec<(K, K)> {
         let at = isize::try_from(at).unwrap_or(isize::MAX);
         let (leaf, _) = self.route(at - 1);
-        let mut starts: Vec<PinId> = Vec::new();
+        let mut starts: Vec<K> = Vec::new();
         let mut node = Some(leaf);
         while let Some(n) = node {
             starts.extend(&self.nodes[n].cover);
@@ -141,7 +139,7 @@ impl Tree {
         if let Kind::Leaf(items) = &self.nodes[leaf].kind {
             starts.extend(items.iter().filter_map(|item| self.pair_of.get(&item.id)));
         }
-        starts.sort_by_key(|id| id.0);
+        starts.sort();
         starts.dedup();
         starts
             .into_iter()
@@ -154,7 +152,7 @@ impl Tree {
     // order and go where `land` says, maybe crossing each other, so they are sorted by where they
     // land and written back over the same slots: the tree keeps its shape, and only a pair whose end
     // changed leaf is put back on what it covers.
-    pub fn splice(&mut self, p: usize, q: usize, delta: isize, land: impl Fn(usize, Gravity) -> usize) {
+    pub fn edit(&mut self, p: usize, q: usize, delta: isize, land: impl Fn(usize, V) -> usize) {
         let (p, q) = (p as isize, q as isize);
         let mut slots = Vec::new();
         self.slots(self.root, 0, p, q + 1, &mut slots);
@@ -163,13 +161,13 @@ impl Tree {
             self.shift(self.root, 0, q, delta);
         }
 
-        let mut landed: Vec<(usize, Item)> = slots
+        let mut landed: Vec<(usize, Item<K, V>)> = slots
             .iter()
             .map(|&(leaf, i, base)| {
                 let Kind::Leaf(items) = &self.nodes[leaf].kind else { unreachable!("slots are in leaves") };
                 let item = &items[i];
-                let at = land((base + item.at) as usize, item.gravity);
-                (at, Item { id: item.id, at: 0, gravity: item.gravity })
+                let at = land((base + item.at) as usize, item.value);
+                (at, Item { id: item.id, at: 0, value: item.value })
             })
             .collect();
         landed.sort_by_key(|&(at, _)| at);
@@ -190,26 +188,26 @@ impl Tree {
         for leaf in leaves {
             self.refresh(leaf);
         }
-        moved.sort_by_key(|id| id.0);
+        moved.sort();
         moved.dedup();
         for start in moved {
             self.recover(start);
         }
     }
 
-    // Moves points by id, each keeping its gravity; one that is gone is skipped. Many at once rebuild
+    // Moves points by id, each keeping its value; one that is gone is skipped. Many at once rebuild
     // the tree, as many inserts do.
-    pub fn move_many(&mut self, moves: &[(PinId, usize)]) {
-        let moves: Vec<(PinId, usize)> = moves.iter().copied().filter(|(id, _)| self.leaf_of.contains_key(id)).collect();
+    pub fn move_many(&mut self, moves: &[(K, usize)]) {
+        let moves: Vec<(K, usize)> = moves.iter().copied().filter(|(id, _)| self.leaf_of.contains_key(id)).collect();
         if moves.len() * 16 < self.leaf_of.len() {
             for (id, at) in moves {
-                let gravity = self.remove(id);
-                self.insert(id, at as isize, gravity);
+                let value = self.remove(id);
+                self.insert(id, at as isize, value);
                 self.recover_pair_of(id);
             }
             return;
         }
-        let to: HashMap<PinId, usize> = moves.into_iter().collect();
+        let to: HashMap<K, usize> = moves.into_iter().collect();
         let mut items = Vec::new();
         self.walk(self.root, 0, &mut items);
         for item in &mut items {
@@ -222,7 +220,7 @@ impl Tree {
     }
 
     // The points with `from <= offset < to`, in order, with their offsets.
-    pub fn in_range(&self, from: usize, to: usize) -> Vec<(PinId, usize)> {
+    pub fn in_range(&self, from: usize, to: usize) -> Vec<(K, usize)> {
         let mut found = Vec::new();
         let (from, to) = (isize::try_from(from), isize::try_from(to));
         self.collect(self.root, 0, from.unwrap_or(isize::MAX), to.unwrap_or(isize::MAX), &mut found);
@@ -231,8 +229,8 @@ impl Tree {
 
     // Every pair that loses an end goes first. Many at once rebuild the tree from what is left, as a
     // large add does.
-    pub fn remove_many(&mut self, ids: &[PinId]) {
-        let starts: HashSet<PinId> = ids.iter().filter_map(|id| self.pair_of.get(id).copied()).collect();
+    pub fn remove_many(&mut self, ids: &[K]) {
+        let starts: HashSet<K> = ids.iter().filter_map(|id| self.pair_of.get(id).copied()).collect();
         for start in starts {
             self.unpair(start);
         }
@@ -242,14 +240,14 @@ impl Tree {
             }
             return;
         }
-        let gone: HashSet<&PinId> = ids.iter().collect();
+        let gone: HashSet<&K> = ids.iter().collect();
         let mut kept = Vec::new();
         self.walk(self.root, 0, &mut kept);
         kept.retain(|(_, id, _)| !gone.contains(id));
         self.rebuild(kept);
     }
 
-    // Where `node`'s offsets count from, on the text.
+    // Where `node`'s offsets count from.
     fn base(&self, node: NodeId) -> isize {
         let mut base = 0;
         let mut at = Some(node);
@@ -260,33 +258,33 @@ impl Tree {
         base
     }
 
-    fn at(&self, id: PinId) -> isize {
+    fn at(&self, id: K) -> isize {
         let leaf = self.leaf_of[&id];
         self.base(leaf) + self.item(leaf, id).at
     }
 
-    fn unpair(&mut self, start: PinId) {
+    fn unpair(&mut self, start: K) {
         self.uncover(start);
         let pair = self.pairs.remove(&start).expect("a pair is kept by its start");
         self.pair_of.remove(&start);
         self.pair_of.remove(&pair.end);
     }
 
-    fn uncover(&mut self, start: PinId) {
+    fn uncover(&mut self, start: K) {
         let pair = self.pairs.get_mut(&start).expect("a pair is kept by its start");
         for node in std::mem::take(&mut pair.nodes) {
             self.nodes[node].cover.remove(&start);
         }
     }
 
-    fn recover_pair_of(&mut self, id: PinId) {
+    fn recover_pair_of(&mut self, id: K) {
         if let Some(start) = self.pair_of.get(&id).copied() {
             self.recover(start);
         }
     }
 
     // Puts a pair on the nodes it covers now, unless one of its ends is out of the tree for a moment.
-    fn recover(&mut self, start: PinId) {
+    fn recover(&mut self, start: K) {
         self.uncover(start);
         let end = self.pairs[&start].end;
         if !self.leaf_of.contains_key(&start) || !self.leaf_of.contains_key(&end) {
@@ -299,10 +297,10 @@ impl Tree {
         self.pairs.get_mut(&start).expect("a pair is kept by its start").nodes = covered;
     }
 
-    // The fewest nodes that hold every pin strictly between `start` and `end`, as a segment tree
+    // The fewest nodes that hold every point strictly between `start` and `end`, as a segment tree
     // splits a range: the siblings between the two paths below where they part. None when the ends
     // share a leaf or have crossed.
-    fn covered(&self, start: PinId, end: PinId) -> Vec<NodeId> {
+    fn covered(&self, start: K, end: K) -> Vec<NodeId> {
         if self.leaf_of[&start] == self.leaf_of[&end] {
             return Vec::new();
         }
@@ -324,10 +322,10 @@ impl Tree {
         out
     }
 
-    // From the root to the pin: each node and which child, or which item in the leaf, comes next.
-    fn path(&self, id: PinId) -> Vec<(NodeId, usize)> {
+    // From the root to the point: each node and which child, or which item in the leaf, comes next.
+    fn path(&self, id: K) -> Vec<(NodeId, usize)> {
         let leaf = self.leaf_of[&id];
-        let Kind::Leaf(items) = &self.nodes[leaf].kind else { unreachable!("pins live in leaves") };
+        let Kind::Leaf(items) = &self.nodes[leaf].kind else { unreachable!("points live in leaves") };
         let mut path = vec![(leaf, items.iter().position(|item| item.id == id).expect("leaf_of mirrors the leaves"))];
         let mut node = leaf;
         while let Some(parent) = self.nodes[node].parent {
@@ -339,17 +337,17 @@ impl Tree {
         path
     }
 
-    fn item(&self, leaf: NodeId, id: PinId) -> &Item {
-        let Kind::Leaf(items) = &self.nodes[leaf].kind else { unreachable!("pins live in leaves") };
+    fn item(&self, leaf: NodeId, id: K) -> &Item<K, V> {
+        let Kind::Leaf(items) = &self.nodes[leaf].kind else { unreachable!("points live in leaves") };
         items.iter().find(|item| item.id == id).expect("leaf_of mirrors the leaves")
     }
 
-    // After every pin at `at` or before it, so pins at one offset keep the order they came in.
-    fn insert(&mut self, id: PinId, at: isize, gravity: Gravity) {
+    // After every point at `at` or before it, so points at one offset keep the order they came in.
+    fn insert(&mut self, id: K, at: isize, value: V) {
         let (leaf, base) = self.route(at);
         let Kind::Leaf(items) = &mut self.nodes[leaf].kind else { unreachable!("route ends on a leaf") };
         let i = items.iter().position(|item| base + item.at > at).unwrap_or(items.len());
-        items.insert(i, Item { id, at: at - base, gravity });
+        items.insert(i, Item { id, at: at - base, value });
         let full = items.len() > MAX;
         self.leaf_of.insert(id, leaf);
         self.refresh(leaf);
@@ -358,7 +356,7 @@ impl Tree {
         }
     }
 
-    // The leaf holding the first pin past `at`, or the last leaf, and where its offsets count from.
+    // The leaf holding the first point past `at`, or the last leaf, and where its offsets count from.
     fn route(&self, at: isize) -> (NodeId, isize) {
         let mut node = self.root;
         let mut base = 0;
@@ -372,18 +370,18 @@ impl Tree {
         }
     }
 
-    fn remove(&mut self, id: PinId) -> Gravity {
-        let leaf = self.leaf_of.remove(&id).expect("a pin is in the tree until removed");
-        let Kind::Leaf(items) = &mut self.nodes[leaf].kind else { unreachable!("pins live in leaves") };
+    fn remove(&mut self, id: K) -> V {
+        let leaf = self.leaf_of.remove(&id).expect("a point is in the tree until removed");
+        let Kind::Leaf(items) = &mut self.nodes[leaf].kind else { unreachable!("points live in leaves") };
         let i = items.iter().position(|item| item.id == id).expect("leaf_of mirrors the leaves");
-        let gravity = items.remove(i).gravity;
+        let value = items.remove(i).value;
         if items.is_empty() {
             self.detach(leaf);
         } else {
             self.refresh(leaf);
             self.rebalance(leaf);
         }
-        gravity
+        value
     }
 
     // An empty node leaves its parent.
@@ -435,11 +433,11 @@ impl Tree {
     // on whatever it covers after.
     fn merge(&mut self, left: NodeId, right: NodeId) {
         let right_cover = std::mem::take(&mut self.nodes[right].cover);
-        let both: Vec<PinId> = right_cover.intersection(&self.nodes[left].cover).copied().collect();
+        let both: Vec<K> = right_cover.intersection(&self.nodes[left].cover).copied().collect();
         for start in &both {
             self.pairs.get_mut(start).expect("a pair is kept by its start").nodes.retain(|&n| n != right);
         }
-        let one: Vec<PinId> = right_cover
+        let one: Vec<K> = right_cover
             .symmetric_difference(&self.nodes[left].cover)
             .copied()
             .collect();
@@ -541,8 +539,8 @@ impl Tree {
             self.pairs.get_mut(&start).expect("a pair is kept by its start").nodes.push(sibling);
         }
         self.nodes[sibling].cover = cover;
-        let here = |id: &PinId| self.leaf_of.get(id).is_some_and(|&leaf| leaf == node || leaf == sibling);
-        let mut ends: Vec<PinId> = [node, sibling]
+        let here = |id: &K| self.leaf_of.get(id).is_some_and(|&leaf| leaf == node || leaf == sibling);
+        let mut ends: Vec<K> = [node, sibling]
             .iter()
             .flat_map(|&n| match &self.nodes[n].kind {
                 Kind::Leaf(items) => items.iter().filter_map(|item| self.pair_of.get(&item.id).copied()).collect(),
@@ -550,7 +548,7 @@ impl Tree {
             })
             .filter(|start| !(here(start) && here(&self.pairs[start].end)))
             .collect();
-        ends.sort_by_key(|id| id.0);
+        ends.sort();
         ends.dedup();
         for start in ends {
             self.recover(start);
@@ -560,12 +558,12 @@ impl Tree {
         }
     }
 
-    // Every pin in order, with its offset and gravity.
-    fn walk(&self, node: NodeId, base: isize, out: &mut Vec<(isize, PinId, Gravity)>) {
+    // Every point in order, with its offset and value.
+    fn walk(&self, node: NodeId, base: isize, out: &mut Vec<(isize, K, V)>) {
         let n = &self.nodes[node];
         let base = base + n.origin;
         match &n.kind {
-            Kind::Leaf(items) => out.extend(items.iter().map(|item| (base + item.at, item.id, item.gravity))),
+            Kind::Leaf(items) => out.extend(items.iter().map(|item| (base + item.at, item.id, item.value))),
             Kind::Inner(children) => {
                 for &c in children {
                     self.walk(c, base, out);
@@ -574,10 +572,10 @@ impl Tree {
         }
     }
 
-    // A tree bottom up from pins in order: nodes three quarters full, spread evenly so none falls
-    // under MIN, leaves counting from their first pin and inner nodes from 0. Every pair loses its
+    // A tree bottom up from points in order: nodes three quarters full, spread evenly so none falls
+    // under MIN, leaves counting from their first point and inner nodes from 0. Every pair loses its
     // nodes, to be put back on the new ones.
-    fn build(&mut self, items: Vec<(isize, PinId, Gravity)>) {
+    fn build(&mut self, items: Vec<(isize, K, V)>) {
         self.nodes.clear();
         self.free.clear();
         self.leaf_of.clear();
@@ -587,7 +585,7 @@ impl Tree {
         let mut level = Vec::new();
         for chunk in even(&items) {
             let origin = chunk.first().map_or(0, |&(at, _, _)| at);
-            let leaf = chunk.iter().map(|&(at, id, gravity)| Item { id, at: at - origin, gravity }).collect();
+            let leaf = chunk.iter().map(|&(at, id, value)| Item { id, at: at - origin, value }).collect();
             let node = self.alloc(Node { origin, kind: Kind::Leaf(leaf), ..Node::leaf() });
             for &(_, id, _) in chunk {
                 self.leaf_of.insert(id, node);
@@ -613,15 +611,15 @@ impl Tree {
         };
     }
 
-    fn rebuild(&mut self, items: Vec<(isize, PinId, Gravity)>) {
+    fn rebuild(&mut self, items: Vec<(isize, K, V)>) {
         self.build(items);
-        let starts: Vec<PinId> = self.pairs.keys().copied().collect();
+        let starts: Vec<K> = self.pairs.keys().copied().collect();
         for start in starts {
             self.recover(start);
         }
     }
 
-    fn alloc(&mut self, node: Node) -> NodeId {
+    fn alloc(&mut self, node: Node<K, V>) -> NodeId {
         match self.free.pop() {
             Some(id) => {
                 self.nodes[id] = node;
@@ -663,7 +661,7 @@ impl Tree {
         changed
     }
 
-    // Moves every pin past `q` by `delta`: a subtree wholly past it moves by its origin alone.
+    // Moves every point past `q` by `delta`: a subtree wholly past it moves by its origin alone.
     fn shift(&mut self, node: NodeId, base: isize, q: isize, delta: isize) {
         let base = base + self.nodes[node].origin;
         match &mut self.nodes[node].kind {
@@ -686,7 +684,7 @@ impl Tree {
         self.bound(node);
     }
 
-    // Where the pins with `from <= offset < to` sit, in order: their leaf, their place in it, and
+    // Where the points with `from <= offset < to` sit, in order: their leaf, their place in it, and
     // where the leaf's offsets count from.
     fn slots(&self, node: NodeId, base: isize, from: isize, to: isize, out: &mut Vec<(NodeId, usize, isize)>) {
         let n = &self.nodes[node];
@@ -714,8 +712,8 @@ impl Tree {
         }
     }
 
-    // The pins with `from <= offset < to`, in order, with their offsets.
-    fn collect(&self, node: NodeId, base: isize, from: isize, to: isize, out: &mut Vec<(PinId, isize)>) {
+    // The points with `from <= offset < to`, in order, with their offsets.
+    fn collect(&self, node: NodeId, base: isize, from: isize, to: isize, out: &mut Vec<(K, isize)>) {
         let n = &self.nodes[node];
         let base = base + n.origin;
         match &n.kind {

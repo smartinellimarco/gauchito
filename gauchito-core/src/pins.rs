@@ -9,7 +9,7 @@ pub struct PinId(pub(crate) usize);
 #[derive(Default)]
 pub struct Pins {
     next_id: usize,
-    tree: Tree,
+    tree: Tree<PinId, Gravity>,
 }
 
 impl Pins {
@@ -34,7 +34,7 @@ impl Pins {
     }
 
     pub fn gravity(&self, id: PinId) -> Gravity {
-        self.tree.gravity(id)
+        self.tree.value(id)
     }
 
     // Moves pins by id, each keeping its gravity; one that is gone is skipped.
@@ -76,7 +76,7 @@ impl Pins {
             Vec::new()
         };
         let delta = s.text().len() as isize - (q - p) as isize;
-        self.tree.splice(p, q, delta, |at, gravity| phi(s, by, at, gravity));
+        self.tree.edit(p, q, delta, |at, gravity| phi(s, by, at, gravity));
         swallowed
     }
 }
