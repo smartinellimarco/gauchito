@@ -2,9 +2,10 @@
 default:
     @just --list --unsorted
 
-# build gau, optimized
-build:
-    cargo build --release
+# build gau, in debug or optimized with --release
+[arg("release", long, value="--release")]
+build release="":
+    cargo build {{release}}
 
 # run every test
 test:
