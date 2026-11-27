@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{RefCell, RefMut};
 use std::process::Stdio;
 use std::rc::Rc;
 use std::time::Duration;
@@ -10,7 +10,7 @@ use tokio::io::AsyncWriteExt;
 use crate::engines::{hits_table, lines_table, spans_table};
 use crate::files::filter_of;
 use crate::lua::{LuaBuffer, LuaStamp, event_table, stamp_of, stamp_value, text_of};
-use crate::{Answer, Event, Host, Input, Reader, ScriptRuntime};
+use crate::{Answer, Event, Host, Input, Reader, Screen, ScriptRuntime};
 
 impl Event {
     fn kind(&self) -> Option<String> {
@@ -26,6 +26,13 @@ impl Event {
 }
 
 impl Host {
+    // There is none at the top level of the config, and never one when stdout isn't a terminal.
+    pub(crate) fn screen(&self, what: &str) -> LuaResult<RefMut<'_, Box<dyn Screen>>> {
+        let screen = RefMut::filter_map(self.screen.borrow_mut(), Option::as_mut);
+
+        screen.map_err(|_| LuaError::runtime(format!("{what}: no terminal at the top level, or when stdout isn't one")))
+    }
+
     pub(crate) fn answer(&self, co: LuaThread, answer: Answer) {
         self.tasks.borrow_mut().remove(&co.to_pointer());
         self.ready.borrow_mut().push_back((co, answer));
@@ -305,9 +312,7 @@ impl ScriptRuntime {
 
     // Nothing else runs while the process is stopped, so this answers in place.
     fn suspend(&self) -> LuaResult<()> {
-        let mut screen = self.host.screen.borrow_mut();
-        let screen = screen.as_mut().ok_or_else(|| LuaError::runtime("suspend: no terminal until the config runs"))?;
-        screen.suspend().map_err(LuaError::external)
+        self.host.screen("suspend")?.suspend().map_err(LuaError::external)
     }
 
     fn wait_sleep(&self, co: LuaThread, ms: u64) {

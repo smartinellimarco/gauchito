@@ -3,7 +3,6 @@ use std::io::{IsTerminal, Read, Write, stdout};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use anyhow::Context;
 use crossterm::cursor::{SetCursorStyle, Show};
 use crossterm::event::{DisableMouseCapture, EnableMouseCapture, Event, EventStream, KeyEventKind};
 use crossterm::execute;
@@ -17,10 +16,9 @@ use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::mpsc::UnboundedSender;
 
 // Taken over at start, so keys typed while the config does something slow arrive as keys and never
-// echo. When stdout isn't a terminal gau never touches it, and a config that runs without a screen
-// keeps working there.
+// echo.
 pub struct Terminal {
-    inner: Option<DefaultTerminal>,
+    inner: DefaultTerminal,
     // Turned back on after a suspend.
     mouse: bool,
     clusters: bool,
@@ -30,14 +28,12 @@ pub struct Terminal {
 static TURNED_ON: AtomicBool = AtomicBool::new(false);
 
 // Puts the terminal back when the run ends, on a return and on an error alike.
-pub struct Restore(bool);
+pub struct Restore;
 
 impl Drop for Restore {
     fn drop(&mut self) {
-        if self.0 {
-            ratatui::restore();
-            restore_cursor();
-        }
+        ratatui::restore();
+        restore_cursor();
     }
 }
 
@@ -110,9 +106,11 @@ fn replies(bytes: &[u8]) -> Replies {
     found
 }
 
-pub fn new(input: UnboundedSender<Input>) -> anyhow::Result<(Terminal, Restore)> {
+// When stdout isn't a terminal gau never touches it, and a config that runs without a screen keeps
+// working there.
+pub fn new(input: UnboundedSender<Input>) -> anyhow::Result<Option<(Terminal, Restore)>> {
     if !stdout().is_terminal() {
-        return Ok((Terminal { inner: None, mouse: false, clusters: true }, Restore(false)));
+        return Ok(None);
     }
     // Ratatui's hook restores the screen and then calls ours, so ours goes first.
     let hook = std::panic::take_hook();
@@ -124,13 +122,7 @@ pub fn new(input: UnboundedSender<Input>) -> anyhow::Result<(Terminal, Restore)>
     terminal.hide_cursor()?;
     let clusters = clusters()?;
     tokio::task::spawn_local(read_keys(input));
-    Ok((Terminal { inner: Some(terminal), mouse: false, clusters }, Restore(true)))
-}
-
-impl Terminal {
-    fn inner(&mut self) -> anyhow::Result<&mut DefaultTerminal> {
-        self.inner.as_mut().context("stdout is not a terminal")
-    }
+    Ok(Some((Terminal { inner: terminal, mouse: false, clusters }, Restore)))
 }
 
 impl Screen for Terminal {
@@ -139,12 +131,11 @@ impl Screen for Terminal {
     }
 
     fn size(&self) -> anyhow::Result<(u16, u16)> {
-        let size = self.inner.as_ref().context("stdout is not a terminal")?.size()?;
+        let size = self.inner.size()?;
         Ok((size.width, size.height))
     }
 
     fn mouse(&mut self, on: bool) -> anyhow::Result<()> {
-        self.inner()?;
         if on {
             execute!(stdout(), EnableMouseCapture)?;
         } else {
@@ -157,7 +148,6 @@ impl Screen for Terminal {
     // The whole process group stops, as a shell's ctrl-z does, so what the config runs stops too.
     // It goes on here once the shell continues it, and the next draw repaints every cell.
     fn suspend(&mut self) -> anyhow::Result<()> {
-        self.inner()?;
         ratatui::restore();
         restore_cursor();
         rustix::process::kill_current_process_group(rustix::process::Signal::TSTP)?;
@@ -169,7 +159,7 @@ impl Screen for Terminal {
         if TURNED_ON.load(Ordering::Relaxed) {
             write!(stdout(), "\x1b[?2027h")?;
         }
-        let terminal = self.inner()?;
+        let terminal = &mut self.inner;
         // `clear` asks the terminal where the cursor is, and the key reader eats the answer; a
         // resize clears and repaints everything without asking.
         let size = terminal.size()?;
@@ -179,8 +169,7 @@ impl Screen for Terminal {
     }
 
     fn draw(&mut self, cells: &Buffer, cursor: Option<Cursor>) -> anyhow::Result<()> {
-        let terminal = self.inner()?;
-        terminal.draw(|frame| {
+        self.inner.draw(|frame| {
             // The terminal may have changed size since the config built the frame.
             let area = cells.area.intersection(frame.area());
             for position in area.positions() {

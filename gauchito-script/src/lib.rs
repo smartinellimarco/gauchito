@@ -123,9 +123,12 @@ impl ScriptRuntime {
 
     // Must run inside a tokio LocalSet: the waits the config asks for are spawned on it. A config
     // that returned no function is done here.
-    pub fn start(&self, screen: Box<dyn Screen>) -> anyhow::Result<()> {
-        self.lua.set_app_data(lua::Clusters(screen.clusters()));
-        *self.host.screen.borrow_mut() = Some(screen);
+    pub fn start(&self, screen: Option<Box<dyn Screen>>) -> anyhow::Result<()> {
+        if let Some(screen) = &screen {
+            self.lua.set_app_data(lua::Clusters(screen.clusters()));
+        }
+
+        *self.host.screen.borrow_mut() = screen;
         self.read_input();
         let Some(main) = self.main.borrow_mut().take() else {
             self.host.done.set(true);

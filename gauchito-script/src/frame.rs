@@ -55,12 +55,7 @@ struct Canvas {
 
 impl LuaFrame {
     pub(crate) fn new(host: Rc<Host>) -> LuaResult<Self> {
-        let (width, height) = {
-            let screen = host.screen.borrow();
-            let screen =
-                screen.as_ref().ok_or_else(|| LuaError::runtime("frame: no terminal until the config runs"))?;
-            screen.size().map_err(LuaError::external)?
-        };
+        let (width, height) = host.screen("frame")?.size().map_err(LuaError::external)?;
         let area = Rect::new(0, 0, width, height);
         let canvas = Canvas { cells: Cells::empty(area), cursor: None };
         Ok(LuaFrame { host, canvas: Rc::new(RefCell::new(canvas)), area, clip: area })

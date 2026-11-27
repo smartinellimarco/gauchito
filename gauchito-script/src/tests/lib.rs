@@ -111,7 +111,7 @@ impl Screen for FakeScreen {
 
 fn boot(rt: &ScriptRuntime, source: &str) -> anyhow::Result<()> {
     rt.load(source)?;
-    rt.start(Box::new(FakeScreen(Drawn::default(), true)))
+    rt.start(Some(Box::new(FakeScreen(Drawn::default(), true))))
 }
 
 fn key(c: char) -> KeyEvent {

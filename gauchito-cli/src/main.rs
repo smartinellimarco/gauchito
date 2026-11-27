@@ -3,7 +3,7 @@ mod terminal;
 use std::path::PathBuf;
 
 use anyhow::Context;
-use gauchito_script::ScriptRuntime;
+use gauchito_script::{Screen, ScriptRuntime};
 use tokio::sync::mpsc;
 
 // One thread: Lua is not Send, so every task runs on this LocalSet.
@@ -55,9 +55,9 @@ async fn run(argv: Vec<String>) -> anyhow::Result<()> {
     let config = cli.config.unwrap_or_else(gauchito_core::paths::init_file);
     script.load_config(&config)?;
 
-    let (screen, _restore) = terminal::new(input.clone())?;
+    let (screen, _restore) = terminal::new(input.clone())?.unzip();
     terminal::watch_signals(input)?;
-    script.start(Box::new(screen))?;
+    script.start(screen.map(|screen| Box::new(screen) as Box<dyn Screen>))?;
 
     let outcome = loop {
         script.run_ready();

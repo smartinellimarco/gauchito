@@ -7,7 +7,7 @@ fn boot_drawing(rt: &ScriptRuntime, source: &str) -> Drawn {
 fn boot_on(rt: &ScriptRuntime, source: &str, clusters: bool) -> Drawn {
     let drawn = Drawn::default();
     rt.load(source).unwrap();
-    rt.start(Box::new(FakeScreen(drawn.clone(), clusters))).unwrap();
+    rt.start(Some(Box::new(FakeScreen(drawn.clone(), clusters)))).unwrap();
     drawn
 }
 

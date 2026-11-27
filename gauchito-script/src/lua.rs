@@ -66,13 +66,7 @@ pub(crate) fn env(lua: &Lua, argv: Vec<String>, host: Rc<Host>) -> LuaResult<Lua
 
     gauchito.set(
         "mouse",
-        lua.create_function(move |_, on: bool| {
-            let mut screen = screen.screen.borrow_mut();
-            let screen =
-                screen.as_mut().ok_or_else(|| LuaError::runtime("mouse: no terminal until the config runs"))?;
-
-            screen.mouse(on).map_err(LuaError::external)
-        })?,
+        lua.create_function(move |_, on: bool| screen.screen("mouse")?.mouse(on).map_err(LuaError::external))?,
     )?;
     gauchito.set("frame", lua.create_function(move |_, ()| LuaFrame::new(host.clone()))?)?;
     lua.set_named_registry_value("gauchito", &gauchito)?;

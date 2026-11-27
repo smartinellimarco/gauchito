@@ -225,9 +225,38 @@ fn a_batch_that_overlaps_is_a_lua_error_and_changes_nothing() {
 }
 
 #[test]
-fn a_frame_before_the_terminal_is_a_lua_error() {
+fn a_frame_at_the_top_level_is_a_lua_error() {
     let (rt, _keys) = runtime(vec![]);
-    assert!(rt.load("gauchito.frame()").is_err());
+    let error = rt.load("gauchito.frame()").unwrap_err().to_string();
+    assert!(error.contains("frame: no terminal at the top level, or when stdout isn't one"));
+}
+
+#[test]
+fn without_a_screen_the_terminal_calls_are_lua_errors() {
+    run(async {
+        let (rt, _keys) = runtime(vec![]);
+        rt.load(
+            r#"
+                return function()
+                    local _, frame = pcall(gauchito.frame)
+                    local _, mouse = pcall(gauchito.mouse, true)
+                    errors = { tostring(frame), tostring(mouse) }
+                    coroutine.yield({ 'suspend' })
+                end
+                "#,
+        )
+        .unwrap();
+        rt.start(None).unwrap();
+        settle(&rt).await;
+        let errors = eval::<Vec<String>>(&rt, "return errors");
+        let suspend = rt.error().unwrap();
+        for (error, what) in [&errors[0], &errors[1], &suspend].into_iter().zip(["frame", "mouse", "suspend"]) {
+            assert!(
+                error.contains(&format!("{what}: no terminal at the top level, or when stdout isn't one")),
+                "{error}"
+            );
+        }
+    })
 }
 
 #[test]

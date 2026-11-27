@@ -521,7 +521,7 @@ function Frame:draw() end
 --- and the screen cleared, so the config draws again. In raw mode ctrl-z is a key like any other,
 --- and this is what a config binds it to.
 ---
---- Errors: `suspend: no terminal until the config runs`.
+--- Errors: `suspend: no terminal at the top level, or when stdout isn't one`.
 ---@class gauchito.SuspendRequest
 ---@field [1] "suspend"
 
@@ -700,7 +700,7 @@ gauchito.argv = {}
 --- Turns mouse events on or off. Off, the terminal selects text on its own; on, every click, drag,
 --- move and scroll arrives as an event. It starts off, and gau turns it off when it ends.
 ---
---- Errors: `mouse: no terminal until the config runs`.
+--- Errors: `mouse: no terminal at the top level, or when stdout isn't one`.
 ---@param on boolean
 function gauchito.mouse(on) end
 
@@ -743,7 +743,7 @@ function gauchito.width(text) end
 --- A blank frame the size of the terminal. gau takes over the terminal before the config's function
 --- runs, so in the config's top level it is an error, and so it is when stdout isn't a terminal.
 ---
---- Errors: `frame: no terminal until the config runs`.
+--- Errors: `frame: no terminal at the top level, or when stdout isn't one`.
 ---@return gauchito.Frame
 function gauchito.frame() end
 
