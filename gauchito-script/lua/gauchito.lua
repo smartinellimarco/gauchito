@@ -148,7 +148,7 @@ function Buffer:apply(splices, by) end
 --- ```
 ---@param versions gauchito.Version[]
 ---@param by? gauchito.Selection whose edit it is; nobody's when left out
----@return gauchito.Version? version of the undo, nil when it changes nothing
+---@return gauchito.Version? version of the undo, nil when `versions` is empty
 function Buffer:undo(versions, by) end
 
 --- Where `pos` at version `v` is now, carried by every batch since as a pin with that gravity.

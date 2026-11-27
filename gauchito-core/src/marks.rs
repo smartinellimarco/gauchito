@@ -1,9 +1,8 @@
 use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
 
-use crate::log::{Placed, Swallowed};
-use crate::pins::{PinId, Pins};
-use crate::splice::{Author, Gravity, Splice};
+use crate::fragments::{Anchor, Fragments};
+use crate::splice::{Author, Gravity};
 
 #[derive(Debug, Default)]
 pub struct Namespace(Rc<()>);
@@ -44,157 +43,185 @@ pub struct Read<'a> {
     pub data: Option<&'a Data>,
 }
 
-struct Mark {
+#[derive(Clone, Copy)]
+struct End {
+    anchor: Anchor,
+    gravity: Gravity,
+}
+
+pub(crate) struct Mark {
     ns: usize,
-    end: PinId,
+    from: End,
+    to: End,
     data: Option<Data>,
 }
 
 #[derive(Default)]
 pub struct Marks {
-    pub(crate) pins: Pins,
-    marks: HashMap<PinId, Mark>,
-    by_ns: HashMap<usize, (Weak<()>, HashSet<PinId>)>,
+    next: usize,
+    pub(crate) marks: HashMap<MarkId, Mark>,
+    by_ns: HashMap<usize, (Weak<()>, HashSet<MarkId>)>,
+    by_author: HashMap<Author, HashSet<MarkId>>,
 }
 
 impl Marks {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn mark(&mut self, ns: &Namespace, specs: Vec<Spec>) -> Vec<MarkId> {
+    pub(crate) fn mark(&mut self, text: &Fragments, ns: &Namespace, specs: Vec<Spec>) -> Vec<MarkId> {
         self.prune();
 
-        let mut ends = Vec::new();
-
-        for spec in &specs {
-            ends.push((spec.from, spec.gravity.0));
-            ends.push((spec.to, spec.gravity.1));
-        }
-
-        let pins = self.pins.add_many(&ends);
         let weak = Rc::downgrade(&ns.0);
-        let (_, ids) = self.by_ns.entry(ns.key()).or_insert((weak, HashSet::new()));
+        let (_, in_ns) = self.by_ns.entry(ns.key()).or_insert((weak, HashSet::new()));
         let mut made = Vec::new();
 
-        for (spec, ends) in specs.into_iter().zip(pins.chunks(2)) {
-            let (start, end) = (ends[0], ends[1]);
+        for spec in specs {
+            let id = MarkId(self.next);
+            let from = End { anchor: text.anchor(spec.from, holds(spec.gravity.0)), gravity: spec.gravity.0 };
+            let to = End { anchor: text.anchor(spec.to, holds(spec.gravity.1)), gravity: spec.gravity.1 };
 
-            self.pins.pair(start, end);
-            self.marks.insert(start, Mark { ns: ns.key(), end, data: spec.data });
-            ids.insert(start);
-            made.push(MarkId(start.0));
+            self.next += 1;
+
+            for gravity in [spec.gravity.0, spec.gravity.1] {
+                if let Gravity::Author(author) = gravity {
+                    self.by_author.entry(author).or_default().insert(id);
+                }
+            }
+
+            self.marks.insert(id, Mark { ns: ns.key(), from, to, data: spec.data });
+            in_ns.insert(id);
+            made.push(id);
         }
 
         made
     }
 
-    pub fn unmark(&mut self, ns: &Namespace, ids: &[MarkId]) -> Result<(), MarkId> {
+    pub(crate) fn unmark(&mut self, ns: &Namespace, ids: &[MarkId]) -> Result<(), MarkId> {
         self.prune();
         self.check(ns, ids)?;
 
-        for id in ids {
-            self.remove(PinId(id.0));
+        for &id in ids {
+            self.remove(id);
         }
 
         Ok(())
     }
 
-    pub fn marks(&mut self, ns: &Namespace, ids: &[MarkId]) -> Result<Vec<Read<'_>>, MarkId> {
+    pub(crate) fn marks(&mut self, text: &Fragments, ns: &Namespace, ids: &[MarkId]) -> Result<Vec<Read<'_>>, MarkId> {
         self.prune();
         self.check(ns, ids)?;
 
-        Ok(ids.iter().map(|id| self.read(PinId(id.0))).collect())
+        Ok(self.read(text, ids))
     }
 
-    pub fn clear(&mut self, ns: &Namespace) {
+    pub(crate) fn clear(&mut self, ns: &Namespace) {
         self.prune();
         self.drop_ns(ns.key());
     }
 
-    pub fn marks_in(&mut self, ns: &Namespace, from: usize, to: usize) -> Vec<Read<'_>> {
+    pub(crate) fn marks_in(&mut self, text: &Fragments, ns: &Namespace, from: usize, to: usize) -> Vec<Read<'_>> {
         self.prune();
 
-        let mut found: Vec<Read<'_>> = self
-            .pins
-            .ranges_in(from, to)
-            .into_iter()
-            .filter(|start| self.marks.get(start).is_some_and(|mark| mark.ns == ns.key()))
-            .map(|start| self.read(start))
-            .filter(|r| if r.from == r.to { from <= r.from && r.from < to } else { r.from < to && r.to > from })
-            .collect();
+        let ids: Vec<MarkId> = match self.by_ns.get(&ns.key()) {
+            Some((_, ids)) => ids.iter().copied().collect(),
+            None => Vec::new(),
+        };
+        let mut found: Vec<Read<'_>> = Vec::new();
+
+        for read in self.read(text, &ids) {
+            let overlaps = if read.from == read.to { from <= read.from && read.from < to } else { read.from < to && read.to > from };
+
+            if overlaps {
+                found.push(read);
+            }
+        }
 
         found.sort_by_key(|r| (r.from, r.to, r.id));
 
         found
     }
 
-    pub fn ends(&self, id: MarkId) -> (usize, usize) {
-        let start = PinId(id.0);
+    pub(crate) fn ends(&self, text: &Fragments, id: MarkId) -> (usize, usize) {
+        let mark = &self.marks[&id];
+        let at = text.resolve(&[mark.from.anchor, mark.to.anchor]);
 
-        (self.pins.offset(start), self.pins.offset(self.marks[&start].end))
+        (at[0], at[1])
     }
 
-    pub(crate) fn apply(&mut self, splice: &Splice, by: Option<Author>) -> Vec<Swallowed> {
-        self.prune();
+    pub(crate) fn carried(&self, text: &Fragments, author: Author) -> Vec<(MarkId, bool, usize)> {
+        let mut ends = Vec::new();
 
-        self.pins
-            .apply(splice, by)
-            .into_iter()
-            .map(|(pin, at)| Swallowed { pin, at, left: self.left(pin) })
-            .collect()
+        for &id in self.by_author.get(&author).into_iter().flatten() {
+            let mark = &self.marks[&id];
+            let (from, to) = self.ends(text, id);
+
+            if mark.from.gravity == Gravity::Author(author) {
+                ends.push((id, false, from));
+            }
+
+            if mark.to.gravity == Gravity::Author(author) {
+                ends.push((id, true, to));
+            }
+        }
+
+        ends
     }
 
-    pub(crate) fn placed(&self, back: &[(PinId, usize)]) -> Vec<Placed> {
-        back.iter()
-            .filter(|&&(pin, _)| self.pins.has(pin))
-            .map(|&(pin, to)| Placed { pin, from: self.pins.offset(pin), to, left: self.left(pin) })
-            .collect()
-    }
+    pub(crate) fn carry(&mut self, text: &Fragments, id: MarkId, to: bool, pos: usize) {
+        let mark = self.marks.get_mut(&id).expect("a carried end is a live mark");
+        let end = if to { &mut mark.to } else { &mut mark.from };
 
-    pub(crate) fn place(&mut self, placed: &[Placed]) {
-        self.pins.place(&placed.iter().map(|p| (p.pin, p.to)).collect::<Vec<_>>());
-    }
-
-    fn left(&self, pin: PinId) -> bool {
-        self.pins.gravity(pin) != Gravity::Right
+        end.anchor = text.anchor(pos, Gravity::Left);
     }
 
     fn check(&self, ns: &Namespace, ids: &[MarkId]) -> Result<(), MarkId> {
-        match ids.iter().find(|id| self.marks.get(&PinId(id.0)).is_none_or(|mark| mark.ns != ns.key())) {
+        match ids.iter().find(|id| self.marks.get(id).is_none_or(|mark| mark.ns != ns.key())) {
             Some(&id) => Err(id),
             None => Ok(()),
         }
     }
 
-    fn read(&self, start: PinId) -> Read<'_> {
-        let mark = &self.marks[&start];
-        let (from, to) = (self.pins.offset(start), self.pins.offset(mark.end));
+    fn read(&self, text: &Fragments, ids: &[MarkId]) -> Vec<Read<'_>> {
+        let mut anchors = Vec::new();
 
-        Read { id: MarkId(start.0), from: from.min(to), to, data: mark.data.as_ref() }
-    }
+        for id in ids {
+            let mark = &self.marks[id];
 
-    fn remove(&mut self, start: PinId) {
-        let mark = self.marks.remove(&start).expect("a mark is kept until removed");
-
-        if let Some((_, ids)) = self.by_ns.get_mut(&mark.ns) {
-            ids.remove(&start);
+            anchors.push(mark.from.anchor);
+            anchors.push(mark.to.anchor);
         }
 
-        self.pins.remove_many(&[start, mark.end]);
+        let at = text.resolve(&anchors);
+        let mut reads = Vec::new();
+
+        for (i, id) in ids.iter().enumerate() {
+            let (from, to) = (at[2 * i], at[2 * i + 1]);
+
+            reads.push(Read { id: *id, from: from.min(to), to, data: self.marks[id].data.as_ref() });
+        }
+
+        reads
+    }
+
+    fn remove(&mut self, id: MarkId) {
+        let mark = self.marks.remove(&id).expect("a mark is kept until removed");
+
+        if let Some((_, ids)) = self.by_ns.get_mut(&mark.ns) {
+            ids.remove(&id);
+        }
+
+        for gravity in [mark.from.gravity, mark.to.gravity] {
+            if let Gravity::Author(author) = gravity
+                && let Some(ids) = self.by_author.get_mut(&author)
+            {
+                ids.remove(&id);
+            }
+        }
     }
 
     fn drop_ns(&mut self, ns: usize) {
         let Some((_, ids)) = self.by_ns.remove(&ns) else { return };
-        let mut pins = Vec::new();
 
-        for start in ids {
-            let mark = self.marks.remove(&start).expect("by_ns mirrors the marks");
-
-            pins.extend([start, mark.end]);
+        for id in ids {
+            self.remove(id);
         }
-
-        self.pins.remove_many(&pins);
     }
 
     fn prune(&mut self) {
@@ -203,6 +230,13 @@ impl Marks {
         for ns in dead {
             self.drop_ns(ns);
         }
+    }
+}
+
+fn holds(gravity: Gravity) -> Gravity {
+    match gravity {
+        Gravity::Right => Gravity::Right,
+        _ => Gravity::Left,
     }
 }
 

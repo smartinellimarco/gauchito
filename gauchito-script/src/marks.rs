@@ -38,7 +38,7 @@ pub(crate) fn add_methods<M: LuaUserDataMethods<LuaBuffer>>(methods: &mut M) {
                     })
                 })
                 .collect::<LuaResult<Vec<_>>>()?;
-            let ids = buf.marks.mark(&ns.0, specs);
+            let ids = buf.mark(&ns.0, specs);
             Ok(ids.into_iter().map(|id| id.0).collect::<Vec<_>>())
         },
     );
@@ -48,7 +48,6 @@ pub(crate) fn add_methods<M: LuaUserDataMethods<LuaBuffer>>(methods: &mut M) {
         |_, this, (ns, ids): (LuaUserDataRef<LuaNamespace>, Vec<usize>)| {
             let ids: Vec<MarkId> = ids.into_iter().map(MarkId).collect();
             borrow_mut(this)?
-                .marks
                 .unmark(&ns.0, &ids)
                 .map_err(|id| LuaError::runtime(format!("buf:unmark: {} is not a mark of this namespace", id.0)))
         },
@@ -59,7 +58,6 @@ pub(crate) fn add_methods<M: LuaUserDataMethods<LuaBuffer>>(methods: &mut M) {
         |lua, this, (ns, ids): (LuaUserDataRef<LuaNamespace>, Vec<usize>)| {
             let ids: Vec<MarkId> = ids.into_iter().map(MarkId).collect();
             borrow_mut(this)?
-                .marks
                 .marks(&ns.0, &ids)
                 .map_err(|id| LuaError::runtime(format!("buf:marks: {} is not a mark of this namespace", id.0)))?
                 .iter()
@@ -69,7 +67,7 @@ pub(crate) fn add_methods<M: LuaUserDataMethods<LuaBuffer>>(methods: &mut M) {
     );
 
     methods.add_method("clear", |_, this, ns: LuaUserDataRef<LuaNamespace>| {
-        borrow_mut(this)?.marks.clear(&ns.0);
+        borrow_mut(this)?.clear(&ns.0);
         Ok(())
     });
 
@@ -77,7 +75,6 @@ pub(crate) fn add_methods<M: LuaUserDataMethods<LuaBuffer>>(methods: &mut M) {
         "marks_in",
         |lua, this, (ns, from, to): (LuaUserDataRef<LuaNamespace>, usize, usize)| {
             borrow_mut(this)?
-                .marks
                 .marks_in(&ns.0, from, to)
                 .iter()
                 .map(|read| mark_table(lua, read))

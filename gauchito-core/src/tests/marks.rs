@@ -14,12 +14,11 @@ fn buffer(text: &str) -> Buffer {
 }
 
 fn mark(buf: &mut Buffer, ns: &Namespace, specs: Vec<Spec>) -> Vec<crate::marks::MarkId> {
-    buf.marks.mark(ns, specs)
+    buf.mark(ns, specs)
 }
 
 fn ranges(buf: &mut Buffer, ns: &Namespace, from: usize, to: usize) -> Vec<(usize, usize)> {
-    buf.marks
-        .marks_in(ns, from, to)
+    buf.marks_in(ns, from, to)
         .iter()
         .map(|r| (r.from, r.to))
         .collect()
@@ -87,10 +86,10 @@ fn a_namespace_reads_and_clears_only_its_own_marks() {
 
     mark(&mut buf, &diagnostics, vec![spec(1, 5, KEEP)]);
 
-    buf.marks.unmark(&search, &found[..1]).unwrap();
+    buf.unmark(&search, &found[..1]).unwrap();
     assert_eq!(ranges(&mut buf, &search, 0, 10), [(4, 5)]);
 
-    buf.marks.clear(&search);
+    buf.clear(&search);
     assert_eq!(ranges(&mut buf, &search, 0, 10), []);
     assert_eq!(ranges(&mut buf, &diagnostics, 0, 10), [(1, 5)]);
 }
@@ -102,11 +101,11 @@ fn unmark_refuses_an_id_that_isnt_a_live_mark_of_its_namespace_and_keeps_every_m
     let found = mark(&mut buf, &search, vec![spec(1, 2, KEEP), spec(4, 5, KEEP)]);
     let other = mark(&mut buf, &diagnostics, vec![spec(1, 5, KEEP)]);
 
-    assert_eq!(buf.marks.unmark(&search, &[found[0], other[0]]), Err(other[0]));
+    assert_eq!(buf.unmark(&search, &[found[0], other[0]]), Err(other[0]));
     assert_eq!(ranges(&mut buf, &search, 0, 10), [(1, 2), (4, 5)]);
 
-    buf.marks.unmark(&search, &found[..1]).unwrap();
-    assert_eq!(buf.marks.unmark(&search, &found[..1]), Err(found[0]));
+    buf.unmark(&search, &found[..1]).unwrap();
+    assert_eq!(buf.unmark(&search, &found[..1]), Err(found[0]));
 }
 
 #[test]
@@ -118,10 +117,10 @@ fn marks_reads_by_id_in_the_order_asked() {
 
     buf.apply(&[Splice::new(0, 0, "ab".into())], None);
 
-    let read: Vec<_> = buf.marks.marks(&ns, &[ids[1], ids[0]]).unwrap().iter().map(|r| (r.from, r.to)).collect();
+    let read: Vec<_> = buf.marks(&ns, &[ids[1], ids[0]]).unwrap().iter().map(|r| (r.from, r.to)).collect();
 
     assert_eq!(read, [(7, 10), (3, 4)]);
-    assert!(buf.marks.marks(&ns, &theirs).is_err());
+    assert!(buf.marks(&ns, &theirs).is_err());
 }
 
 #[test]
@@ -136,7 +135,7 @@ fn a_namespace_nobody_holds_takes_its_marks_and_pins_with_it() {
     drop(gone);
 
     assert_eq!(ranges(&mut buf, &kept, 0, 10), [(1, 2)]);
-    assert_eq!(buf.marks.pins.pins_in(0, usize::MAX).count(), 2);
+    assert_eq!(buf.marks.marks.len(), 1);
 }
 
 #[test]

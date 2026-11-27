@@ -4,7 +4,7 @@ use ropey::Rope;
 
 static NEXT_AUTHOR: AtomicUsize = AtomicUsize::new(1);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Author(usize);
 
 impl Author {

@@ -47,7 +47,7 @@ impl Selection {
             .ranges
             .iter()
             .map(|&(id, backward)| {
-                let (lo, hi) = buf.marks.ends(id);
+                let (lo, hi) = buf.ends(id);
                 let span = if backward { Span { anchor: hi, head: lo } } else { Span { anchor: lo, head: hi } };
 
                 align(&text, span)
@@ -64,9 +64,9 @@ impl Selection {
         let gravity = Gravity::Author(self.author);
         let specs = spans.iter().map(|s| Spec { from: s.lo(), to: s.hi(), gravity: (gravity, gravity), data: None }).collect();
 
-        buf.marks.clear(&self.ns);
+        buf.clear(&self.ns);
 
-        let ids = buf.marks.mark(&self.ns, specs);
+        let ids = buf.mark(&self.ns, specs);
 
         self.ranges = ids.into_iter().zip(spans.iter().map(|s| s.head < s.anchor)).collect();
         self.primary = primary;

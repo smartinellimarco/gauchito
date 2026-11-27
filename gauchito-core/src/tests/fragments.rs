@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use crate::buffer::Buffer;
-use crate::pins::PinId;
+use crate::marks::{MarkId, Namespace, Spec};
 use crate::splice::{Author, Gravity, Splice};
 
 use super::Missing;
@@ -37,6 +37,10 @@ fn batch(rng: &mut Rng, len: usize, ch: char) -> Vec<Splice> {
     out
 }
 
+fn pin(buf: &mut Buffer, ns: &Namespace, at: usize, gravity: Gravity) -> MarkId {
+    buf.mark(ns, vec![Spec { from: at, to: at, gravity: (gravity, gravity), data: None }])[0]
+}
+
 fn undo(buf: &mut Buffer, versions: &[u64], by: Option<Author>) -> Option<u64> {
     buf.undo(versions, by).unwrap()
 }
@@ -46,10 +50,11 @@ fn alone_an_undo_of_the_last_batches_is_exact() {
     let mut rng = Rng(0x9e3779b97f4a7c15);
     let me = Author::next();
     let mut buf = Buffer::from_rope("b".repeat(300).as_str().into());
-    let mut pins: Vec<PinId> = Vec::new();
+    let ns = Namespace::new();
+    let mut pins: Vec<(MarkId, Gravity)> = Vec::new();
     let gravities = [Gravity::Left, Gravity::Right, Gravity::Author(me)];
-    let snapshot = |buf: &Buffer, pins: &[PinId]| -> (String, HashMap<usize, usize>) {
-        let at = pins.iter().enumerate().map(|(i, &p)| (i, buf.marks.pins.offset(p))).collect();
+    let snapshot = |buf: &Buffer, pins: &[(MarkId, Gravity)]| -> (String, HashMap<usize, usize>) {
+        let at = pins.iter().enumerate().map(|(i, &(p, _))| (i, buf.ends(p).0)).collect();
         (buf.text().to_string(), at)
     };
     let mut seen = HashMap::from([(0u64, snapshot(&buf, &pins))]);
@@ -60,7 +65,9 @@ fn alone_an_undo_of_the_last_batches_is_exact() {
             let len = buf.text().len();
 
             for _ in 0..1 + rng.next(4) {
-                pins.push(buf.marks.pins.add_many(&[(rng.next(len + 1), gravities[rng.next(3)])])[0]);
+                let (at, gravity) = (rng.next(len + 1), gravities[rng.next(3)]);
+
+                pins.push((pin(&mut buf, &ns, at, gravity), gravity));
             }
         }
 
@@ -71,9 +78,9 @@ fn alone_an_undo_of_the_last_batches_is_exact() {
             let had = at.len();
             let v = undo(&mut buf, &versions, Some(me));
             assert_eq!(&buf.text().to_string(), text, "undo of {versions:?}");
-            for (i, &pin) in pins.iter().take(had).enumerate() {
-                if !matches!(buf.marks.pins.gravity(pin), Gravity::Author(_)) {
-                    assert_eq!(buf.marks.pins.offset(pin), at[&i], "pin {i} after undo of {versions:?}");
+            for (i, &(pin, gravity)) in pins.iter().take(had).enumerate() {
+                if !matches!(gravity, Gravity::Author(_)) {
+                    assert_eq!(buf.ends(pin).0, at[&i], "pin {i} after undo of {versions:?}");
                 }
             }
             checked += 1;
@@ -149,27 +156,29 @@ fn undoing_all_of_mine_takes_out_all_i_typed() {
 #[test]
 fn a_pin_let_go_stays_out() {
     let mut buf = Buffer::from_rope("hola mundo".into());
-    let kept = buf.marks.pins.add_many(&[(7, Gravity::Left)])[0];
-    let gone = buf.marks.pins.add_many(&[(8, Gravity::Left)])[0];
+    let ns = Namespace::new();
+    let kept = pin(&mut buf, &ns, 7, Gravity::Left);
+    let gone = pin(&mut buf, &ns, 8, Gravity::Left);
     let v = buf.apply(&[Splice::new(5, 10, String::new())], None).unwrap();
 
-    buf.marks.pins.remove_many(&[gone]);
+    buf.unmark(&ns, &[gone]).unwrap();
     buf.undo(&[v], None).unwrap();
     assert_eq!(buf.text().to_string(), "hola mundo");
-    assert_eq!(buf.marks.pins.offset(kept), 7);
-    assert!(!buf.marks.pins.has(gone));
+    assert_eq!(buf.ends(kept).0, 7);
+    assert!(buf.marks(&ns, &[gone]).is_err());
 }
 
 #[test]
 fn an_undo_of_another_buffer_s_edit_through_a_reload_holds() {
     let mut buf = Buffer::from_rope("uno\ndos\n".into());
-    let mark = buf.marks.pins.add_many(&[(5, Gravity::Left)])[0];
+    let ns = Namespace::new();
+    let mark = pin(&mut buf, &ns, 5, Gravity::Left);
     let v = buf.apply(&[Splice::new(4, 8, String::new())], None).unwrap();
 
     buf.replace(b"cero\nuno\n").unwrap();
     buf.undo(&[v], None).unwrap();
     assert_eq!(buf.text().to_string(), "cero\nuno\ndos\n");
-    assert_eq!(buf.marks.pins.offset(mark), 10);
+    assert_eq!(buf.ends(mark).0, 10);
 }
 
 #[test]

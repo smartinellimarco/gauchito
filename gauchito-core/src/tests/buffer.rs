@@ -1,17 +1,23 @@
 use ropey::Rope;
 
 use crate::buffer::{Buffer, is_batch};
+use crate::marks::{MarkId, Namespace, Spec};
 use crate::splice::{Author, Gravity, Splice};
+
+fn pin(buf: &mut Buffer, ns: &Namespace, at: usize, gravity: Gravity) -> MarkId {
+    buf.mark(ns, vec![Spec { from: at, to: at, gravity: (gravity, gravity), data: None }])[0]
+}
 
 #[test]
 fn apply_edits_the_text_moves_the_pins_and_the_version() {
     let mut buf = Buffer::from_rope(Rope::from_str("hello"));
-    let pin = buf.marks.pins.add_many(&[(4, Gravity::Right)])[0];
+    let ns = Namespace::new();
+    let pin = pin(&mut buf, &ns, 4, Gravity::Right);
 
     buf.apply(&[Splice::new(1, 1, "XY".into())], None);
 
     assert_eq!(buf.text().to_string(), "hXYello");
-    assert_eq!(buf.marks.pins.offset(pin), 6);
+    assert_eq!(buf.ends(pin).0, 6);
     assert_eq!(buf.version(), 1);
 }
 
@@ -79,14 +85,15 @@ fn inserts_at_one_spot_keep_the_order_they_came_in_and_follow_a_cut_there() {
 fn replace_moves_the_pins_with_the_edits_and_leaves_the_rest() {
     let mut buf = Buffer::from_utf8(b"uno\ndos\ntres\n").unwrap();
     let me = Author::next();
-    let on_tres = buf.marks.pins.add_many(&[(8, Gravity::Author(me))])[0];
-    let on_uno = buf.marks.pins.add_many(&[(1, Gravity::Author(me))])[0];
+    let ns = Namespace::new();
+    let on_tres = pin(&mut buf, &ns, 8, Gravity::Author(me));
+    let on_uno = pin(&mut buf, &ns, 1, Gravity::Author(me));
 
     buf.replace(b"cero\nuno\ndos\ntres\n").unwrap();
 
     assert_eq!(buf.text().to_string(), "cero\nuno\ndos\ntres\n");
-    assert_eq!(buf.marks.pins.offset(on_uno), 6);
-    assert_eq!(buf.marks.pins.offset(on_tres), 13);
+    assert_eq!(buf.ends(on_uno).0, 6);
+    assert_eq!(buf.ends(on_tres).0, 13);
     assert_eq!(buf.version(), 1);
 }
 

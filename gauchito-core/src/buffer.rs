@@ -3,10 +3,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use anyhow::anyhow;
 use ropey::Rope;
 
-use crate::log::{Cut, Log, Missing};
-use crate::marks::Marks;
-use crate::pins::PinId;
-use crate::splice::{Author, Gravity, Splice};
+use crate::fragments::{Fragments, Missing};
+use crate::marks::{MarkId, Marks, Namespace, Read, Spec};
+use crate::splice::{Author, Gravity, Splice, phi};
 
 static NEXT_BUFFER_ID: AtomicUsize = AtomicUsize::new(1);
 
@@ -21,10 +20,10 @@ impl BufferId {
 
 pub struct Buffer {
     pub id: BufferId,
-    pub marks: Marks,
     text: Rope,
     version: u64,
-    log: Log,
+    fragments: Fragments,
+    pub(crate) marks: Marks,
 }
 
 pub fn is_batch(splices: &[Splice]) -> bool {
@@ -45,13 +44,7 @@ fn ordered(batch: &[Splice]) -> Vec<usize> {
 
 impl Buffer {
     pub fn new() -> Self {
-        Buffer {
-            id: BufferId::next(),
-            marks: Marks::new(),
-            text: Rope::new(),
-            version: 0,
-            log: Log::default(),
-        }
+        Buffer::from_rope(Rope::new())
     }
 
     pub fn from_utf8(bytes: &[u8]) -> anyhow::Result<Self> {
@@ -60,8 +53,11 @@ impl Buffer {
 
     pub fn from_rope(text: Rope) -> Self {
         Buffer {
+            id: BufferId::next(),
+            fragments: Fragments::new(text.len()),
             text,
-            ..Buffer::new()
+            version: 0,
+            marks: Marks::default(),
         }
     }
 
@@ -76,45 +72,41 @@ impl Buffer {
     pub fn apply(&mut self, batch: &[Splice], by: Option<Author>) -> Option<u64> {
         assert!(is_batch(batch), "the splices of a batch don't overlap");
 
-        self.commit(batch, by, &[])
-    }
-
-    pub fn undo(&mut self, versions: &[u64], by: Option<Author>) -> Result<Option<u64>, Missing> {
-        let (batch, back) = self.log.inverse(versions, &self.text)?;
-
-        Ok(self.commit(&batch, by, &back))
-    }
-
-    fn commit(&mut self, batch: &[Splice], by: Option<Author>, back: &[(PinId, usize)]) -> Option<u64> {
-        let placed = self.marks.placed(back);
-
-        if batch.is_empty() && placed.is_empty() {
+        if batch.is_empty() {
             return None;
         }
 
-        let mut cuts = Vec::new();
+        let carried = self.carried(by);
+        let cuts = self.cut(batch);
 
-        for i in ordered(batch) {
-            let splice = &batch[i];
-            let removed = splice.apply(&mut self.text).text().to_string();
-            let swallowed = self.marks.apply(splice, by);
-
-            cuts.push(Cut { splice: splice.clone(), removed, swallowed });
-        }
-
-        self.marks.place(&placed);
         self.version += 1;
-        self.log.record(self.version, by, cuts, placed);
+        self.fragments.edit(self.version, &cuts);
+        self.carry(carried, batch, by);
 
         Some(self.version)
     }
 
+    pub fn undo(&mut self, versions: &[u64], by: Option<Author>) -> Result<Option<u64>, Missing> {
+        if versions.is_empty() {
+            return Ok(None);
+        }
+
+        let carried = self.carried(by);
+        let batch = self.fragments.undo(self.version + 1, versions, &self.text)?;
+
+        self.cut(&batch);
+        self.version += 1;
+        self.carry(carried, &batch, by);
+
+        Ok(Some(self.version))
+    }
+
     pub fn map(&self, pos: usize, v: u64, gravity: Gravity) -> Result<usize, Missing> {
-        self.log.map(pos, v, gravity)
+        self.fragments.map(pos, v, gravity)
     }
 
     pub fn forget(&mut self, v: u64) {
-        self.log.forget(v);
+        self.fragments.forget(v);
     }
 
     pub fn replace(&mut self, bytes: &[u8]) -> anyhow::Result<()> {
@@ -124,6 +116,64 @@ impl Buffer {
         self.apply(&crate::diff::splices(&old, new), None);
 
         Ok(())
+    }
+
+    pub fn mark(&mut self, ns: &Namespace, specs: Vec<Spec>) -> Vec<MarkId> {
+        self.marks.mark(&self.fragments, ns, specs)
+    }
+
+    pub fn unmark(&mut self, ns: &Namespace, ids: &[MarkId]) -> Result<(), MarkId> {
+        self.marks.unmark(ns, ids)
+    }
+
+    pub fn marks(&mut self, ns: &Namespace, ids: &[MarkId]) -> Result<Vec<Read<'_>>, MarkId> {
+        self.marks.marks(&self.fragments, ns, ids)
+    }
+
+    pub fn clear(&mut self, ns: &Namespace) {
+        self.marks.clear(ns);
+    }
+
+    pub fn marks_in(&mut self, ns: &Namespace, from: usize, to: usize) -> Vec<Read<'_>> {
+        self.marks.marks_in(&self.fragments, ns, from, to)
+    }
+
+    pub fn ends(&self, id: MarkId) -> (usize, usize) {
+        self.marks.ends(&self.fragments, id)
+    }
+
+    fn cut(&mut self, batch: &[Splice]) -> Vec<(Splice, String)> {
+        let mut cuts = Vec::new();
+
+        for i in ordered(batch) {
+            let splice = &batch[i];
+            let removed = splice.apply(&mut self.text).text().to_string();
+
+            cuts.push((splice.clone(), removed));
+        }
+
+        cuts
+    }
+
+    fn carried(&self, by: Option<Author>) -> Vec<(MarkId, bool, usize)> {
+        match by {
+            Some(author) => self.marks.carried(&self.fragments, author),
+            None => Vec::new(),
+        }
+    }
+
+    fn carry(&mut self, carried: Vec<(MarkId, bool, usize)>, batch: &[Splice], by: Option<Author>) {
+        let Some(author) = by else { return };
+
+        for (id, to, pos) in carried {
+            let mut pos = pos;
+
+            for i in ordered(batch) {
+                pos = phi(&batch[i], by, pos, Gravity::Author(author));
+            }
+
+            self.marks.carry(&self.fragments, id, to, pos);
+        }
     }
 }
 

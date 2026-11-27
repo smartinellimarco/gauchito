@@ -1,22 +1,19 @@
-mod btree;
 pub mod buffer;
-mod delta;
 pub mod diff;
 pub mod disk;
+mod fragments;
 pub mod fuzzy;
 pub mod grapheme;
-mod log;
 pub mod marks;
 pub mod movement;
 pub mod paths;
-mod pins;
 pub mod search;
 pub mod selection;
 pub mod splice;
 pub mod style;
 
 pub use buffer::{Buffer, BufferId, is_batch, text_from_utf8};
-pub use log::Missing;
+pub use fragments::Missing;
 pub use selection::{Selection, Span};
 pub use splice::{Author, Gravity, Splice, phi};
 pub use style::Indent;

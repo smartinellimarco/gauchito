@@ -1,6 +1,7 @@
 use ropey::Rope;
 
 use crate::buffer::Buffer;
+use crate::marks::Namespace;
 use crate::selection::{Selection, Span};
 use crate::splice::Splice;
 
@@ -12,8 +13,8 @@ fn buffer(text: &str) -> Buffer {
     Buffer::from_rope(Rope::from_str(text))
 }
 
-fn pins(buf: &Buffer) -> usize {
-    buf.marks.pins.pins_in(0, usize::MAX).count()
+fn ranges(buf: &Buffer) -> usize {
+    buf.marks.marks.len()
 }
 
 fn read(sel: &Selection, buf: &Buffer) -> (Vec<Span>, usize) {
@@ -128,7 +129,7 @@ fn ranges_an_edit_pushed_together_read_as_one() {
     buf.apply(&[Splice::new(2, 7, String::new())], None);
 
     assert_eq!(read(&sel, &buf), (vec![span(2, 2)], 0));
-    assert_eq!(pins(&buf), 4);
+    assert_eq!(ranges(&buf), 2);
 }
 
 #[test]
@@ -163,12 +164,12 @@ fn a_dropped_selection_gives_its_pins_back_even_while_the_buffer_is_borrowed() {
     let mut buf = buffer("hola");
     let sel = Selection::new(&mut buf, 0);
 
-    assert_eq!(pins(&buf), 2);
+    assert_eq!(ranges(&buf), 1);
 
     let borrowed = buf.text();
 
     drop(sel);
     assert_eq!(borrowed.len(), 4);
-    buf.apply(&[Splice::new(0, 0, "x".into())], None);
-    assert_eq!(pins(&buf), 0);
+    buf.clear(&Namespace::new());
+    assert_eq!(ranges(&buf), 0);
 }
