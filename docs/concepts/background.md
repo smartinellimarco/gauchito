@@ -1,0 +1,115 @@
+# Background work
+
+## Overview
+
+The main function waits for keys. Work that waits on something else at the same time, like
+watching the file, a slow formatter or a search while the user types, runs in a coroutine of its
+own, in the **background**.
+
+## Starting a coroutine
+
+Create a coroutine and yield it. `gau` starts it, and your function continues right away:
+
+```lua
+local co = coroutine.create(function()
+    coroutine.yield({ 'sleep', 1000 })
+    -- one second later, this runs, while the main loop kept reading keys
+end)
+coroutine.yield(co)
+```
+
+It must be made with `coroutine.create`. Yielding a function from `coroutine.wrap` stops yours
+with `unknown request`; `wrap` is for coroutines you drive yourself (see
+[Your own coroutines](#your-own-coroutines)).
+
+All coroutines share your variables and take turns on the same thread: one runs until its next
+yield, then another. So between two yields, nobody else touches your state.
+
+## Posting events
+
+Only one coroutine at a time may wait on `{ 'input' }`; a second one stops with
+`input: another coroutine is reading`. That one is the main loop. A background coroutine reports
+back by **posting** an event, a table with a `kind` you choose, to the same queue keys arrive in:
+
+```lua
+coroutine.yield({ 'post', { kind = 'formatted', text = out.stdout } })
+```
+
+The main loop receives it from `{ 'input' }`, in order with the keys, as the same table:
+
+```lua
+local ev = coroutine.yield({ 'input' })
+if ev.kind == 'formatted' then ... end
+```
+
+A background coroutine can also change your state directly. If it does, it has to call `show()`
+itself, since nothing tells the main loop.
+
+## When a background coroutine fails
+
+An error in a background coroutine stops only that coroutine. The main loop receives an event
+`{ kind = 'error', message = ... }` with the error and where it happened, and everything else goes
+on.
+
+A background coroutine that finishes tells nobody, and no request waits for another coroutine to
+finish. If something waits for its result, post it before returning.
+
+## Cancelling
+
+`coroutine.yield({ 'cancel', co })` stops a background coroutine: whatever it waits on is
+abandoned, a program it started is killed, and the coroutine is closed. A write it started still
+finishes, so no file is left half written.
+
+Use this instead of Lua's `coroutine.close`: `gau` doesn't hear about that one, and the work it
+was waiting on would go on. A coroutine can't cancel itself, and cancelling the main function
+quits `gau`.
+
+`run` has no timeout: to give up on a program that hangs, cancel its coroutine. When `gau` quits,
+writes in progress finish and everything else is cancelled.
+
+## Timers
+
+`coroutine.yield({ 'sleep', ms })` waits that many milliseconds. Waiting for a pause in typing
+before doing something, a **debounce**, is a background coroutine that sleeps and that each new key
+cancels and starts again.
+
+## Stale results
+
+Only positions in a selection or a mark follow the text. A request that works on a buffer, like a
+search, runs on a copy of the text as it was when you asked, and answers plain numbers. If the user
+typed meanwhile, they point at the old text. Keep the [version](edits.md#versions) from when you
+asked, and when the answer comes, either drop it:
+
+```lua
+local v = buf.version
+local hits = coroutine.yield({ 'search', buf, 'TODO' })
+if buf.version ~= v then return end   -- the text changed, search again later
+```
+
+or move each position to the current text with `buf:map(pos, v, gravity)`:
+
+```lua
+local v = buf.version
+-- ... the text changes: '¡' inserted at 0 ...
+buf:map(10, v, 'right')   -- 12
+```
+
+`gravity` decides where it goes if text was inserted exactly at that position: `'left'` before the
+new text, `'right'` after. To keep the positions around, make them [marks](marks.md), which follow
+the text from then on.
+
+## Your own coroutines
+
+`gau` only answers requests from the coroutines it runs: the main function and the ones you
+started by yielding them. A coroutine you create and `coroutine.resume` yourself is plain Lua: its
+yields come back to you. If it makes a request, you get the request, and you pass it on and hand
+the answer back:
+
+```lua
+local co = coroutine.create(function()
+    local bytes = coroutine.yield({ 'read', path })
+    ...
+end)
+local _, request = coroutine.resume(co)
+coroutine.resume(co, coroutine.yield(request))
+```

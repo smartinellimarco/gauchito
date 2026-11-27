@@ -1,7 +1,7 @@
 # Tools
 
 `gau` has requests for the slow jobs an editor needs: running a program, searching, listing a
-project, fuzzy matching. They run inside `gau`, off the thread your Lua runs on. The coroutine that
+project, fuzzy matching. They run inside `gau`, off the thread Lua runs on. The coroutine that
 asked waits for the answer like for any request.
 
 ## Running a program
@@ -29,15 +29,6 @@ coroutine.yield({ 'run', 'sh', '-c', 'git diff | wc -l' })
 
 Programs you start are killed when `gau` quits.
 
-Formatting the buffer, keeping the cursors on unchanged lines:
-
-```lua
-local function format()
-    local out = coroutine.yield({ 'run', 'stylua', '-', input = buf })
-    if out and out.code == 0 then buf:replace(out.stdout) end
-end
-```
-
 ## Searching a buffer
 
 ```lua
@@ -46,17 +37,15 @@ local hits = coroutine.yield({ 'search', buf, 'TODO' })
 ```
 
 It answers every match of a regular expression, in order, as a list of `{ from, to }` positions.
-Two optional numbers after the pattern limit it to a part of the buffer: `{ 'search', buf, 'TODO',
-from, to }`. Searching forward from the cursor is searching from `head`, and wrapping around is a
-second search from 0.
+Two optional numbers after the pattern limit it to a part of the buffer:
+`{ 'search', buf, 'TODO', from, to }`.
 
 The syntax is that of Rust's regex library, which understands Unicode: `(?i)` at the start ignores
 case, `\b` is a word boundary, `\d` a digit. A pattern that doesn't parse answers `nil` and the
-parser's message, which says what is wrong.
+parser's message.
 
-The search runs on a copy of the text as it was when you asked; see
-[Background work](background.md#answers-about-an-old-text) for what that means when the user types
-meanwhile.
+The search runs on a copy of the text as it was when you asked (see
+[Stale results](background.md#stale-results)).
 
 ## Listing a folder
 
@@ -88,10 +77,10 @@ local hits = coroutine.yield({ 'grep', gauchito.cwd, 'TODO', ignore = true, skip
 It searches a regular expression in every file `walk` would list with the same options, and answers
 one entry per matching line: the path relative to the folder, the line number and the position of
 the first match in it, both from 0, and the line's text. `skip_binary = true` skips files that
-contain a zero byte, which is how binary files are told apart. Symlinks are skipped.
+contain a zero byte. Symlinks are skipped.
 
-Unlike `walk`, `grep` doesn't fail on a bad path: a folder that doesn't exist answers an empty
-list, and the path of a file searches that one file.
+`grep` doesn't fail on a bad path: a folder that doesn't exist answers an empty list, and the path
+of a file searches that one file.
 
 ## Fuzzy matching
 
@@ -117,40 +106,7 @@ end
 The query works like fzf's: words separated by spaces match in any order, `'word` matches exactly,
 `^word` at the start, `word$` at the end, `!word` excludes. It ignores case unless the query has an
 uppercase letter. An empty query answers the items in their original order. `paths = true` ranks a
-match right after a `/` higher, which is what a file picker wants. `matcher.len` is the number of
-items.
-
-A file picker, putting the pieces together. `picker` is a table `show()` draws while it is set, and
-`open` is your function to open a file:
-
-```lua
-local function pick_file()
-    local files = coroutine.yield({ 'walk', gauchito.cwd, ignore = true, exclude = { '.git' } })
-    local matcher = gauchito.matcher.new(files, { paths = true })
-    picker = { query = '', selected = 1 }
-    picker.hits = coroutine.yield({ 'match', matcher, '', 50 })
-    while true do
-        show()
-        local key = coroutine.yield({ 'input', only = 'key' })
-        if key.code == 'esc' then break end
-        if key.code == 'enter' then
-            local hit = picker.hits[picker.selected]
-            if hit then open(files[hit.index]) end
-            break
-        elseif key.code == 'down' then
-            picker.selected = math.min(picker.selected + 1, #picker.hits)
-        elseif key.code == 'up' then
-            picker.selected = math.max(picker.selected - 1, 1)
-        elseif key.code == 'backspace' and #picker.query > 0 then
-            picker.query = picker.query:sub(1, utf8.offset(picker.query, -1) - 1)
-        elseif key.ch then
-            picker.query = picker.query .. key.ch
-        end
-        picker.hits = coroutine.yield({ 'match', matcher, picker.query, 50 })
-    end
-    picker = nil
-end
-```
+match right after a `/` higher. `matcher.len` is the number of items.
 
 ## The clipboard
 
@@ -160,10 +116,9 @@ local text, err = gauchito.clipboard.get()
 ```
 
 These reach the system clipboard on macOS and on Linux with X11 or Wayland. They are plain calls;
-on failure they answer `nil` and the system's message. On Linux, text you copy stays available
-while `gau` runs, and after it quits only if a clipboard manager kept it.
+on failure they answer `nil` and the system's message. On Linux, copied text stays available while
+`gau` runs, and after it quits only if a clipboard manager kept it.
 
 Over ssh, these reach the clipboard of the machine `gau` runs on, which usually has none, and never
-yours: your clipboard is on the machine where your terminal runs. Terminals can copy to it through
-an escape sequence, OSC 52, which travels over the same ssh connection, but `gau` doesn't offer it
-yet.
+the one where your terminal runs. Terminals can copy to it through an escape sequence, OSC 52, which
+travels over the same ssh connection, but `gau` doesn't offer it yet.

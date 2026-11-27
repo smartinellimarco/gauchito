@@ -13,21 +13,11 @@ f:draw()                    -- now it shows
 ```
 
 `f.w` and `f.h` are its width and height in cells. Columns and rows count from 0, from the top left.
-`f:draw()` sends only the cells that differ from what is already on screen, so drawing everything
-every time costs little.
+`f:draw()` sends only the cells that differ from what is already on screen.
 
-## One function draws everything
-
-Since a frame starts blank, each one draws the whole screen. Keep one function that draws everything
-from your config's state, and call it after every change:
-
-```lua
-local function show()
-    local f = gauchito.frame()
-    -- the text, the status line, a prompt if one is open
-    f:draw()
-end
-```
+Since a frame starts blank, each one draws the whole screen. A config keeps one function that draws
+everything from its state and calls it after every change. A frame keeps the size the terminal had
+when it was made, so after a `resize` event make a new one.
 
 ## Writing strings
 
@@ -38,8 +28,8 @@ right edge. `style` is optional, explained [below](#styles).
 
 ## Drawing a line of the buffer
 
-Drawing text from a buffer has a hard part: tabs, wide chars and invisible chars each take a
-different number of cells (see [Columns](text.md#columns)). `f:line` does it for you:
+Tabs, wide chars and invisible chars each take a different number of cells (see
+[Columns](text.md#columns)). `f:line` draws a line of a buffer with that accounted for:
 
 ```lua
 f:line(x, y, w, buf, n, col, tw, spans, at)
@@ -66,10 +56,7 @@ if x then f:cursor(x, row, 'bar') end
 ```
 
 Tabs are drawn as spaces, control chars as `^A`, and invisible chars as their code number, so every
-char takes visible room and columns stay honest.
-
-Scrolling and wrapping are yours. To scroll, choose which line goes on row 0. To wrap a long line,
-draw it on several rows, each with a different `col` and `w`.
+char takes visible room.
 
 ## The cursor
 
@@ -97,28 +84,24 @@ A color is one of:
 - a name: `'black'`, `'red'`, `'green'`, `'yellow'`, `'blue'`, `'magenta'`, `'cyan'`, `'gray'`,
   `'dark-gray'`, `'light-red'`, `'light-green'`, `'light-yellow'`, `'light-blue'`,
   `'light-magenta'`, `'light-cyan'`, `'white'`. These are the 16 colors every terminal has, and
-  what each one looks like is up to the terminal's theme: `'red'` is whatever red the user picked.
-  Case, spaces, `-` and `_` don't matter, `bright` means `light` and `grey` means `gray`.
+  what each one looks like is up to the terminal's theme. Case, spaces, `-` and `_` don't matter,
+  `bright` means `light` and `grey` means `gray`.
 - a number from 0 to 255, from the terminal's 256-color palette. 0 to 15 are the same 16 colors as
   the names.
 - `'#rrggbb'`, an exact color that looks the same in every terminal that supports it.
 - `'reset'`, the terminal's own default foreground or background.
 
-Anything else raises an error.
-
-`gau` has no themes and no palette of its own. A theme is a table of styles in your config.
-Names and numbers follow the user's terminal theme, and `#rrggbb` fixes the color.
+Anything else raises an error. `gau` has no themes and no palette of its own: a theme is a table of
+styles in the config.
 
 A style changes only the fields it sets. Drawing a style over a cell that already has one keeps what
-the new style leaves out:
+the new style leaves out, so what you draw later goes on top:
 
 | Drawn first | Then | The cell ends up |
 |---|---|---|
 | `{ reverse = true }` | `{ underline = true }` | reversed and underlined |
 | `{ bg = 'gray' }` | `{ bg = 'yellow' }` | yellow background |
 | `{ reverse = true }` | `{ reverse = false }` | plain |
-
-So what you draw later goes on top.
 
 ## Spans
 
@@ -169,10 +152,3 @@ popup:text(0, 0, 'completions')
 
 Regions share the frame's cursor: the last `f:cursor` on any of them wins, and a cursor placed
 outside its region stays hidden.
-
-## When you can draw
-
-- Only inside your function: at the top level of the file there is no terminal yet, and
-  `gauchito.frame()` fails.
-- After a `resize` event, make a new frame. One made before keeps the old size.
-- After `{ 'suspend' }` answers, the screen is blank: draw again.

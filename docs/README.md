@@ -1,40 +1,32 @@
 # gauchito
 
-gauchito is for building editor distributions, or, if you dare, your own editor. The editor you end
-up with is a single Lua file.
+gauchito is a host for building text editors. The editor is a single Lua file, the config, which
+the host program `gau` runs.
 
-## Why
+## Motivation
 
-Every editor decides for you. Someone else picks the modes, the keys, the menus, how undo groups,
-what a tab inserts and what happens when the file changes on disk. When a choice doesn't fit you,
-you open an issue, wait for a release, or fight a plugin API that wasn't built for what you want.
-Each line a maintainer draws between basic and bloat is wrong for somebody.
+Editors fix their modes, keys, menus, undo grouping, indentation and what happens when a file
+changes on disk. Changing one of those takes a feature request or a plugin API. `gau` makes none
+of those choices: the config defines all of them.
 
-gauchito takes the line out. The host, a program called `gau`, makes no decisions about how your
-editor behaves. You write the editor, by hand or with an LLM, and when you want something
-different you change your file.
-
-## What the host does for you
-
-The parts nobody should have to write again, done right and without opinions:
+## What `gau` provides
 
 - text storage that stays fast on huge files
-- edits that never cut a character in half, with `ñ`, emoji and combining marks handled
+- edits that never split a character, with `ñ`, emoji and combining marks handled
 - cursors and marks that stay on their text through every edit, yours, a reload's or another
   user's
-- undo of any edit, worked out against everything that happened since
-- saving that never leaves a half-written file and notices when someone else changed it
+- undo of any edit, computed against everything that happened since
+- saves that never leave a half-written file and detect changes made by others
 - screen drawing that counts columns the way the terminal does
-- regex search, fuzzy matching, walking a project, grep and running programs, off the main thread
+- regex search, fuzzy matching, listing a project, grep and running programs, off the main thread
 
-## What you decide
+## What the config provides
 
-Everything else: modes or none, every key, what's on screen and where, how up and down move, what
-a word is, how undo steps group, when to save, what to do with unsaved changes, pickers, prompts,
-the status line. The host has no keymap, no panes, no widgets, no settings and no defaults. If
-your config doesn't do something, it doesn't happen.
+Everything else: modes, keys, layout, vertical movement, what a word is, undo grouping, when to
+save, what to do with unsaved changes, pickers, prompts, the status line. `gau` has no keymap,
+panes, widgets, settings or defaults.
 
-## How much code
+## Size comparison
 
 <!-- TODO: update these counts when helix.lua, micro.lua or the editors they follow change -->
 
@@ -43,25 +35,23 @@ your config doesn't do something, it doesn't happen.
 | Helix 25.07 | 87,789 lines of Rust | `helix.lua`, 4,871 lines of Lua |
 | micro | 22,429 lines of Go | `micro.lua`, 1,430 lines of Lua |
 
-The configs reproduce how each editor edits: modes, keys, selections, undo, search, pickers,
-prompts. They don't have syntax highlighting, language servers or splits yet, so the comparison is
-about the editing model, not the whole editor.
-
-## With an LLM
-
-The whole API fits in these pages and in `gauchito-script/lua/gauchito.lua`. A config is one file
-with no plugins and no hidden behavior, so an LLM that has read them can write an editor from a
-description, or change yours from a sentence: "make `x` delete the line", "add a file picker on
-space f", "behave like Helix". Give it these docs and the annotations, and ask.
+The configs reproduce each editor's editing model: modes, keys, selections, undo, search, pickers,
+prompts. They don't have syntax highlighting, language servers or splits yet.
 
 ## Status
 
 Work in progress. The Lua API changes without notice until 1.0.
 
-## Reading these pages
+## About these docs
 
-They assume you know Lua and nothing about how editors work inside. Read them in order, as the table
-of contents lists them: each page uses only what the ones before it explained.
+They assume you know Lua and nothing about editor internals. They have three parts:
 
-`gauchito-script/lua/gauchito.lua` has the whole API as LuaLS annotations. Point your language
-server at it for completion and types.
+- **Tutorial**: builds `example.lua`, a minimal editor, in five steps. Start here.
+- **Concepts**: how each part of `gau` works: text, edits, selections, marks, undo, input,
+  drawing, files, background work and tools.
+- **Recipes**: one task per page, added to the tutorial's editor: keymaps, prompts, undo history,
+  search, a file picker, and more.
+
+The API reference is `gauchito-script/lua/gauchito.lua`, as LuaLS annotations: every call and
+request with its arguments, answers and errors. Point your language server at it for completion
+and types. These pages and that file are enough context for an LLM to write or change a config.

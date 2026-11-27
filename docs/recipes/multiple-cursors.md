@@ -1,0 +1,68 @@
+# Multiple cursors
+
+With several ranges in the selection, an edit is one splice per range, all in one batch.
+
+## Editing at every cursor
+
+```lua
+local function insert(text)
+    local splices = {}
+    for _, r in ipairs(sel.ranges) do
+        splices[#splices + 1] = gauchito.splice.new(r.head, r.head, text)
+    end
+    buf:apply(splices, sel)
+end
+
+local function backspace()
+    local splices = {}
+    for _, r in ipairs(sel.ranges) do
+        local from, to = math.min(r.anchor, r.head), math.max(r.anchor, r.head)
+        -- nothing selected: delete the char before
+        if from == to and from > 0 then from = buf:left(to) end
+        splices[#splices + 1] = gauchito.splice.new(from, to, '')
+    end
+    buf:apply(splices, sel)
+end
+```
+
+Every cursor ends up after its own insert, since the selection owns the edit. If deleting the text
+between two cursors leaves them on the same spot, they become one.
+
+## Adding a cursor below
+
+```lua
+local function add_cursor_below()
+    local ranges = sel.ranges
+    local last = ranges[#ranges].head
+    local n = buf:line_at(last) + 1
+    if n >= buf:line_count() then return end
+    local pos = buf:byte_of(n, buf:col_of(last, TAB), TAB)
+    ranges[#ranges + 1] = { anchor = pos, head = pos }
+    sel:set(ranges, #ranges)
+end
+```
+
+`sel.ranges` is a copy, so adding to it changes nothing until `sel:set`.
+
+## Drawing every cursor
+
+A terminal has one cursor. The primary one goes on `f:cursor`, and the others are drawn as cells
+with a style, through spans:
+
+```lua
+local function cursor_spans()
+    local spans = {}
+    for i, r in ipairs(sel.ranges) do
+        if i ~= sel.primary then
+            local to = buf:right(r.head)
+            spans[#spans + 1] = { from = r.head, to = to, style = { reverse = true } }
+        end
+    end
+    return spans
+end
+
+-- in show(), for every line
+local x = f:line(0, row, f.w, buf, n, 0, TAB, cursor_spans(), n == line and head or nil)
+```
+
+A cursor at the end of a line covers its line break, and the span colors the cell after the line.

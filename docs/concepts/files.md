@@ -1,0 +1,108 @@
+# Files
+
+A buffer doesn't know where its text came from. To edit a file, the config reads it into a buffer,
+and later writes the buffer's text back.
+
+## Stamps
+
+A **stamp** is a snapshot of a file's identity on disk at one moment, made from its size and the
+time it was last modified. Every read and write answers the file's stamp. Keep it: comparing it
+later with `==` tells you whether someone else changed the file since. A stamp has no other use.
+`false` stands for "no file".
+
+## Reading
+
+```lua
+local bytes, stamp = coroutine.yield({ 'read', path })
+```
+
+It answers the file's bytes, as they are on disk, and its stamp. To edit them, make a buffer:
+
+```lua
+local buf, err = gauchito.buf.new(bytes)   -- nil and 'not utf-8' if they aren't text
+```
+
+With `buffer = true`, `read` makes the buffer itself and answers it instead of the bytes. The text
+never passes through Lua, which matters for big files:
+
+```lua
+local buf, stamp = coroutine.yield({ 'read', path, buffer = true })
+```
+
+Use `buffer = true` for a file you are going to edit. Plain `read` gives the bytes as a Lua string,
+for everything else: inserting the contents of another file into a buffer, checking whether a file
+is text before opening it, or reading a small file you parse and never edit.
+
+When it fails, it answers `nil` and `'missing'`, usually a new file, `'is not a file'`,
+`'not utf-8'` (only with `buffer = true`), or the system's message.
+[Errors](errors.md#request-failures) lists them.
+
+## Writing
+
+```lua
+local stamp, err = coroutine.yield({ 'write', path, buf, expected = stamp })
+```
+
+| Argument | What |
+|---|---|
+| `path` | where to write |
+| the text | a string, a buffer, or `{ buf, from, to }` for part of one |
+| `expected` | what you expect to find on disk, explained next |
+| `force` | `true` to write no matter what is there |
+| `parents` | `true` to create missing folders on the way |
+
+The danger when saving is overwriting changes someone else made to the file after you opened it.
+So every write says what it expects to find, and it refuses when the file isn't that:
+
+- `expected = stamp`, the stamp from the last read or write: "write only if the file is still the
+  one I know".
+- `expected = false`: "write only if there is no file", for a file you are creating.
+- `force = true` instead: "write over whatever is there".
+
+A write with neither `expected` nor `force` is a mistake in the config, and stops it with an error.
+
+On success it answers the new stamp. Store it: it is what you expect next time. On failure it
+answers `nil` and `'changed on disk'`, `'read only'`, `'no folder'` or the system's message,
+listed in [Errors](errors.md#request-failures). On `'changed on disk'` the config decides: reload
+the file, ask the user, or write again with `force = true`.
+
+A write never leaves a half-written file: if the machine crashes in the middle, the disk has the old
+content or the new one. A file that is a symlink stays a symlink. A write that started always
+finishes, even if `gau` quits.
+
+## Editing during a write
+
+`gau` copies the text when you ask for the write, so the user can keep typing while it saves. To
+know later whether there are unsaved changes, keep the buffer's [version](edits.md#versions) from
+before the write:
+
+```lua
+local v = buf.version
+local stamp, err = coroutine.yield({ 'write', path, buf, expected = file.stamp })
+if stamp then file.stamp, file.saved = stamp, v end
+-- buf.version ~= file.saved means unsaved changes, including what was typed during the save
+```
+
+## Watching for changes
+
+```lua
+local now = coroutine.yield({ 'changed', path, since = stamp })
+```
+
+It waits until the file's stamp is different from `since`, then answers the new stamp, or `false`
+if the file was deleted. If it is already different, it answers at once.
+
+Your own writes change the stamp too, so after a save `changed` answers with the stamp you just
+stored; compare with it to skip your own saves. One request is one answer: to keep watching, ask
+again with `since` set to the last answer.
+
+Waiting on `changed` in the main loop would block keys, so it runs in a background coroutine (see
+[External file changes](../recipes/external-changes.md)).
+
+## File locking
+
+Each read and write holds a lock on the file's folder while it touches the disk, so two `gau`
+processes working on the same file take turns, and a read never sees another `gau`'s write halfway.
+Other programs don't take part: the lock only binds programs that ask for it. What protects you
+from them is `expected`, which refuses to write over a change you haven't seen, and the write
+itself, which never leaves a half-written file.

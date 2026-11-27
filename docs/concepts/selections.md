@@ -1,0 +1,86 @@
+# Selections
+
+## Ranges
+
+A **range** is a piece of text between two positions, `anchor` and `head`.
+
+- `head` is the end that moves: where the cursor is drawn, the one arrow keys move.
+- `anchor` is the end that stays put while you extend a selection.
+- When `anchor == head`, the range is empty: a plain cursor with nothing selected.
+
+```text
+text        h  o  l  a     m  u  n  d  o
+positions  0  1  2  3  4  5  6  7  8  9  10
+
+{ anchor = 5, head = 5 }     a cursor before 'm'
+{ anchor = 5, head = 10 }    'mundo' selected, the cursor at its end
+{ anchor = 10, head = 5 }    'mundo' selected, the cursor at its start
+```
+
+## Selections
+
+A **selection** is a list of ranges on one buffer. With one range it is the usual single cursor;
+with several it is multiple cursors. One of them is the **primary**, the one the config follows
+when it scrolls or reports a line number.
+
+```lua
+local sel = gauchito.selection.new(buf)    -- one empty range at 0
+local r = sel.ranges[sel.primary]          -- { anchor = 0, head = 0 }
+```
+
+| Field or call | What |
+|---|---|
+| `sel.ranges` | the list of ranges, each `{ anchor, head }` |
+| `sel.primary` | the index of the primary range in that list |
+| `sel:set(ranges, primary)` | replaces every range; `primary` is an index, 1 if left out |
+| `sel.buf` | the buffer the selection is on |
+
+- `sel.ranges` is a copy. Changing that table moves nothing; call `sel:set`.
+- `sel:set` needs at least one range, and every position must be a valid one.
+- `sel.buf` is a new Lua value each time you read it, so `sel.buf == buf` is false. Compare
+  `sel.buf.id == buf.id`.
+
+A buffer can have as many selections as you need: one per window, one per remote user.
+
+## Normalization
+
+Reading `sel.ranges` gives a normalized list:
+
+- It is sorted by position.
+- Ranges that overlap are merged into one. Ranges that only touch, like 0 to 3 and 3 to 5, stay
+  apart.
+- Every range covers whole graphemes. A position that ended up inside one reads as the start of
+  that grapheme.
+- `sel.primary` still points at the same range, or at the one it was merged into.
+
+```lua
+sel:set({ { anchor = 5, head = 6 }, { anchor = 0, head = 3 }, { anchor = 2, head = 5 } }, 3)
+-- sel.ranges: { anchor = 0, head = 5 }, { anchor = 5, head = 6 }; sel.primary == 1
+```
+
+If deleting the text between two cursors leaves them on the same spot, they become one the next
+time you read `sel.ranges`.
+
+## Edits
+
+Every range follows the text through each edit, by the rule in
+[How positions move](edits.md#how-positions-move). The selection passed to `buf:apply` owns the
+edit: its cursors at the edit go after the new text, and every other selection's stay before it.
+
+```lua
+local buf = gauchito.buf.new('hola mundo')
+local mine = gauchito.selection.new(buf)
+local theirs = gauchito.selection.new(buf)
+mine:set({ { anchor = 5, head = 5 } })
+theirs:set({ { anchor = 5, head = 5 } })
+
+buf:apply({ gauchito.splice.new(5, 5, 'XY') }, mine)
+mine.ranges[1].head     -- 7: my cursor is past what I typed
+theirs.ranges[1].head   -- 5: their cursor didn't move
+```
+
+## Storing positions
+
+A number in a variable doesn't follow the text: after an edit before it, it points at the wrong
+place. Keep places in a selection or a [mark](marks.md). For positions a request answered, see
+[Stale results](background.md#stale-results).

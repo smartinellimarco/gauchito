@@ -3,7 +3,7 @@
 ## Buffers
 
 A **buffer** holds the text you edit. It lives in memory, and it knows nothing about files: no path,
-no name, no settings. Your config keeps that information next to it.
+no name, no settings. The config keeps that information next to it.
 
 ```lua
 local buf = gauchito.buf.new()           -- an empty buffer
@@ -12,7 +12,7 @@ local buf = gauchito.buf.new('hola\n')   -- a buffer with that text
 
 ## Bytes
 
-Text is stored as UTF-8. In UTF-8 each character takes between 1 and 4 bytes:
+Text is stored as UTF-8, where each character takes between 1 and 4 bytes:
 
 | Text | Bytes |
 |---|---|
@@ -52,8 +52,6 @@ What a reader sees as one letter can be several characters. `é` can be `e` foll
 mark; `👍🏽` is a thumb followed by a skin tone; a flag is two letters. Each of those is one
 **grapheme**. A cursor should step over a whole grapheme and never stop inside one.
 
-`buf:left` and `buf:right` move by graphemes. A line break written as `\r\n` is one grapheme too.
-
 | Call | Answers |
 |---|---|
 | `buf:left(pos)` | the start of the grapheme before `pos`; 0 stays 0 |
@@ -88,20 +86,9 @@ A text that ends with a line break has one more line after it, empty, where a cu
 | `buf:line_end_of(pos)` | where the line `pos` is on ends, before its line break |
 | `buf:first_non_ws(pos)` | the first char of that line that isn't a space or a tab |
 
-For `año\nsí`:
-
-```lua
-buf:line_count()   -- 2
-buf:line(1)        -- 'sí'
-buf:bol(1)         -- 5
-buf:eol(0)         -- 4
-buf:line_at(6)     -- 1
-```
-
 ## Words
 
-`buf:char_class(pos, word)` sorts the char at `pos` into one of four classes, which is all you need
-to write word motions:
+`buf:char_class(pos, word)` sorts the char at `pos` into one of four classes:
 
 | Class | Chars |
 |---|---|
@@ -110,16 +97,8 @@ to write word motions:
 | `'eol'` | line breaks, and the end of the text |
 | `'punct'` | everything else |
 
-What counts as a word is yours to decide. With `word = '_'`, `foo_bar` is one word:
-
-```lua
-local function next_word(pos)
-    local class = buf:char_class(pos, '_')
-    while pos < buf:len() and buf:char_class(pos, '_') == class do pos = buf:right(pos) end
-    while pos < buf:len() and buf:char_class(pos, '_') == 'whitespace' do pos = buf:right(pos) end
-    return pos
-end
-```
+The config defines what a word is. With `word = '_'`, `foo_bar` is one word. Word motions are
+loops over these classes (see [Words and lines](../recipes/text.md)).
 
 ## Columns
 
@@ -127,8 +106,8 @@ On screen, chars don't all take one cell. A tab takes as many cells as needed to
 stop, `日` takes two, and an accent mark takes none. The **column** of a position is the cell where
 it shows, counted from the start of its line.
 
-How wide a tab is, the **tab width**, is a setting, and settings are yours, so every call that
-deals with columns takes it as an argument, `tw`:
+The **tab width** is a config setting, so every call that deals with columns takes it as an
+argument, `tw`:
 
 | Call | Answers |
 |---|---|
@@ -138,29 +117,9 @@ deals with columns takes it as an argument, `tw`:
 
 For `\tab` with a tab width of 4, `buf:col_of(1, 4)` is 4: the tab fills columns 0 to 3.
 
-Moving up and down uses both. You remember the column you started from, the **goal column**, so that
-passing through a short line doesn't make you lose it:
+## Indentation and line endings
 
-```lua
-local goal
-
-local function vertical(delta)
-    local head = sel.ranges[sel.primary].head
-    goal = goal or buf:col_of(head, 8)
-    local n = buf:line_at(head) + delta
-    if n >= 0 and n < buf:line_count() then
-        local pos = buf:byte_of(n, goal, 8)
-        sel:set({ { anchor = pos, head = pos } })
-    end
-end
--- every key other than up and down sets goal = nil
-```
-
-`sel` is the cursor, explained in [Cursors and selections](selections.md).
-
-## What the text looks like
-
-Three calls look at the text and guess how it is written:
+Three calls look at the text and guess how it is written. They are computed on each call:
 
 | Call | Answers |
 |---|---|
@@ -168,62 +127,13 @@ Three calls look at the text and guess how it is written:
 | `buf:line_ending()` | `'lf'` for `\n`, `'crlf'` for `\r\n`, or `nil` when there is no line break |
 | `buf:ends_with_newline()` | whether the last char is a line break |
 
-They are computed each time you call them. Your config uses them to decide what a tab inserts, or
-which line break enter types. Another source is the project's `.editorconfig` file, if it has one:
+`gauchito.editorconfig(path)` answers the project's `.editorconfig` properties for a path, every
+value a lowercase string:
 
 ```lua
 gauchito.editorconfig(path)  -- { indent_style = 'space', indent_size = '2', ... }
 ```
 
-It answers the properties for that path, every value a lowercase string.
-
 Nothing in the text changes by itself: a file with `\r\n` stays `\r\n` when you open it and when
-you save it. Trimming spaces, adding a final line break or converting line endings are edits your
-config makes.
-
-## Choosing the options
-
-What a tab inserts, what enter inserts and how wide a tab is can come from several places: your
-own defaults, what you know about the file's language, what the text already does, and the
-project's `.editorconfig`. Which one wins is your call. This function goes through them in layers,
-each one overriding the one before:
-
-```lua
--- per language, by extension: what your config knows about each one
-local languages = {
-    lua = { indent = '    ', tab_width = 4 },
-    go = { indent = '\t', tab_width = 4 },
-}
-
-local function options(path)
-    -- your defaults
-    local opts = { indent = '\t', tab_width = 8, newline = '\n' }
-
-    -- the file's language
-    local lang = path and languages[path:match('%.(%w+)$')]
-    if lang then opts.indent, opts.tab_width = lang.indent, lang.tab_width end
-
-    -- what the file already does
-    local guess = buf:indent()
-    if guess then opts.indent = guess.style == 'tabs' and '\t' or string.rep(' ', guess.size) end
-    if buf:line_ending() == 'crlf' then opts.newline = '\r\n' end
-
-    -- the project's .editorconfig, last, so it wins
-    local ec = path and gauchito.editorconfig(path) or {}
-    if ec.indent_style == 'tab' then opts.indent = '\t' end
-    if ec.indent_style == 'space' then
-        opts.indent = string.rep(' ', tonumber(ec.indent_size) or 4)
-    end
-    if ec.tab_width then opts.tab_width = tonumber(ec.tab_width) end
-    if ec.end_of_line == 'crlf' then opts.newline = '\r\n' end
-    if ec.end_of_line == 'lf' then opts.newline = '\n' end
-
-    return opts
-end
-```
-
-Tab inserts `opts.indent`, enter inserts `opts.newline`, and `opts.tab_width` is the `tw` you pass
-to the column calls and to [`f:line`](drawing.md#drawing-a-line-of-the-buffer).
-
-This is Helix's order. Another editor may let the file win over `.editorconfig`; the order is
-yours.
+you save it. Trimming spaces, adding a final line break or converting line endings are edits the
+config makes. [Indentation options](../recipes/indentation.md) combines these sources.

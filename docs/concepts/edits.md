@@ -1,0 +1,83 @@
+# Edits
+
+## Splices
+
+A **splice** describes one change: replace the bytes from position `p` to position `q` with some
+text.
+
+```lua
+gauchito.splice.new(3, 3, 'x')      -- insert: nothing between 3 and 3 is replaced by 'x'
+gauchito.splice.new(1, 3, '')       -- delete: the bytes from 1 to 3 are replaced by nothing
+gauchito.splice.new(0, 4, 'chau')   -- replace the first 4 bytes
+```
+
+`p` must not be greater than `q`, and both must be valid positions (see
+[Text](text.md#positions)).
+
+## Batches
+
+`buf:apply` is the only way to change the text. It takes a list of splices, a **batch**, and every
+position in it refers to the text as it was before the batch. You never adjust one splice for
+another, and the order of the list doesn't matter:
+
+```lua
+local buf = gauchito.buf.new('abcdef')
+buf:apply({ gauchito.splice.new(4, 4, 'Y'), gauchito.splice.new(1, 1, 'X') })
+-- 'aXbcdYef': Y went where 'e' was in the old text, even though X came first
+```
+
+If two splices in a batch overlap, or a position falls inside a character, `apply` raises an error
+and changes nothing.
+
+## Versions
+
+Every buffer has a `buf.version`, which changes each time a batch changes the text and at no other
+time. Keep one, compare it later, and you know whether the text changed in between:
+
+```lua
+local saved = buf.version
+buf:apply({ gauchito.splice.new(0, 0, 'x') })
+buf.version == saved   -- false: the text changed since
+```
+
+That is how a config knows whether there are unsaved changes, or whether the text changed while it
+was waiting for something. `buf:apply` returns the new version too, or `nil` when the list was
+empty and nothing changed.
+
+A version is opaque: you can compare it with `==` and hand it back to its buffer, nothing else. It
+knows its buffer, so passing it to another one is an error.
+
+## Replacing the whole text
+
+`buf:replace(text)` makes the buffer hold a new text. It compares the new text with the old one and
+applies only the parts that differ:
+
+```lua
+buf:replace('uno\nDOS\ntres\n')
+```
+
+Cursors and marks on text that didn't change stay where they were, which is what a reload from disk
+needs. With bytes that aren't UTF-8 it answers `nil` and `'not utf-8'`, and nothing changes.
+
+## How positions move
+
+Every position that lives on the buffer, the ends of every selection range and every mark, moves
+with each batch to stay on the same text. For a splice that replaces `p` to `q`, a position:
+
+- before `p` stays where it is
+- after `q` moves by however much the text grew or shrank
+- between `p` and `q` moves to the start or the end of the new text
+
+The last case, which includes a position exactly where text is inserted, is decided by
+**gravity**: `'left'` stays before the new text, `'right'` goes after it. It is one rule, set in
+three places:
+
+| What | Where gravity comes from | Default |
+|---|---|---|
+| selection ranges | the second argument of `buf:apply`: the selection making the edit goes `'right'`, every other one `'left'` | an edit with no selection is `'left'` for all |
+| marks | `gravity = { start, end }` when the mark is made | `{ 'right', 'left' }`: text typed at either edge stays out |
+| a stored number | the third argument of `buf:map(pos, v, gravity)` | none, it is required |
+
+So inserting at a cursor by its own selection leaves the cursor after the inserted text, while
+another window's cursor at the same spot stays before it. See [Selections](selections.md),
+[Marks](marks.md) and [Stale results](background.md#stale-results).
