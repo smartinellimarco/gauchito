@@ -65,10 +65,16 @@ impl Marks {
     pub fn mark(&mut self, ns: &Namespace, specs: Vec<Spec>) -> Vec<MarkId> {
         self.prune();
 
-        let ends: Vec<(usize, Gravity)> =
-            specs.iter().flat_map(|spec| [(spec.from, spec.gravity.0), (spec.to, spec.gravity.1)]).collect();
+        let mut ends = Vec::new();
+
+        for spec in &specs {
+            ends.push((spec.from, spec.gravity.0));
+            ends.push((spec.to, spec.gravity.1));
+        }
+
         let pins = self.pins.add_many(&ends);
-        let (_, ids) = self.by_ns.entry(ns.key()).or_insert_with(|| (Rc::downgrade(&ns.0), HashSet::new()));
+        let weak = Rc::downgrade(&ns.0);
+        let (_, ids) = self.by_ns.entry(ns.key()).or_insert((weak, HashSet::new()));
         let mut made = Vec::new();
 
         for (spec, ends) in specs.into_iter().zip(pins.chunks(2)) {
