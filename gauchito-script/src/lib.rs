@@ -18,7 +18,9 @@ use tokio::task::AbortHandle;
 
 use gauchito_ui::{Input, Screen};
 
-use requests::{Answer, Files};
+use gauchito_core::disk;
+
+use requests::{Answer, nothing};
 
 enum Event {
     Input(Input),
@@ -51,7 +53,12 @@ pub(crate) struct Host {
     main: RefCell<Option<LuaThread>>,
     done: Cell<bool>,
     error: RefCell<Option<String>>,
-    files: Files,
+    // Writes still going: a reported change waits for them to answer first, and gau for them to end.
+    writing: Cell<usize>,
+    // Wakes every 'changed' to look again: a watcher event, or the end of a write.
+    changes: Notify,
+    // Started the first time a 'changed' watches a folder.
+    watcher: RefCell<Option<disk::Watcher>>,
     clipboard: RefCell<Option<arboard::Clipboard>>,
     wake: Notify,
 }
@@ -108,7 +115,7 @@ impl ScriptRuntime {
         };
         let main = self.lua.create_thread(main)?;
         *self.host.main.borrow_mut() = Some(main.clone());
-        self.step(main, Answer::Nothing);
+        self.step(main, nothing());
         Ok(())
     }
 

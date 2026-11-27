@@ -2,23 +2,10 @@ use std::cell::RefMut;
 
 use mlua::prelude::*;
 
-use gauchito_ui::{Input, Screen};
+use gauchito_ui::Screen;
 
 use crate::requests::Answer;
-use crate::{Event, Host, Reader, ScriptRuntime};
-
-impl Event {
-    fn kind(&self) -> Option<String> {
-        match self {
-            Event::Input(Input::Key(_)) => Some("key".into()),
-            Event::Input(Input::Mouse(_)) => Some("mouse".into()),
-            Event::Input(Input::Resize(..)) => Some("resize".into()),
-            Event::Input(Input::Signal(_)) => Some("signal".into()),
-            Event::Posted(table) => table.get("kind").ok(),
-            Event::Failure(_) => Some("error".into()),
-        }
-    }
-}
+use crate::{Event, Host, ScriptRuntime};
 
 impl Host {
     // There is none at the top level of the config, and never one when stdout isn't a terminal.
@@ -34,49 +21,13 @@ impl Host {
         self.wake.notify_one();
     }
 
-    // Hands the reader the first event it accepts; the others stay queued, in order.
-    pub(crate) fn deliver(&self) {
-        let found = {
-            let reader = self.reader.borrow();
-            let Some(reader) = reader.as_ref() else {
-                return;
-            };
-            let accepted = |event: &Event| match &reader.only {
-                Some(only) => event.kind().as_ref() == Some(only),
-                None => true,
-            };
-            self.queue.borrow().iter().position(accepted)
-        };
-        match found {
-            Some(at) => {
-                let event = self.queue.borrow_mut().remove(at);
-                if let (Some(reader), Some(event)) = (self.take_reader(), event) {
-                    self.answer(reader.co, Answer::Event(event));
-                }
-            }
-            None if self.closed.get() => {
-                *self.error.borrow_mut() = Some("no input left".into());
-                self.wake.notify_one();
-            }
-            None => {}
-        }
-    }
-
-    pub(crate) fn take_reader(&self) -> Option<Reader> {
-        let reader = self.reader.borrow_mut().take()?;
-        if let Some(timer) = &reader.timer {
-            timer.abort();
-        }
-        Some(reader)
-    }
-
     // Spawns what `co` waits on, so a 'cancel' finds it.
     pub(crate) fn work(&self, co: &LuaThread, future: impl Future<Output = ()> + 'static) {
         let task = tokio::task::spawn_local(future);
         self.tasks.borrow_mut().insert(co.to_pointer(), task.abort_handle());
     }
 
-    fn stop_waiting(&self, co: &LuaThread) {
+    pub(crate) fn stop_waiting(&self, co: &LuaThread) {
         if let Some(task) = self.tasks.borrow_mut().remove(&co.to_pointer()) {
             task.abort();
         }
@@ -109,7 +60,7 @@ impl ScriptRuntime {
         let mut answer = answer;
 
         loop {
-            let args = answer.into_lua(&self.lua)?;
+            let args = answer(&self.lua)?;
             let request: LuaValue = co.resume(args)?;
 
             if co.status() == LuaThreadStatus::Finished {
@@ -124,21 +75,5 @@ impl ScriptRuntime {
                 None => return Ok(()),
             }
         }
-    }
-
-    // Stops what `target` waits on and closes it. An answer already queued for it is dropped when
-    // its turn comes, and a save goes on: a file is never left half written.
-    pub(crate) fn cancel(&self, co: &LuaThread, target: LuaThread) -> LuaResult<()> {
-        if *co == target {
-            return Err(LuaError::runtime("cancel: a coroutine can't cancel itself"));
-        }
-        self.host.stop_waiting(&target);
-        let library: LuaTable = self.lua.globals().get("coroutine")?;
-        let close: LuaFunction = library.get("close")?;
-        close.call::<LuaMultiValue>(&target)?;
-        if self.host.main.borrow().as_ref() == Some(&target) {
-            self.host.done.set(true);
-        }
-        Ok(())
     }
 }

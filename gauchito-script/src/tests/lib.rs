@@ -43,11 +43,11 @@ async fn settle(rt: &ScriptRuntime) {
 // Work the host finishes on its own: an answer to hand over, a wait it spawned, a save, a timeout.
 // A 'changed' that watches its folder waits on the world, as a key does.
 fn busy(host: &Host) -> bool {
-    let watching = host.files.watcher.borrow().as_ref().map_or(0, |watcher| watcher.watching());
+    let watching = host.watcher.borrow().as_ref().map_or(0, |watcher| watcher.watching());
 
     !host.ready.borrow().is_empty()
         || host.tasks.borrow().len() > watching
-        || host.files.writing.get() > 0
+        || host.writing.get() > 0
         || host.reader.borrow().as_ref().is_some_and(|r| r.timer.is_some())
 }
 

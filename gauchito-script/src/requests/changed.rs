@@ -1,0 +1,115 @@
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+use mlua::prelude::*;
+use tokio::sync::mpsc;
+
+use gauchito_core::disk::{self, Stamp};
+
+use super::stamp::{stamp_answer, stamp_of};
+use super::worker::worker;
+use super::{Answer, failed};
+use crate::{Host, ScriptRuntime};
+
+// Answers once the file's stamp differs from `since`, right away if it already does.
+pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
+    let path: String = request.get(2)?;
+    let since = stamp_of(request.get("since")?, "changed: since")?;
+    let host = rt.host.clone();
+    let waiting = co.clone();
+
+    rt.host.work(&waiting, async move {
+        let answer = changed(&host, path, since).await;
+        host.answer(co, answer);
+    });
+
+    Ok(None)
+}
+
+impl Host {
+    pub(crate) fn recheck(&self) {
+        self.changes.notify_waiters();
+    }
+}
+
+// Waits until the stamp differs from `since`, looking again on every change. The look is under the
+// folder's lock, as a write moves the file aside for a moment, and it is armed before the look, so a
+// change during it is never missed. A write's own answer goes out before anyone hears of it: while
+// one is in flight this waits, and its end wakes it. A path it can't stat keeps waiting.
+async fn changed(host: &Rc<Host>, path: String, since: Option<Stamp>) -> Answer {
+    let real = match worker(move || disk::resolve(Path::new(&path))).await {
+        Ok(real) => real,
+        Err(e) => return failed(e),
+    };
+    let _watching = match Watching::new(host, &real) {
+        Ok(watching) => watching,
+        Err(e) => return failed(e.to_string()),
+    };
+
+    loop {
+        let mut change = std::pin::pin!(host.changes.notified());
+        change.as_mut().enable();
+
+        let looked = real.clone();
+        let now = worker(move || disk::locked(&looked, || disk::stamp(&looked))).await;
+
+        if let Ok(now) = now
+            && now != since
+            && host.writing.get() == 0
+        {
+            return stamp_answer(now);
+        }
+
+        change.await;
+    }
+}
+
+// The file's folder is watched while this lives, so a 'cancel' that drops the wait stops it too.
+struct Watching {
+    host: Rc<Host>,
+    dir: PathBuf,
+}
+
+impl Watching {
+    fn new(host: &Rc<Host>, path: &Path) -> LuaResult<Watching> {
+        let dir = path.parent().unwrap_or(path).to_path_buf();
+        let mut watcher = host.watcher.borrow_mut();
+
+        if watcher.is_none() {
+            *watcher = Some(start_watcher(host.clone())?);
+        }
+
+        if let Some(watcher) = watcher.as_mut() {
+            watcher.watch(&dir).map_err(LuaError::external)?;
+        }
+
+        // From here the 'changed' waits on the world, and whoever waits for work in flight hears it.
+        host.wake.notify_one();
+
+        Ok(Watching { host: host.clone(), dir })
+    }
+}
+
+impl Drop for Watching {
+    fn drop(&mut self) {
+        if let Some(watcher) = self.host.watcher.borrow_mut().as_mut() {
+            watcher.unwatch(&self.dir);
+        }
+    }
+}
+
+// The watcher tells from a thread of its own; the news crosses to this thread through a channel.
+fn start_watcher(host: Rc<Host>) -> LuaResult<disk::Watcher> {
+    let (changes, mut rx) = mpsc::unbounded_channel();
+    let watcher = disk::Watcher::new(move || {
+        // Fails only once the runtime is gone, and then nobody listens.
+        let _ = changes.send(());
+    })
+    .map_err(LuaError::external)?;
+    tokio::task::spawn_local(async move {
+        while rx.recv().await.is_some() {
+            host.recheck();
+        }
+    });
+    Ok(watcher)
+}
