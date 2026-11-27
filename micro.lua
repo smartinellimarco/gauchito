@@ -202,8 +202,8 @@ do
 end
 
 -- A linear undo history over one buffer and one selection. Edits go through `edit` and pile up in
--- an open step until `commit`: the versions of its batches. Undoing a step applies the inverse of its
--- batches and keeps the version of that undo, so redoing it is the inverse of the undo. A step
+-- an open step until `commit`: the versions of its batches. Undoing a step undoes its batches and
+-- keeps the version of that undo, so redoing it is the undo of the undo. A step
 -- restores the selection it started from on undo, and the one it ended with on redo.
 --
 -- `index` is how many steps are applied, and `open` the step still collecting edits, if any.
@@ -227,7 +227,7 @@ do
     -- The version of the batch that undoes `versions`, in a list that is empty when nothing changes.
     local function revert(buf, versions)
         if #versions == 0 then return {} end
-        return { buf:apply(buf:inverse(versions)) }
+        return { buf:undo(versions) }
     end
 
     -- `changes` are { from, to, text } over the text before any of them, in any order, by `by` (a

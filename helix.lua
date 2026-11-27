@@ -495,8 +495,8 @@ end
 -- An undo tree over one buffer and one selection, as Helix keeps one (helix-core/src/history.rs).
 -- Edits go through `edit` and pile up in an open step until `commit`, which makes the step a node:
 -- the versions of its batches, its parent, and when it was made. A node's `last` child is where redo
--- goes. Undoing a node applies the inverse of its batches and keeps the version of that undo, so
--- redoing it is the inverse of the undo. A node restores the selection its step started from on
+-- goes. Undoing a node undoes its batches and keeps the version of that undo, so redoing it is
+-- the undo of the undo. A node restores the selection its step started from on
 -- undo, and the one it ended with on redo; going back to a node gives back its exact text, so plain
 -- numbers hold.
 --
@@ -524,7 +524,7 @@ do
     -- The version of the batch that undoes `versions`, in a list that is empty when nothing changes.
     local function revert(buf, versions)
         if #versions == 0 then return {} end
-        return { buf:apply(buf:inverse(versions)) }
+        return { buf:undo(versions) }
     end
 
     -- `changes` are { from, to, text } over the text before any of them, in any order, by `by` (a
