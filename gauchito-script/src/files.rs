@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use mlua::prelude::*;
 use notify::Watcher;
-use tokio::sync::{Mutex, mpsc};
+use tokio::sync::{Notify, mpsc};
 
 use gauchito_core::disk::{self, Stamp};
 use gauchito_core::text_from_utf8;
@@ -16,43 +16,58 @@ use crate::{Answer, Host, ScriptRuntime};
 #[derive(Default)]
 pub(crate) struct Files {
     pub(crate) writing: Cell<usize>,
-    // Who waits on 'changed', for which real path, and the stamp it already knows.
-    changing: RefCell<Vec<(LuaThread, PathBuf, Option<Stamp>)>>,
+    changing: RefCell<Vec<Waiting>>,
+    asked: Cell<u64>,
+    // Rechecks asked while one runs fold into one more round.
+    rounds: Notify,
     watched: RefCell<HashMap<PathBuf, usize>>,
-    turns: RefCell<HashMap<PathBuf, Rc<Mutex<()>>>>,
     watcher: RefCell<Option<notify::RecommendedWatcher>>,
 }
 
+// Who waits on 'changed', for which real path, and the stamp it already knows.
+struct Waiting {
+    id: u64,
+    co: LuaThread,
+    path: PathBuf,
+    since: Option<Stamp>,
+}
+
 impl Host {
-    // A path whose turn is held is in the middle of a read or a write, and a write moves the file
-    // aside for a moment; whoever holds the turn rechecks when it lets go.
     fn recheck(&self) {
-        let waiting = std::mem::take(&mut *self.files.changing.borrow_mut());
-        for (co, path, since) in waiting {
-            let now = match self.turn(&path).try_lock() {
-                Ok(_turn) => disk::stamp(&path).ok(),
-                Err(_) => None,
-            };
-            match now {
-                Some(now) if now != since => {
-                    self.unwatch(&path);
-                    self.answer(co, Answer::Stamp(now));
-                }
-                _ => self.files.changing.borrow_mut().push((co, path, since)),
-            }
-        }
+        self.files.rounds.notify_one();
     }
 
-    fn turn(&self, path: &Path) -> Rc<Mutex<()>> {
-        self.files.turns.borrow_mut().entry(path.to_path_buf()).or_default().clone()
+    // The wait leaves its task for the list, where a 'cancel' finds it through `stop_watching`, and
+    // whoever waits for the work in flight hears that this one is done.
+    fn wait_on(&self, co: LuaThread, path: PathBuf, since: Option<Stamp>) {
+        let id = self.files.asked.get() + 1;
+
+        self.tasks.borrow_mut().remove(&co.to_pointer());
+        self.files.asked.set(id);
+        self.files.changing.borrow_mut().push(Waiting { id, co, path, since });
+        self.recheck();
+        self.wake.notify_one();
+    }
+
+    // Only those still waiting since the round began: one that asked again knows a newer stamp.
+    fn answer_changed(&self, id: u64, now: Option<Stamp>) {
+        let mut changing = self.files.changing.borrow_mut();
+        let Some(at) = changing.iter().position(|waiting| waiting.id == id && waiting.since != now) else {
+            return;
+        };
+        let waiting = changing.swap_remove(at);
+
+        drop(changing);
+        self.unwatch(&waiting.path);
+        self.answer(waiting.co, Answer::Stamp(now));
     }
 
     pub(crate) fn stop_watching(&self, co: &LuaThread) {
         let mut changing = self.files.changing.borrow_mut();
-        if let Some(at) = changing.iter().position(|(waiting, ..)| waiting == co) {
-            let (_, path, _) = changing.swap_remove(at);
+        if let Some(at) = changing.iter().position(|waiting| waiting.co == *co) {
+            let waiting = changing.swap_remove(at);
             drop(changing);
-            self.unwatch(&path);
+            self.unwatch(&waiting.path);
         }
     }
 
@@ -78,19 +93,43 @@ pub(crate) async fn worker<T: Send + 'static>(
     tokio::task::spawn_blocking(work).await.map_err(|e| e.to_string()).and_then(|done| done.map_err(|e| e.to_string()))
 }
 
-impl ScriptRuntime {
-    // The watcher reports real paths, and a symlink and its target must wait in the same line.
-    // Resolved when asked, so requests reach the file's turn in the order they were made.
-    fn real(&self, co: &LuaThread, path: &str) -> Option<PathBuf> {
-        match disk::resolve(Path::new(path)) {
-            Ok(real) => Some(real),
-            Err(e) => {
-                self.host.answer(co.clone(), Answer::Failed(e.to_string()));
-                None
-            }
+// One round at a time, so a round that began before a change never answers after one that began after
+// it. The stamps are read under the folder's lock, as a write moves the file aside for a moment. A
+// write's own answer goes out before anyone hears of it: its end asks for the round that answers.
+async fn rechecking(host: Rc<Host>) {
+    loop {
+        host.files.rounds.notified().await;
+
+        let asked: Vec<(u64, PathBuf)> =
+            host.files.changing.borrow().iter().map(|waiting| (waiting.id, waiting.path.clone())).collect();
+        let Ok(stamps) = worker(move || Ok(stamps_now(asked))).await else {
+            continue;
+        };
+
+        if host.files.writing.get() > 0 {
+            continue;
+        }
+
+        for (id, now) in stamps {
+            host.answer_changed(id, now);
+        }
+    }
+}
+
+// A path it can't stat keeps waiting.
+fn stamps_now(asked: Vec<(u64, PathBuf)>) -> Vec<(u64, Option<Stamp>)> {
+    let mut stamps = Vec::new();
+
+    for (id, path) in asked {
+        if let Ok(now) = disk::locked(&path, || disk::stamp(&path)) {
+            stamps.push((id, now));
         }
     }
 
+    stamps
+}
+
+impl ScriptRuntime {
     pub async fn writes_done(&self) {
         while self.host.files.writing.get() > 0 {
             self.woken().await;
@@ -99,29 +138,22 @@ impl ScriptRuntime {
 
     // With `buffer`, the text comes back as a buffer made on the worker, and never crosses into Lua.
     pub(crate) fn wait_read(&self, co: LuaThread, path: String, buffer: bool) {
-        let Some(real) = self.real(&co, &path) else {
-            return;
-        };
         let host = self.host.clone();
         let waiting = co.clone();
         self.host.work(&waiting, async move {
-            let read = {
-                let turn = host.turn(&real);
-                let _turn = turn.lock().await;
-                worker(move || {
-                    let (bytes, stamp) = disk::locked(&real, || disk::read(&real))?;
-                    let text = if buffer { Some(text_from_utf8(&bytes)?) } else { None };
-                    Ok((bytes, text, stamp))
-                })
-                .await
-            };
+            let read = worker(move || {
+                let real = disk::resolve(Path::new(&path))?;
+                let (bytes, stamp) = disk::locked(&real, || disk::read(&real))?;
+                let text = if buffer { Some(text_from_utf8(&bytes)?) } else { None };
+                Ok((bytes, text, stamp))
+            })
+            .await;
             let answer = match read {
                 Ok((_, Some(text), stamp)) => Answer::Opened(text, stamp),
                 Ok((bytes, None, stamp)) => Answer::Read(bytes, stamp),
                 Err(e) => Answer::Failed(e),
             };
             host.answer(co, answer);
-            host.recheck();
         });
     }
 
@@ -147,23 +179,17 @@ impl ScriptRuntime {
         force: bool,
         parents: bool,
     ) {
-        let Some(real) = self.real(&co, &path) else {
-            return;
-        };
         let host = self.host.clone();
         host.files.writing.set(host.files.writing.get() + 1);
         tokio::task::spawn_local(async move {
-            let written = {
-                let turn = host.turn(&real);
-                let _turn = turn.lock().await;
-                worker(move || {
-                    if parents {
-                        disk::make_folder(&real)?;
-                    }
-                    disk::locked(&real, || disk::save(&real, &text.chunks(), expected, force))
-                })
-                .await
-            };
+            let written = worker(move || {
+                let real = disk::resolve(Path::new(&path))?;
+                if parents {
+                    disk::make_folder(&real)?;
+                }
+                disk::locked(&real, || disk::save(&real, &text.chunks(), expected, force))
+            })
+            .await;
             host.files.writing.set(host.files.writing.get() - 1);
             let answer = match written {
                 Ok(stamp) => Answer::Stamp(Some(stamp)),
@@ -175,25 +201,21 @@ impl ScriptRuntime {
         });
     }
 
-    // Waits only for a read or a write already on the file's turn, so it never answers mid-write.
+    // Under the folder's lock, so it never answers in the middle of a write.
     pub(crate) fn wait_stat(&self, co: LuaThread, path: String) {
-        let Some(real) = self.real(&co, &path) else {
-            return;
-        };
         let host = self.host.clone();
         let waiting = co.clone();
         self.host.work(&waiting, async move {
-            let stamp = {
-                let turn = host.turn(&real);
-                let _turn = turn.lock().await;
-                worker(move || disk::stamp(&real)).await
-            };
+            let stamp = worker(move || {
+                let real = disk::resolve(Path::new(&path))?;
+                disk::locked(&real, || disk::stamp(&real))
+            })
+            .await;
             let answer = match stamp {
                 Ok(stamp) => Answer::Stamp(stamp),
                 Err(e) => Answer::Failed(e),
             };
             host.answer(co, answer);
-            host.recheck();
         });
     }
 
@@ -211,16 +233,23 @@ impl ScriptRuntime {
         });
     }
 
-    // Answers once the file's stamp differs from `since`, right away if it already does.
+    // Answers once the file's stamp differs from `since`, right away if it already does. The watcher
+    // reports real paths, so the wait is on the real one.
     pub(crate) fn wait_changed(&self, co: LuaThread, path: String, since: Option<Stamp>) {
-        let Some(real) = self.real(&co, &path) else {
-            return;
-        };
-        if let Err(e) = watch(&self.host, &real) {
-            return self.host.answer(co, Answer::Failed(e.to_string()));
-        }
-        self.host.files.changing.borrow_mut().push((co, real, since));
-        self.host.recheck();
+        let host = self.host.clone();
+        let waiting = co.clone();
+        self.host.work(&waiting, async move {
+            let real = match worker(move || disk::resolve(Path::new(&path))).await {
+                Ok(real) => real,
+                Err(e) => return host.answer(co, Answer::Failed(e)),
+            };
+
+            if let Err(e) = watch(&host, &real) {
+                return host.answer(co, Answer::Failed(e.to_string()));
+            }
+
+            host.wait_on(co, real, since);
+        });
     }
 }
 
@@ -263,6 +292,7 @@ fn start_watcher(host: Rc<Host>) -> LuaResult<notify::RecommendedWatcher> {
         let _ = events.send(event);
     })
     .map_err(LuaError::external)?;
+    tokio::task::spawn_local(rechecking(host.clone()));
     tokio::task::spawn_local(async move {
         while rx.recv().await.is_some() {
             host.recheck();

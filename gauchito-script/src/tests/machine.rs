@@ -54,6 +54,7 @@ struct Op {
     stamp: Option<Option<u16>>,
     read: Option<(u16, bool)>,
     was: Who,
+    locked: bool,
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
@@ -80,7 +81,6 @@ struct World {
     next: u16,
     outsider: u8,
     fails: u8,
-    lock: Option<usize>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -127,7 +127,6 @@ enum Answer {
 
 #[derive(Clone, Copy)]
 struct Design {
-    turn: bool,
     recheck: bool,
     saved_snapshot: bool,
     restore: bool,
@@ -135,14 +134,13 @@ struct Design {
     stamp_before_read: bool,
     stamp_through_handle: bool,
     reported: bool,
-    changed_takes_turn: bool,
-    recheck_after_turn: bool,
+    changed_waits_for_writes: bool,
+    recheck_after_write: bool,
     remove_partial: bool,
     lock: bool,
 }
 
 const BUILT: Design = Design {
-    turn: true,
     recheck: true,
     saved_snapshot: true,
     restore: true,
@@ -150,8 +148,8 @@ const BUILT: Design = Design {
     stamp_before_read: true,
     stamp_through_handle: true,
     reported: true,
-    changed_takes_turn: true,
-    recheck_after_turn: true,
+    changed_waits_for_writes: true,
+    recheck_after_write: true,
     remove_partial: true,
     lock: true,
 };
@@ -190,7 +188,6 @@ impl Model {
             next: 1,
             outsider: 0,
             fails: 0,
-            lock: None,
         }
     }
 
@@ -213,10 +210,7 @@ impl Model {
                 out.push(Action::Reload(p));
             }
             for (i, op) in peer.ops.iter().enumerate() {
-                if self.design.turn && i > 0 {
-                    break;
-                }
-                if op.snap.is_some() && w.lock.is_some_and(|l| l != p) {
+                if op.snap.is_some() && !op.locked && held(w) {
                     continue;
                 }
                 out.push(Action::Step(p, i, false));
@@ -281,8 +275,8 @@ impl Model {
             }
             Action::Step(p, i, fail) => answer = self.step(&mut w, p, i, fail, &mut broken),
             Action::Ask(p) => {
-                let busy = !w.peers[p].ops.is_empty();
-                if reportable(self, &w, p) && !(self.design.changed_takes_turn && busy) {
+                let busy = saving(&w.peers[p]);
+                if reportable(self, &w, p) && !(self.design.changed_waits_for_writes && busy) {
                     self.report(&mut w, p, &mut broken);
                 } else {
                     w.peers[p].asking = true;
@@ -290,8 +284,8 @@ impl Model {
             }
             Action::Event(p) => {
                 w.peers[p].pending = false;
-                let busy = !w.peers[p].ops.is_empty();
-                if !(self.design.changed_takes_turn && busy) && reportable(self, &w, p) {
+                let busy = saving(&w.peers[p]);
+                if !(self.design.changed_waits_for_writes && busy) && reportable(self, &w, p) {
                     self.report(&mut w, p, &mut broken);
                     w.peers[p].asking = false;
                 }
@@ -334,8 +328,8 @@ impl Model {
                 return None;
             }
         }
-        if d.lock && w.lock.is_none() {
-            w.lock = Some(p);
+        if d.lock && !o.locked {
+            o.locked = true;
             w.peers[p].ops[i] = o;
             return None;
         }
@@ -476,9 +470,8 @@ impl Model {
     }
 
     fn end(&self, w: &mut World, p: usize, i: usize, answer: Answer) -> Option<Answer> {
-        w.peers[p].ops.remove(i);
-        w.lock = None;
-        if self.design.recheck_after_turn {
+        let op = w.peers[p].ops.remove(i);
+        if self.design.recheck_after_write && op.save {
             w.peers[p].pending = true;
         }
         Some(answer)
@@ -588,7 +581,29 @@ fn snap(p: &Peer) -> Snap {
 }
 
 fn op(save: bool, force: bool, step: Step, snap: Option<Snap>) -> Op {
-    Op { save, force, step, snap, backup: None, ino: None, wrote: None, stamp: None, read: None, was: Who::Outsider }
+    Op {
+        save,
+        force,
+        step,
+        snap,
+        backup: None,
+        ino: None,
+        wrote: None,
+        stamp: None,
+        read: None,
+        was: Who::Outsider,
+        locked: false,
+    }
+}
+
+// The folder's lock, which every op of every peer takes.
+fn held(w: &World) -> bool {
+    w.peers.iter().flat_map(|p| &p.ops).any(|o| o.locked)
+}
+
+// What the host counts in `writing`: a reported change waits for these to answer first.
+fn saving(p: &Peer) -> bool {
+    p.ops.iter().any(|o| o.save)
 }
 
 fn reportable(m: &Model, w: &World, p: usize) -> bool {
@@ -628,7 +643,7 @@ type Decision = (&'static str, fn(&mut Design), Rule);
 #[test]
 fn every_decision_is_needed() {
     let cases: [Decision; 11] = [
-        ("turn", |d| d.turn = false, Rule::HalfRead),
+        ("lock", |d| d.lock = false, Rule::HalfRead),
         ("recheck", |d| d.recheck = false, Rule::Lost),
         ("saved_snapshot", |d| d.saved_snapshot = false, Rule::Stale),
         ("restore", |d| d.restore = false, Rule::NotWhole),
@@ -636,8 +651,8 @@ fn every_decision_is_needed() {
         ("stamp_before_read", |d| d.stamp_before_read = false, Rule::Stale),
         ("stamp_through_handle", |d| d.stamp_through_handle = false, Rule::Stale),
         ("reported", |d| d.reported = false, Rule::Spin),
-        ("changed_takes_turn", |d| d.changed_takes_turn = false, Rule::OwnReported),
-        ("recheck_after_turn", |d| d.recheck_after_turn = false, Rule::Silent),
+        ("changed_waits_for_writes", |d| d.changed_waits_for_writes = false, Rule::OwnReported),
+        ("recheck_after_write", |d| d.recheck_after_write = false, Rule::Silent),
         ("remove_partial", |d| d.remove_partial = false, Rule::HalfRead),
     ];
     for (name, change, rule) in cases {
@@ -654,13 +669,6 @@ const PEERS: Model = Model { peers: 2, budget: [1, 1, 0, 1], outsider: 0, fails:
 fn two_peers_keep_every_rule() {
     let found = PEERS.check();
     assert!(found.is_empty(), "{}", show(&found));
-}
-
-#[test]
-fn two_peers_without_the_lock_read_a_half_written_file() {
-    let design = Design { lock: false, ..BUILT };
-    let found = Model { design, ..PEERS }.check();
-    assert!(rules(&found).contains(&Rule::HalfRead), "{}", show(&found));
 }
 
 // The config side of a peer: the file module a config keeps, driven one command at a time.

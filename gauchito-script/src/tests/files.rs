@@ -174,24 +174,27 @@ fn a_write_still_writing_when_the_config_returns_is_waited_for() {
 }
 
 #[test]
-fn writes_and_reads_of_one_file_take_turns_in_the_order_asked() {
+fn writes_and_reads_asked_at_once_never_see_each_other_halfway() {
     run(async {
-        let dir = scratch_dir("turns");
+        let dir = scratch_dir("at-once");
         let path = dir.join("twice.txt");
-        let (rt, _keys) = runtime(vec![path.display().to_string()]);
+        let first = "first\n".repeat(100_000);
+        let second = "second\n".repeat(100_000);
+        let (rt, _keys) = runtime(vec![path.display().to_string(), first.clone(), second.clone()]);
         boot(
             &rt,
             r#"
                 return function()
                     local path = gauchito.argv[1]
                     coroutine.yield(coroutine.create(function()
-                        first = coroutine.yield({ 'write', path, 'first\n', force = true })
+                        first = coroutine.yield({ 'write', path, gauchito.argv[2], force = true })
                     end))
                     coroutine.yield(coroutine.create(function()
-                        second = coroutine.yield({ 'write', path, 'second\n', force = true })
+                        second = coroutine.yield({ 'write', path, gauchito.argv[3], force = true })
                     end))
                     coroutine.yield(coroutine.create(function()
-                        read = coroutine.yield({ 'read', path })
+                        local bytes, err = coroutine.yield({ 'read', path })
+                        read = bytes or err
                     end))
                     while not (first and second and read) do coroutine.yield({ 'sleep', 10 }) end
                 end
@@ -200,13 +203,15 @@ fn writes_and_reads_of_one_file_take_turns_in_the_order_asked() {
         .unwrap();
         until_done(&rt).await;
         assert_eq!(rt.error(), None);
-        assert_eq!(eval::<String>(&rt, "return read"), "second\n");
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "second\n");
+        let read = eval::<String>(&rt, "return read");
+        assert!([first.as_str(), second.as_str(), "missing"].contains(&read.as_str()), "read {} bytes", read.len());
+        let on_disk = std::fs::read_to_string(&path).unwrap();
+        assert!(on_disk == first || on_disk == second, "{} bytes on disk", on_disk.len());
     })
 }
 
 #[test]
-fn a_read_waits_for_a_write_in_flight() {
+fn a_read_during_a_write_sees_the_file_whole_before_or_after() {
     run(async {
         let dir = scratch_dir("read-during-write");
         let path = dir.join("big.txt");
@@ -231,7 +236,8 @@ fn a_read_waits_for_a_write_in_flight() {
         .unwrap();
         until_done(&rt).await;
         assert_eq!(rt.error(), None);
-        assert_eq!(eval::<usize>(&rt, "return #read"), text.len() + 1);
+        let read = eval::<String>(&rt, "return read");
+        assert!(read == text || read == format!("x{text}"), "read {} bytes", read.len());
     })
 }
 
@@ -273,6 +279,7 @@ fn stat_never_sees_a_write_halfway() {
                 return function()
                     local path = gauchito.argv[1]
                     local bytes, stamp = coroutine.yield({ 'read', path })
+                    before = stamp
                     coroutine.yield(coroutine.create(function()
                         coroutine.yield({ 'sleep', 1 })
                         seen = coroutine.yield({ 'stat', path })
@@ -285,7 +292,7 @@ fn stat_never_sees_a_write_halfway() {
         .unwrap();
         until_done(&rt).await;
         assert_eq!(rt.error(), None);
-        assert!(eval::<bool>(&rt, "return seen == written"));
+        assert!(eval::<bool>(&rt, "return seen == written or seen == before"));
     })
 }
 

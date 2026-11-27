@@ -112,8 +112,10 @@ between; `stat` only when you ask.
 
 ## File locking
 
-Each read and write holds a lock on the file's folder while it touches the disk, so two `gau`
-processes working on the same file take turns, and a read never sees another `gau`'s write halfway.
+Each read and write holds a lock on the file's folder while it touches the disk, so reads and writes
+of one file go one at a time, from this `gau` or another, and a read never sees a write halfway.
+Two coroutines that ask at once are answered in any order, as two programs would be; to keep an
+order, ask from one coroutine.
 Other programs don't take part: the lock only binds programs that ask for it. What protects you
 from them is `expected`, which refuses to write over a change you haven't seen, and the write
 itself, which never leaves a half-written file.

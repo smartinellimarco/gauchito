@@ -533,8 +533,9 @@ function Frame:draw() end
 --- Answers the file's bytes and its stamp. The bytes are as they are on disk; whether they are text
 --- is `gauchito.buf.new`'s call.
 ---
---- Fails with `missing`, `is not a file`, or the system's message. Reads and writes of one file
---- take turns, in the order asked, so a read never sees a write halfway.
+--- Fails with `missing`, `is not a file`, or the system's message. Reads and writes of one folder
+--- take its lock one at a time, so a read never sees a write halfway. Two coroutines that ask at
+--- once are answered in any order; to keep an order, ask from one coroutine.
 ---
 --- With `buffer = true` it answers a buffer made from the bytes instead, and fails with `not utf-8`
 --- too, so opening a file never copies its text into Lua.
