@@ -1,5 +1,10 @@
 ---@meta
 
+-- Two errors can come from any call and aren't repeated below: `position N is not a char
+-- boundary`, for a position inside a char, and `bad argument #N to ...`, for a
+-- value of the wrong type or a negative number where a position, a count or a size goes. An error
+-- raised by a request stops the coroutine that yielded it.
+
 --- A key press.
 ---
 --- | `code` | `ch` |
@@ -41,8 +46,8 @@
 ---@field w integer width in cells
 ---@field h integer height in cells
 
---- The process got `SIGTERM` (`term`) or `SIGHUP` (`hup`). gau keeps running until the config
---- returns, so a config that ignores it never quits on a signal.
+--- The process got `SIGTERM` (`term`), or `SIGHUP` (`hup`) because the terminal closed. gau keeps
+--- running until the config returns, so a config that ignores it never quits on a signal.
 ---@class gauchito.Signal
 ---@field kind "signal"
 ---@field name "term" | "hup"
@@ -81,10 +86,12 @@
 ---@field primary integer index into `ranges`
 local Selection = {}
 
---- Replaces every range. Positions must sit on char boundaries, or it is an error. The ranges are
---- normalized like `ranges` reads them, and `primary` follows the range that holds it.
+--- Replaces every range. The ranges are normalized like `ranges` reads them, and `primary` follows
+--- the range that holds it.
+---
+--- Errors: `sel:set: at least one range required`.
 ---@param ranges gauchito.Range[] at least one
----@param primary? integer index into `ranges`, 1 when left out
+---@param primary? integer index into `ranges`, 1 when left out, clamped to the list
 function Selection:set(ranges, primary) end
 
 --- Replace bytes `p` to `q` with `text`. An insert has `p == q`, a delete has `text == ''`.
@@ -102,8 +109,8 @@ function Selection:set(ranges, primary) end
 --- belongs to its buffer: another buffer's version is an error wherever one is asked for.
 ---@class gauchito.Version
 
---- Text, the positions that live on it, and a version. A buffer has no path: which file it came
---- from is the config's business.
+--- Text, the positions that live on it, and a version. A buffer has no path: the config tracks
+--- which file it came from.
 ---
 --- Every position is a byte offset from 0. A position that falls inside a char is an error. Lines
 --- count from 0, and a text that ends with a line break has an empty last line a cursor can stand
@@ -119,11 +126,12 @@ local Buffer = {}
 ---
 --- Every position on the buffer holds on to a byte: a left one to the byte before it, a right one to
 --- the byte after it, and a cursor as a left one. Text put in exactly at a position goes after a left
---- one and before a right one; a cursor of `by` that a splice lands on goes after what it put in.
---- A position whose byte is deleted sits where that byte was, until an undo brings it back.
+--- one and before a right one; a cursor of `by` that a splice lands on goes after what it put in. A
+--- position whose byte is deleted sits where that byte was, until an undo brings it back.
 ---
---- The version moves once, unless `splices` is empty. Every batch goes in the buffer's log, which
---- `undo` and `map` read and `forget` trims.
+--- The version moves once, unless `splices` is empty. `undo` and `map` take versions.
+---
+--- Errors: `buf:apply: the splices of a batch overlap`.
 ---
 --- ```lua
 --- local head = sel.ranges[sel.primary].head
@@ -134,13 +142,15 @@ local Buffer = {}
 ---@return gauchito.Version? version of the batch, nil when `splices` is empty
 function Buffer:apply(splices, by) end
 
---- Takes out the batches of `versions` from the text as it is now, in one batch. Anything edited
---- since stays: what someone else typed inside a range of these batches is kept, what they already
---- deleted is skipped, and where both put text at one spot, this goes first. Text these batches cut
---- comes back with the pins it had, a mark's ends included. Any batch can be undone, a reload's or
---- another selection's too; which ones is the config's call.
+--- Takes the batches of `versions` out of the text as it is now, in one batch. Anything edited since
+--- stays: what someone else typed inside these batches is kept, and what they deleted stays deleted.
+--- Text these batches cut comes back with every selection and mark end it had. Any batch can be
+--- undone, a reload's or another selection's too; the config chooses which.
 ---
 --- An undo is a batch like any other, so a redo is the undo of the undo.
+---
+--- Errors: `buf:undo: a version of another buffer`; `buf:undo: that version was forgotten`;
+--- `buf:undo: the version a buffer starts at has no batch`.
 ---
 --- ```lua
 --- local v = buf:apply(splices, sel)
@@ -151,15 +161,27 @@ function Buffer:apply(splices, by) end
 ---@return gauchito.Version? version of the undo, nil when `versions` is empty
 function Buffer:undo(versions) end
 
---- Where `pos` at version `v` is now, carried by every batch since as a pin with that gravity.
+--- Where `pos` at version `v` is now, moved by every batch since. `gravity` says where it goes when
+--- text came in exactly at it: `'left'` before the text, `'right'` after it.
+---
+--- Errors: `buf:map: gravity is 'left' or 'right', not '...'`; `buf:map: a version of another
+--- buffer`; `buf:map: that version was forgotten`.
+---
+--- ```lua
+--- local v = buf.version
+--- buf:apply({ gauchito.splice.new(0, 0, '¡') })
+--- buf:map(10, v, 'right') -- 12
+--- ```
 ---@param pos integer
 ---@param v gauchito.Version
 ---@param gravity 'left'|'right'
 ---@return integer
 function Buffer:map(pos, v, gravity) end
 
---- Drops the log up to `v`, included. `map` from `v` still works; `undo` of `v` or anything
---- before it is an error from then on.
+--- Says the batches up to `v`, included, will never be undone. `map` from `v` still works; `undo` of
+--- `v` or anything before it is an error from then on.
+---
+--- Errors: `buf:forget: a version of another buffer`.
 ---@param v gauchito.Version
 function Buffer:forget(v) end
 
@@ -194,7 +216,7 @@ function Buffer:line_count() end
 function Buffer:char(pos) end
 
 --- The text from `from` to `to`. Both are clamped to the text, so `buf:slice(0, buf:len())` is the
---- whole text.
+--- whole text. This copies it into Lua; a request that takes text takes the buffer itself.
 ---@param from integer
 ---@param to integer
 ---@return string
@@ -210,7 +232,7 @@ function Buffer:line(n) end
 ---@return integer
 function Buffer:bol(n) end
 
---- Where line `n` ends, before its line break.
+--- Where line `n` ends, before its line break. Past the last line, where the last line ends.
 ---@param n integer
 ---@return integer
 function Buffer:eol(n) end
@@ -251,14 +273,14 @@ function Buffer:line_start_of(pos) end
 ---@return integer
 function Buffer:line_end_of(pos) end
 
---- The first char of the line that isn't whitespace, or the end of the line.
+--- The first char of the line that isn't a space or a tab, or the end of the line.
 ---@param pos integer
 ---@return integer
 function Buffer:first_non_ws(pos) end
 
---- The class of the char at `pos`: `eol` for `\n` and `\r`, `whitespace`, `word` for letters,
---- digits and the chars in `word`, like zsh's WORDCHARS, and `punct` for the rest. At or past the
---- end, `eol`.
+--- The class of the char at `pos`: `eol` for `\n` and `\r`, `whitespace` for spaces and tabs,
+--- `word` for letters, digits and the chars in `word`, like zsh's WORDCHARS, and `punct` for the
+--- rest. At or past the end, `eol`.
 ---
 --- ```lua
 --- buf:char_class(pos, '_')
@@ -269,14 +291,19 @@ function Buffer:first_non_ws(pos) end
 function Buffer:char_class(pos, word) end
 
 --- The screen column of `byte` on its line, with tabs `tw` wide. A byte inside a grapheme gives
---- the column where the grapheme starts.
+--- the column where the grapheme starts. `buf:col_of(1, 4)` on `'\tab'` is 4.
+---
+--- Errors: `tab width must be at least 1`.
 ---@param byte integer
 ---@param tw integer at least 1
 ---@return integer
 function Buffer:col_of(byte, tw) end
 
 --- The byte on screen column `col` of line `n`, with tabs `tw` wide. A column inside a wide char
---- or a tab gives the byte of that char; a column past the end gives the end of the line.
+--- or a tab gives the byte of that char; a column past the end gives the end of the line, and a
+--- line past the last one means the last.
+---
+--- Errors: `tab width must be at least 1`.
 ---@param n integer
 ---@param col integer
 ---@param tw integer at least 1
@@ -299,10 +326,11 @@ function Buffer:indent() end
 --- every buffer, since nobody can read them any more.
 ---@class gauchito.Namespace
 
---- A mark to make. By default it doesn't grow: text typed at either edge stays out. `gravity` says
---- where each end goes when text comes in exactly at it, `'left'` before the text and `'right'`
---- after it, so `{ 'left', 'right' }` grows. `data` is booleans, numbers, strings and tables of
---- those, copied in; anything else, or a table that holds itself, is an error.
+--- A mark to make. By default, `{ 'right', 'left' }`, it doesn't grow: text typed at either edge
+--- stays out. `gravity` says where each end goes when text comes in exactly at it, `'left'` before
+--- the text and `'right'` after it, so `{ 'left', 'right' }` grows. `data` is booleans, numbers,
+--- strings and tables of those, copied in; anything else, or a table that holds itself, is an
+--- error.
 ---@class gauchito.MarkSpec
 ---@field from integer
 ---@field to integer at least `from`
@@ -320,6 +348,10 @@ function Buffer:indent() end
 --- the wrong way makes none. An emptied mark stays, with nothing between its ends, and one that
 --- doesn't grow stays empty where its end is when text is typed into it.
 ---
+--- Errors: `buf:mark: from N is past to M`; `buf:mark: unknown gravity ..., 'left' or 'right'`;
+--- `buf:mark: data holds itself`; `buf:mark: data is booleans, numbers, strings and tables of
+--- those, not a ...`.
+---
 --- ```lua
 --- local diagnostics = gauchito.ns()
 --- buf:mark(diagnostics, { { from = 10, to = 15, data = { severity = 'error', message = 'x is nil' } } })
@@ -331,11 +363,15 @@ function Buffer:mark(ns, marks) end
 
 --- All or none: an id that isn't a live mark of `ns` is an error, since marks of a live namespace
 --- only go when the config takes them out.
+---
+--- Errors: `buf:unmark: N is not a mark of this namespace`.
 ---@param ns gauchito.Namespace
 ---@param ids integer[]
 function Buffer:unmark(ns, ids) end
 
---- The marks with `ids`, in that order. An id that isn't a live mark of `ns` is an error.
+--- The marks with `ids`, in that order.
+---
+--- Errors: `buf:marks: N is not a mark of this namespace`.
 ---@param ns gauchito.Namespace
 ---@param ids integer[]
 ---@return gauchito.Mark[]
@@ -354,9 +390,12 @@ function Buffer:clear(ns) end
 function Buffer:marks_in(ns, from, to) end
 
 --- How a cell is drawn. A color is a name (`red`, `light-blue`, `dark-gray`), `#rrggbb`, or an index
---- from 0 to 255, and `reset` is the terminal's own; an unknown one is an error. A style patches what
---- is already in the cell: a modifier set to true adds it, false takes it off, and what is left out
---- stays as drawn before, so the order of drawing is the order of the layers.
+--- from 0 to 255, and `reset` is the terminal's own. A style patches what is already in the cell: a
+--- modifier set to true adds it, false takes it off, and what is left out stays as drawn before, so
+--- the order of drawing is the order of the layers. Unknown fields are ignored.
+---
+--- Errors, wherever a style is drawn: `fg: unknown color ...` (or `bg:`); `fg: a color index is 0
+--- to 255`.
 ---@class gauchito.Style
 ---@field fg? string | integer
 ---@field bg? string | integer
@@ -390,9 +429,12 @@ function Frame:text(x, y, text, style) end
 
 --- Draws line `n` of `buf` into `w` cells from `x`, `y`, starting at screen column `col`, with tabs
 --- `tw` wide. Tabs become spaces, control chars show as `^A`, and invisible chars as their code
---- point, so every column stays honest.
+--- point, so every char takes visible room. Past the last line it draws nothing.
 ---
 --- Returns the screen `x` where byte `at` landed, or nil when `at` is left out or off the window.
+--- `at` goes on line `n`: for a position on another line it returns the x of the end of line `n`.
+---
+--- Errors: `tab width must be at least 1`.
 ---@param x integer
 ---@param y integer
 ---@param w integer
@@ -408,7 +450,7 @@ function Frame:line(x, y, w, buf, n, col, tw, spans, at) end
 --- A frame for the rect at `x`, `y`, `w` by `h` of this one, with cells counted from its corner.
 --- What falls outside the rect, or outside this frame, isn't drawn, so a pane or a popup can't
 --- spill into its neighbour. It shares the cells and the cursor of the frame it was cut from, and
---- `draw` on either draws everything.
+--- `draw` on either draws everything. Its `w` and `h` are what was asked, even past the edge.
 ---@param x integer
 ---@param y integer
 ---@param w integer
@@ -424,21 +466,26 @@ function Frame:clear() end
 ---@param style gauchito.Style
 function Frame:style(style) end
 
---- Where the terminal cursor shows, and its shape. Without it the cursor is hidden, and so it is
---- when it falls where this frame doesn't show.
+--- Where the terminal cursor shows, and its shape. The last call wins, across a frame and its
+--- regions. Without it the cursor is hidden, and so it is when it falls where this frame doesn't
+--- show.
+---
+--- Errors: `unknown cursor shape: ...`.
 ---@param x integer
 ---@param y integer
 ---@param shape "block" | "bar" | "underline"
 function Frame:cursor(x, y, shape) end
 
---- Puts the whole frame on screen, the regions cut from it too, now. It doesn't yield.
+--- Puts the whole frame on screen, the regions cut from it too, now, sending only the cells that
+--- changed. It doesn't yield.
 function Frame:draw() end
 
---- Waits for the next event. Only one coroutine can wait on `input` at a time; a second one is an
---- error.
+--- Waits for the next event. Only one coroutine can wait on `input` at a time.
 ---
 --- `only` takes the next event of that `kind` and leaves the others queued, in order. `timeout`
---- answers nil when no event comes in that many milliseconds.
+--- answers nil when no event comes in that many milliseconds; with 0 and nothing queued, at once.
+---
+--- Errors: `input: another coroutine is reading`.
 ---
 --- ```lua
 --- local key = coroutine.yield({ 'input', only = 'key', timeout = 1000 })
@@ -460,8 +507,11 @@ function Frame:draw() end
 ---@field [2] table
 
 --- Stops what `co` waits on, closes it, and returns right away. An answer already on its way to
---- `co` is dropped. A write in flight finishes anyway. Cancelling the coroutine of the config's
---- function ends gau; cancelling yourself is an error.
+--- `co` is dropped. A program it ran is killed, and a write in flight finishes anyway. Cancelling
+--- the coroutine of the config's function ends gau. Use it instead of `coroutine.close`, which gau
+--- doesn't hear about.
+---
+--- Errors: `cancel: a coroutine can't cancel itself`.
 ---@class gauchito.CancelRequest
 ---@field [1] "cancel"
 ---@field [2] thread
@@ -470,6 +520,8 @@ function Frame:draw() end
 --- answers once the shell continues it (`fg`), with the terminal taken again, the mouse as it was,
 --- and the screen cleared, so the config draws again. In raw mode ctrl-z is a key like any other,
 --- and this is what a config binds it to.
+---
+--- Errors: `suspend: no terminal until the config runs`.
 ---@class gauchito.SuspendRequest
 ---@field [1] "suspend"
 
@@ -500,7 +552,9 @@ function Frame:draw() end
 --- new one on disk, never half of each; a write in flight finishes even when gau ends. A symlink
 --- stays a symlink, and a file with several hard links keeps all of them.
 ---
---- One of `expected` or `force` is required, or it is an error.
+--- One of `expected` or `force` is required.
+---
+--- Errors: `write: needs expected, or force = true`; `write: expected must be a stamp or false`.
 ---
 --- Fails with:
 ---
@@ -523,7 +577,10 @@ function Frame:draw() end
 --- Answers the file's stamp once it differs from `since`, right away if it already does. `false`
 --- means the file is gone. It never answers in the middle of a write.
 ---
---- A write of your own changes the stamp too, and its answer reaches you first.
+--- A write of your own changes the stamp too, and its answer reaches you first. One request is one
+--- answer: to keep watching, ask again with `since` set to the last answer.
+---
+--- Errors: `changed: since must be a stamp or false`.
 ---@class gauchito.ChangedRequest
 ---@field [1] "changed"
 ---@field [2] string path
@@ -531,9 +588,12 @@ function Frame:draw() end
 
 --- Runs a program with no shell in between, waits for it to exit, and answers
 --- `{ code, stdout, stderr }`. `code` is nil when a signal killed it. A program that exits with an
---- error still answers; only one that can't start fails, with the system's message.
+--- error still answers; only one that can't start, or a `cwd` that doesn't exist, fails, with the
+--- system's message. There is no timeout: cancel the coroutine to give up on it.
 ---
 --- `input` goes to its stdin; without it stdin is empty. The program dies with gau.
+---
+--- Errors: `run: no program to run`.
 ---
 --- ```lua
 --- local out = coroutine.yield({ 'run', 'wc', '-w', input = buf })
@@ -559,7 +619,7 @@ function Frame:draw() end
 ---@class gauchito.WalkRequest
 ---@field [1] "walk"
 ---@field [2] string dir
----@field depth? integer how many levels down; 1 lists `dir` itself
+---@field depth? integer how many levels down; 1 lists only what is directly in `dir`, 0 nothing
 ---@field ignore? boolean
 ---@field skip_hidden? boolean
 ---@field exclude? string[]
@@ -599,9 +659,14 @@ function Frame:draw() end
 
 --- Answers every line under `dir` that matches the regex `pattern`, in the regular files `walk`
 --- lists, symlinks left out, as `{ path, line, column, text }`: the path relative to `dir`, the line
---- and the byte of the first match in it from 0, and the line without its line break. It takes `walk`'s options, and
---- `skip_binary` skips a file with a NUL byte, as rg does. Fails with the regex's message when the
---- pattern doesn't parse.
+--- and the byte of the first match in it from 0, and the line without its line break. It takes
+--- `walk`'s options, and `skip_binary` skips a file with a NUL byte, as rg does. A `dir` that is a
+--- file searches that file; one that doesn't exist answers an empty list. Fails with the regex's
+--- message when the pattern doesn't parse.
+---
+--- ```lua
+--- local hits = coroutine.yield({ 'grep', gauchito.cwd, 'TODO', ignore = true, skip_binary = true })
+--- ```
 ---@class gauchito.GrepRequest
 ---@field [1] "grep"
 ---@field [2] string dir
@@ -612,7 +677,11 @@ function Frame:draw() end
 ---@field exclude? string[]
 ---@field skip_binary? boolean
 
---- Everything a config can yield. A table names a request; a coroutine starts it in the background.
+--- Everything a config can yield. A table names a request; a coroutine made with
+--- `coroutine.create` starts in the background and the yield answers at once.
+---
+--- Errors: `unknown request: ...`, for a misspelled name, a table with no name, or a function from
+--- `coroutine.wrap`.
 ---@alias gauchito.Request gauchito.InputRequest | gauchito.PostRequest | gauchito.CancelRequest | gauchito.SuspendRequest | gauchito.SleepRequest | gauchito.ReadRequest | gauchito.WriteRequest | gauchito.ChangedRequest | gauchito.RunRequest | gauchito.WalkRequest | gauchito.SearchRequest | gauchito.MatchRequest | gauchito.GrepRequest | thread
 
 --- The editor's API. The config sees this, Lua's string, table, utf8, math and coroutine, os.time,
@@ -630,6 +699,8 @@ gauchito.argv = {}
 
 --- Turns mouse events on or off. Off, the terminal selects text on its own; on, every click, drag,
 --- move and scroll arrives as an event. It starts off, and gau turns it off when it ends.
+---
+--- Errors: `mouse: no terminal until the config runs`.
 ---@param on boolean
 function gauchito.mouse(on) end
 
@@ -671,11 +742,12 @@ function gauchito.width(text) end
 
 --- A blank frame the size of the terminal. gau takes over the terminal before the config's function
 --- runs, so in the config's top level it is an error, and so it is when stdout isn't a terminal.
+---
+--- Errors: `frame: no terminal until the config runs`.
 ---@return gauchito.Frame
 function gauchito.frame() end
 
 --- The EditorConfig properties for `path`, values lowercased: `{ indent_style = 'space', ... }`.
---- Which one wins over what the file already uses is the config's call.
 ---@param path string
 ---@return table<string, string>? properties
 ---@return string? err when an `.editorconfig` is malformed
@@ -706,7 +778,9 @@ function gauchito.selection.new(buf) end
 --- Makes splices.
 gauchito.splice = {}
 
---- `p > q` is an error.
+--- Positions are checked when the splice is applied.
+---
+--- Errors: `splice.new: p (N) must be <= q (M)`.
 ---@param p integer
 ---@param q integer
 ---@param text string

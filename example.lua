@@ -44,8 +44,7 @@ local function save()
         return
     end
     local version = buf.version
-    local stamp, err =
-        coroutine.yield({ 'write', file.path, buf:slice(0, buf:len()), expected = file.stamp })
+    local stamp, err = coroutine.yield({ 'write', file.path, buf, expected = file.stamp })
     if stamp then file.stamp, file.saved = stamp, version end
     message = stamp and 'saved' or err
 end
