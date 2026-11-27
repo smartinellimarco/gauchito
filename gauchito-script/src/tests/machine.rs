@@ -783,7 +783,7 @@ fn the_host_follows_the_machine() {
                 let text = eval::<String>(&rt, "return buf:slice(0, buf:len())");
                 let modified = eval::<bool>(&rt, "return buf.version ~= file.saved");
                 let stamp = eval::<LuaValue>(&rt, "return file.stamp");
-                let stamp = crate::lua::stamp_of(stamp, "file.stamp").unwrap();
+                let stamp = crate::requests::stamp_of(stamp, "file.stamp").unwrap();
                 let peer = &w.peers[0];
                 let at = format!("seed {seed}, after {a:?}");
                 assert_eq!(said, expected, "{at}");

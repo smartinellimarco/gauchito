@@ -5,7 +5,8 @@ use mlua::prelude::*;
 use gauchito_ui::{Color, CursorShape, Frame, Modifier, Style};
 
 use crate::Host;
-use crate::lua::{LuaBuffer, tab_width};
+use crate::buffer::LuaBuffer;
+use crate::env::tab_width;
 
 // A frame of the screen, or a region of one, for Lua: the arguments are read here and the drawing is
 // the canvas's.

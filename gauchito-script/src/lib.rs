@@ -1,9 +1,9 @@
-mod engines;
-mod files;
+mod buffer;
+mod env;
 mod frame;
-mod host;
-mod lua;
-mod marks;
+mod requests;
+mod scheduler;
+mod selection;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
@@ -16,11 +16,9 @@ use mlua::prelude::*;
 use tokio::sync::{Notify, mpsc};
 use tokio::task::AbortHandle;
 
-use gauchito_core::disk::Stamp;
-
 use gauchito_ui::{Input, Screen};
 
-use files::Files;
+use requests::{Answer, Files};
 
 enum Event {
     Input(Input),
@@ -58,22 +56,6 @@ pub(crate) struct Host {
     wake: Notify,
 }
 
-enum Answer {
-    Nothing,
-    Event(Event),
-    Read(Vec<u8>, Stamp),
-    Opened(ropey::Rope, Stamp),
-    // None: the file isn't there.
-    Stamp(Option<Stamp>),
-    Ran(std::process::Output),
-    Paths(Vec<String>),
-    Spans(Vec<(usize, usize)>),
-    Matches(Vec<gauchito_core::fuzzy::Hit>, usize),
-    Lines(Vec<gauchito_core::disk::Hit>),
-    Properties(Vec<(String, String)>),
-    Failed(String),
-}
-
 pub struct ScriptRuntime {
     lua: Lua,
     // The config's whole world: it runs with this as its _ENV and never sees the globals.
@@ -89,7 +71,7 @@ impl ScriptRuntime {
     pub fn new(argv: Vec<String>, input: mpsc::UnboundedReceiver<Input>) -> anyhow::Result<Self> {
         let lua = Lua::new();
         let host = Rc::new(Host::default());
-        let env = lua::env(&lua, argv, host.clone())?;
+        let env = env::env(&lua, argv, host.clone())?;
         Ok(ScriptRuntime { lua, env, host, input: RefCell::new(Some(input)), main: RefCell::new(None) })
     }
 
@@ -115,7 +97,7 @@ impl ScriptRuntime {
     // that returned no function is done here.
     pub fn start(&self, screen: Option<Box<dyn Screen>>) -> anyhow::Result<()> {
         if let Some(screen) = &screen {
-            self.lua.set_app_data(lua::Clusters(screen.clusters()));
+            self.lua.set_app_data(env::Clusters(screen.clusters()));
         }
 
         *self.host.screen.borrow_mut() = screen;
