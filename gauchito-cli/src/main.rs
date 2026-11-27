@@ -1,9 +1,8 @@
-mod terminal;
-
 use std::path::PathBuf;
 
 use anyhow::Context;
-use gauchito_script::{Screen, ScriptRuntime};
+use gauchito_script::ScriptRuntime;
+use gauchito_ui::{Screen, terminal};
 use tokio::sync::mpsc;
 
 // One thread: Lua is not Send, so every task runs on this LocalSet.

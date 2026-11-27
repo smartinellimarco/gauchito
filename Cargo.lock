@@ -654,12 +654,9 @@ name = "gauchito-cli"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "crossterm",
- "futures",
  "gauchito-core",
  "gauchito-script",
- "ratatui",
- "rustix",
+ "gauchito-ui",
  "tokio",
 ]
 
@@ -687,12 +684,25 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "arboard",
- "crossterm",
  "ec4rs",
  "gauchito-core",
+ "gauchito-ui",
  "mlua",
+ "ropey",
+ "tokio",
+]
+
+[[package]]
+name = "gauchito-ui"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossterm",
+ "futures",
+ "gauchito-core",
  "ratatui",
  "ropey",
+ "rustix",
  "tokio",
  "unicode-segmentation",
  "unicode-width",

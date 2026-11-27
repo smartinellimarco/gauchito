@@ -182,7 +182,7 @@ fn drawing_over_a_cell_keeps_what_the_new_style_leaves_out() {
                 "#,
         );
         settle(&rt).await;
-        use ratatui::style::Color;
+        use gauchito_ui::Color;
         let shown = &drawn.borrow()[0];
         assert_eq!(shown.reversed, [0, 2, 3]);
         assert_eq!(&shown.symbols[..4], "-+xy");
@@ -290,7 +290,7 @@ fn a_resize_arrives_as_an_event_with_the_new_size() {
 
 #[test]
 fn text_and_spans_draw_with_the_style_they_are_given() {
-    use ratatui::style::{Color, Modifier};
+    use gauchito_ui::{Color, Modifier};
     run(async {
         let (rt, _keys) = runtime(vec![]);
         let drawn = boot_drawing(
@@ -501,7 +501,7 @@ fn style_patches_the_cells_its_region_shows_and_keeps_their_symbols() {
                 "#,
         );
         settle(&rt).await;
-        use ratatui::style::Modifier;
+        use gauchito_ui::Modifier;
         let shown = &drawn.borrow()[0];
         assert_eq!(&shown.symbols[..10], "abcdefghij");
         assert_eq!(shown.reversed, [2, 3, 4, 12, 13, 14]);

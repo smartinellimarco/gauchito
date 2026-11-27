@@ -1,4 +1,3 @@
-mod display;
 mod engines;
 mod files;
 mod frame;
@@ -19,19 +18,9 @@ use tokio::task::AbortHandle;
 
 use gauchito_core::disk::Stamp;
 
-pub use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
-pub use frame::{Cursor, CursorShape, Screen};
+use gauchito_ui::{Input, Screen};
 
 use files::Files;
-
-// What reaches the input queue from outside Lua.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Input {
-    Key(KeyEvent),
-    Mouse(MouseEvent),
-    Resize(u16, u16),
-    Signal(&'static str),
-}
 
 enum Event {
     Input(Input),

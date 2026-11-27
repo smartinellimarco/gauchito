@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
   "gauchito-core",
+  "gauchito-ui",
   "gauchito-script",
   "gauchito-cli",
 ]
@@ -17,6 +18,7 @@ homepage   = "https://github.com/smartinellimarco/gauchito"
 anyhow          = "1"
 gauchito-core   = { path = "gauchito-core" }
 gauchito-script = { path = "gauchito-script" }
+gauchito-ui     = { path = "gauchito-ui" }
 crossterm       = "0.29"
 ratatui         = "0.30.2"
 ropey           = "2.0.0-beta.1"

@@ -12,9 +12,10 @@ use gauchito_core::movement::{
 use gauchito_core::style;
 use gauchito_core::{Buffer, BufferId, Gravity, Indent, Missing, Selection, Span, Splice, is_batch};
 
-use crate::display::{byte_at, column_of};
 use crate::frame::LuaFrame;
-use crate::{Event, Host, Input, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use crate::{Event, Host};
+use gauchito_ui::{Input, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use gauchito_ui::{byte_at, column_of};
 
 // The language as is; io, debug, package, load, dofile and loadfile are the host's to decide.
 const ALLOWED: &[&str] = &[
@@ -58,7 +59,7 @@ pub(crate) fn env(lua: &Lua, argv: Vec<String>, host: Rc<Host>) -> LuaResult<Lua
     gauchito.set("matcher", crate::engines::matcher_table(lua)?)?;
     gauchito.set(
         "width",
-        lua.create_function(|lua, text: LuaString| Ok(crate::frame::width(&text.to_string_lossy(), clusters(lua))))?,
+        lua.create_function(|lua, text: LuaString| Ok(gauchito_ui::width(&text.to_string_lossy(), clusters(lua))))?,
     )?;
 
     let screen = host.clone();

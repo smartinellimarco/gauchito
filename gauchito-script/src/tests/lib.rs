@@ -1,6 +1,8 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
+use gauchito_ui::{Cursor, CursorShape, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+
 use super::*;
 
 mod engines;
@@ -71,7 +73,7 @@ fn runtime(argv: Vec<String>) -> (ScriptRuntime, Keys) {
 struct Shown {
     symbols: String,
     reversed: Vec<usize>,
-    styles: Vec<ratatui::style::Style>,
+    styles: Vec<gauchito_ui::Style>,
     cursor: Option<Cursor>,
 }
 
@@ -89,10 +91,9 @@ impl Screen for FakeScreen {
         self.1
     }
 
-    fn draw(&mut self, cells: &ratatui::buffer::Buffer, cursor: Option<Cursor>) -> anyhow::Result<()> {
+    fn draw(&mut self, cells: &gauchito_ui::Cells, cursor: Option<Cursor>) -> anyhow::Result<()> {
         let content = cells.content();
-        let reversed =
-            (0..content.len()).filter(|at| content[*at].modifier.contains(ratatui::style::Modifier::REVERSED));
+        let reversed = (0..content.len()).filter(|at| content[*at].modifier.contains(gauchito_ui::Modifier::REVERSED));
         self.0.borrow_mut().push(Shown {
             symbols: content.iter().map(|cell| cell.symbol()).collect(),
             reversed: reversed.collect(),

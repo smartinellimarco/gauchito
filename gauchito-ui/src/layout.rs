@@ -128,6 +128,11 @@ fn code_points(grapheme: &str) -> String {
     grapheme.chars().map(|c| format!("<{:04x}>", c as u32)).collect()
 }
 
+// The cells `f:text` takes for `text`, measured the way it draws: by grapheme, without control chars.
+pub fn width(text: &str, clusters: bool) -> usize {
+    text.graphemes(true).filter(|g| !g.contains(char::is_control)).map(|g| grapheme_width(g, clusters)).sum()
+}
+
 pub fn column_of(text: &RopeSlice, byte: usize, tab_width: usize, clusters: bool) -> usize {
     layout(text, line_of(text, byte), tab_width, clusters).column_of(byte)
 }
@@ -142,5 +147,5 @@ pub fn byte_at(text: &RopeSlice, line: usize, column: usize, tab_width: usize, c
 }
 
 #[cfg(test)]
-#[path = "tests/display.rs"]
+#[path = "tests/layout.rs"]
 mod tests;

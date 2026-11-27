@@ -3,12 +3,12 @@ use std::io::{IsTerminal, Read, Write, stdout};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use crate::{Cursor, CursorShape, Input, Screen};
 use crossterm::cursor::{SetCursorStyle, Show};
 use crossterm::event::{DisableMouseCapture, EnableMouseCapture, Event, EventStream, KeyEventKind};
 use crossterm::execute;
 use crossterm::terminal::EnterAlternateScreen;
 use futures::StreamExt;
-use gauchito_script::{Cursor, CursorShape, Input, Screen};
 use ratatui::DefaultTerminal;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};

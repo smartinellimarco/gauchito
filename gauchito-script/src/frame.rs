@@ -1,159 +1,29 @@
-use std::cell::RefCell;
 use std::rc::Rc;
 
 use mlua::prelude::*;
-use ratatui::buffer::Buffer as Cells;
-use ratatui::layout::{Position, Rect};
-use ratatui::style::{Color, Modifier, Style};
 
-use unicode_segmentation::UnicodeSegmentation;
-
-use gauchito_core::movement::last_navigable_line;
+use gauchito_ui::{Color, CursorShape, Frame, Modifier, Style};
 
 use crate::Host;
-use crate::display::{Glyph, Line, grapheme_width, layout, pieces};
-use crate::lua::{LuaBuffer, clusters, tab_width};
+use crate::lua::{LuaBuffer, tab_width};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CursorShape {
-    Block,
-    Bar,
-    Underline,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Cursor {
-    pub x: u16,
-    pub y: u16,
-    pub shape: CursorShape,
-}
-
-// What the host draws on: the terminal, kept behind this so the script crate never owns it.
-pub trait Screen {
-    fn size(&self) -> anyhow::Result<(u16, u16)>;
-    fn draw(&mut self, cells: &Cells, cursor: Option<Cursor>) -> anyhow::Result<()>;
-    fn mouse(&mut self, on: bool) -> anyhow::Result<()>;
-    // Gives the terminal back and stops the process; returns once it goes on.
-    fn suspend(&mut self) -> anyhow::Result<()>;
-    // Whether the terminal draws a whole grapheme in one cell or two; if not, each code point.
-    fn clusters(&self) -> bool;
-}
-
-// A frame and the regions cut from it share one canvas. `area` is where a region sits and how big
-// it asked to be, in screen cells; `clip` is the part of it that shows, inside every region above.
+// A frame of the screen, or a region of one, for Lua: the arguments are read here and the drawing is
+// the canvas's.
 pub(crate) struct LuaFrame {
     host: Rc<Host>,
-    canvas: Rc<RefCell<Canvas>>,
-    area: Rect,
-    clip: Rect,
-}
-
-struct Canvas {
-    cells: Cells,
-    cursor: Option<Cursor>,
+    frame: Frame,
 }
 
 impl LuaFrame {
     pub(crate) fn new(host: Rc<Host>) -> LuaResult<Self> {
-        let (width, height) = host.screen("frame")?.size().map_err(LuaError::external)?;
-        let area = Rect::new(0, 0, width, height);
-        let canvas = Canvas { cells: Cells::empty(area), cursor: None };
-        Ok(LuaFrame { host, canvas: Rc::new(RefCell::new(canvas)), area, clip: area })
-    }
+        let frame = {
+            let screen = host.screen("frame")?;
+            let (width, height) = screen.size().map_err(LuaError::external)?;
 
-    fn region(&self, x: u16, y: u16, w: u16, h: u16) -> LuaFrame {
-        let area = Rect::new(self.area.x.saturating_add(x), self.area.y.saturating_add(y), w, h);
-        LuaFrame { host: self.host.clone(), canvas: self.canvas.clone(), area, clip: self.clip.intersection(area) }
-    }
+            Frame::new(width, height, screen.clusters())
+        };
 
-    // Cell `x`, `y` of this frame on the screen, when it shows.
-    fn shown(&self, x: u16, y: u16) -> Option<Position> {
-        let at = Position::new(self.area.x.saturating_add(x), self.area.y.saturating_add(y));
-        self.clip.contains(at).then_some(at)
-    }
-
-    // How many cells from `x` on row `y` show, at most `w`.
-    fn room(&self, x: u16, y: u16, w: u16) -> u16 {
-        match self.shown(x, y) {
-            Some(at) => w.min(self.clip.right() - at.x),
-            None => 0,
-        }
-    }
-
-    // The style patches the cell's: what it leaves out stays as drawn before.
-    fn put(&mut self, x: u16, y: u16, symbol: &str, style: Style) {
-        let Some(at) = self.shown(x, y) else { return };
-        if let Some(cell) = self.canvas.borrow_mut().cells.cell_mut(at) {
-            cell.set_symbol(symbol).set_style(style);
-        }
-    }
-
-    // `left` is where the glyph lands, relative to the window; negative when `col` cuts it.
-    fn put_glyph(&mut self, glyph: &Glyph, window: &Window, left: i64, style: Style, clusters: bool) {
-        let fits = left >= 0 && left + glyph.width as i64 <= window.width as i64;
-        if !glyph.spelled_out && fits {
-            let mut x = window.x + left as u16;
-            for (symbol, width) in pieces(&glyph.shown, clusters) {
-                self.put(x, window.y, &symbol, style);
-                x += width as u16;
-            }
-            return;
-        }
-        // A glyph that isn't spelled out can't be cut, so what the window's edge leaves shows as spaces.
-        let mut symbols = glyph.shown.chars().filter(|_| glyph.spelled_out);
-        for offset in 0..glyph.width as i64 {
-            let symbol = symbols.next().unwrap_or(' ');
-            let cell = left + offset;
-            if (0..window.width as i64).contains(&cell) {
-                let x = window.x + cell as u16;
-                self.put(x, window.y, symbol.encode_utf8(&mut [0; 4]), style);
-            }
-        }
-    }
-
-    // What a region cuts off is a window edge too, so a wide glyph there shows as spaces.
-    fn line(&mut self, window: &Window, line: &Line, request: &LineRequest, clusters: bool) -> Option<u16> {
-        let window = &Window { width: self.room(window.x, window.y, window.width), ..*window };
-        for glyph in &line.glyphs {
-            let left = glyph.column as i64 - request.col as i64;
-            self.put_glyph(glyph, window, left, request.style_at(glyph.byte).unwrap_or_default(), clusters);
-        }
-        // The line break takes no columns, so a span over it paints the cell after the line.
-        if let Some(style) = request.style_at(line.end_byte) {
-            let left = line.end_column as i64 - request.col as i64;
-            if (0..window.width as i64).contains(&left) {
-                self.put(window.x + left as u16, window.y, " ", style);
-            }
-        }
-        let at = request.at.filter(|at| line.holds(*at))?;
-        let left = line.column_of(at) as i64 - request.col as i64;
-        let visible = (0..window.width as i64).contains(&left);
-        visible.then(|| window.x + left as u16)
-    }
-}
-
-#[derive(Clone, Copy)]
-struct Window {
-    x: u16,
-    y: u16,
-    width: u16,
-}
-
-struct LineRequest {
-    col: usize,
-    spans: Vec<(usize, usize, Style)>,
-    at: Option<usize>,
-}
-
-impl LineRequest {
-    // The spans that cover a byte patch each other in order: a later one sets what it says and keeps
-    // the rest, so a match drawn over a selection is both. None when no span covers it.
-    fn style_at(&self, byte: usize) -> Option<Style> {
-        self.spans
-            .iter()
-            .filter(|(from, to, _)| (*from..*to).contains(&byte))
-            .map(|(_, _, style)| *style)
-            .reduce(Style::patch)
+        Ok(LuaFrame { host, frame })
     }
 }
 
@@ -217,101 +87,59 @@ fn style_of(table: LuaTable) -> LuaResult<Style> {
     Ok(style)
 }
 
-// The cells `f:text` takes for `text`, measured the way it draws: by grapheme, without control chars.
-pub(crate) fn width(text: &str, clusters: bool) -> usize {
-    text.graphemes(true).filter(|g| !g.contains(char::is_control)).map(|g| grapheme_width(g, clusters)).sum()
-}
-
 type LineArguments = (u16, u16, LuaUserDataRef<LuaBuffer>, usize, usize, usize, Option<LuaTable>, Option<usize>);
 
 impl LuaUserData for LuaFrame {
     fn add_fields<F: LuaUserDataFields<Self>>(fields: &mut F) {
-        fields.add_field_method_get("w", |_, this| Ok(this.area.width));
-        fields.add_field_method_get("h", |_, this| Ok(this.area.height));
+        fields.add_field_method_get("w", |_, this| Ok(this.frame.width()));
+        fields.add_field_method_get("h", |_, this| Ok(this.frame.height()));
     }
 
     fn add_methods<M: LuaUserDataMethods<Self>>(methods: &mut M) {
-        methods.add_method_mut("text", |lua, this, (x, y, text, style): (u16, u16, String, Option<LuaTable>)| {
+        methods.add_method_mut("text", |_, this, (x, y, text, style): (u16, u16, String, Option<LuaTable>)| {
             let style = style.map(style_of).transpose()?.unwrap_or_default();
-            let clusters = clusters(lua);
-            let room = this.room(x, y, this.area.width.saturating_sub(x));
-            let mut used = 0;
-            // A piece that would cross the edge stops the text, as a cut wide char would.
-            for grapheme in text.graphemes(true).filter(|g| !g.contains(char::is_control)) {
-                for (symbol, width) in pieces(grapheme, clusters) {
-                    if width == 0 {
-                        continue;
-                    }
-                    if used + width as u16 > room {
-                        return Ok(());
-                    }
-                    this.put(x + used, y, &symbol, style);
-                    used += width as u16;
-                }
-            }
+
+            this.frame.text(x, y, &text, style);
+
             Ok(())
         });
 
-        methods.add_method_mut("line", |lua, this, arguments: LineArguments| {
+        methods.add_method_mut("line", |_, this, arguments: LineArguments| {
             let (x, y, buf, n, col, tw, span_table, at) = arguments;
-            let clusters = clusters(lua);
             let tw = tab_width(tw)?;
-            let request = LineRequest { col, spans: spans(span_table)?, at };
+            let spans = spans(span_table)?;
             let buf = buf.0.borrow();
-            let text = buf.text().slice(..);
 
-            if n > last_navigable_line(&text) {
-                return Ok(None);
-            }
-
-            let line = layout(&text, n, tw, clusters);
-
-            let width = this.area.width.saturating_sub(x);
-
-            Ok(this.line(&Window { x, y, width }, &line, &request, clusters))
+            Ok(this.frame.line(x, y, &buf.text().slice(..), n, col, tw, &spans, at))
         });
 
-        methods.add_method("region", |_, this, (x, y, w, h): (u16, u16, u16, u16)| Ok(this.region(x, y, w, h)));
+        methods.add_method("region", |_, this, (x, y, w, h): (u16, u16, u16, u16)| {
+            Ok(LuaFrame { host: this.host.clone(), frame: this.frame.region(x, y, w, h) })
+        });
 
-        // A layer of style alone over what the frame shows, its symbols left as drawn.
         methods.add_method_mut("style", |_, this, style: LuaTable| {
-            let style = style_of(style)?;
-            let mut canvas = this.canvas.borrow_mut();
-            for y in this.clip.top()..this.clip.bottom() {
-                for x in this.clip.left()..this.clip.right() {
-                    if let Some(cell) = canvas.cells.cell_mut(Position::new(x, y)) {
-                        cell.set_style(style);
-                    }
-                }
-            }
+            this.frame.style(style_of(style)?);
+
             Ok(())
         });
 
-        // Styles patch what is under them, so a popup clears its rect before drawing over the text.
         methods.add_method_mut("clear", |_, this, ()| {
-            let mut canvas = this.canvas.borrow_mut();
-            for y in this.clip.top()..this.clip.bottom() {
-                for x in this.clip.left()..this.clip.right() {
-                    if let Some(cell) = canvas.cells.cell_mut(Position::new(x, y)) {
-                        cell.reset();
-                    }
-                }
-            }
+            this.frame.clear();
+
             Ok(())
         });
 
-        // A cursor where nothing of this frame shows is hidden.
         methods.add_method_mut("cursor", |_, this, (x, y, name): (u16, u16, String)| {
-            let shape = shape(&name)?;
-            this.canvas.borrow_mut().cursor = this.shown(x, y).map(|at| Cursor { x: at.x, y: at.y, shape });
+            this.frame.cursor(x, y, shape(&name)?);
+
             Ok(())
         });
 
         methods.add_method("draw", |_, this, ()| {
             let mut screen = this.host.screen.borrow_mut();
             let screen = screen.as_mut().expect("a frame is made only once there is a screen");
-            let canvas = this.canvas.borrow();
-            screen.draw(&canvas.cells, canvas.cursor).map_err(LuaError::external)
+
+            this.frame.draw(screen.as_mut()).map_err(LuaError::external)
         });
     }
 }
