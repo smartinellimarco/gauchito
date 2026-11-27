@@ -152,15 +152,7 @@ impl ScriptRuntime {
     }
 
     // Never cancelled: stopping halfway is the half-written file this exists to prevent.
-    fn wait_write(
-        &self,
-        co: LuaThread,
-        path: String,
-        text: Text,
-        expected: Option<Stamp>,
-        force: bool,
-        parents: bool,
-    ) {
+    fn wait_write(&self, co: LuaThread, path: String, text: Text, expected: Option<Stamp>, force: bool, parents: bool) {
         let host = self.host.clone();
         host.files.writing.set(host.files.writing.get() + 1);
         tokio::task::spawn_local(async move {
@@ -330,14 +322,7 @@ impl ScriptRuntime {
         Ok(())
     }
 
-    fn wait_grep(
-        &self,
-        co: LuaThread,
-        dir: String,
-        pattern: String,
-        filter: disk::Filter,
-        skip_binary: bool,
-    ) {
+    fn wait_grep(&self, co: LuaThread, dir: String, pattern: String, filter: disk::Filter, skip_binary: bool) {
         self.answer_later(co, async move {
             let grep = move |c: &AtomicBool| disk::grep(Path::new(&dir), &pattern, filter, skip_binary, c);
             match cancellable(grep).await {
@@ -650,9 +635,7 @@ fn start_watcher(host: Rc<Host>) -> LuaResult<disk::Watcher> {
     Ok(watcher)
 }
 
-async fn worker<T: Send + 'static>(
-    work: impl FnOnce() -> anyhow::Result<T> + Send + 'static,
-) -> Result<T, String> {
+async fn worker<T: Send + 'static>(work: impl FnOnce() -> anyhow::Result<T> + Send + 'static) -> Result<T, String> {
     tokio::task::spawn_blocking(work).await.map_err(|e| e.to_string()).and_then(|done| done.map_err(|e| e.to_string()))
 }
 
