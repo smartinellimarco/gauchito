@@ -1,9 +1,6 @@
-mod buffer;
-mod env;
-mod frame;
+mod api;
 mod requests;
 mod scheduler;
-mod selection;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
@@ -78,7 +75,7 @@ impl ScriptRuntime {
     pub fn new(argv: Vec<String>, input: mpsc::UnboundedReceiver<Input>) -> anyhow::Result<Self> {
         let lua = Lua::new();
         let host = Rc::new(Host::default());
-        let env = env::env(&lua, argv, host.clone())?;
+        let env = api::env(&lua, argv, host.clone())?;
         Ok(ScriptRuntime { lua, env, host, input: RefCell::new(Some(input)), main: RefCell::new(None) })
     }
 
@@ -104,7 +101,7 @@ impl ScriptRuntime {
     // that returned no function is done here.
     pub fn start(&self, screen: Option<Box<dyn Screen>>) -> anyhow::Result<()> {
         if let Some(screen) = &screen {
-            self.lua.set_app_data(env::Clusters(screen.clusters()));
+            self.lua.set_app_data(api::Clusters(screen.clusters()));
         }
 
         *self.host.screen.borrow_mut() = screen;

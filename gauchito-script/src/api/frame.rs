@@ -5,18 +5,22 @@ use mlua::prelude::*;
 use gauchito_ui::{Color, CursorShape, Frame, Modifier, Style};
 
 use crate::Host;
-use crate::buffer::LuaBuffer;
-use crate::env::tab_width;
+use crate::api::buf::LuaBuffer;
+use crate::api::tab_width;
 
 // A frame of the screen, or a region of one, for Lua: the arguments are read here and the drawing is
 // the canvas's.
-pub(crate) struct LuaFrame {
+struct LuaFrame {
     host: Rc<Host>,
     frame: Frame,
 }
 
+pub(super) fn function(lua: &Lua, host: Rc<Host>) -> LuaResult<LuaFunction> {
+    lua.create_function(move |_, ()| LuaFrame::new(host.clone()))
+}
+
 impl LuaFrame {
-    pub(crate) fn new(host: Rc<Host>) -> LuaResult<Self> {
+    fn new(host: Rc<Host>) -> LuaResult<Self> {
         let frame = {
             let screen = host.screen("frame")?;
             let (width, height) = screen.size().map_err(LuaError::external)?;

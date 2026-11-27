@@ -5,9 +5,9 @@ use mlua::prelude::*;
 
 use gauchito_core::{Buffer, Selection, Span};
 
-use crate::buffer::{LuaBuffer, boundary};
+use crate::api::buf::{LuaBuffer, boundary};
 
-pub(crate) fn selection_table(lua: &Lua) -> LuaResult<LuaTable> {
+pub(super) fn table(lua: &Lua) -> LuaResult<LuaTable> {
     let t = lua.create_table()?;
 
     t.set(

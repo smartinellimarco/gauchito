@@ -5,7 +5,7 @@ use gauchito_core::search;
 use super::worker::{answer_later, cancellable};
 use super::{Answer, failed};
 use crate::ScriptRuntime;
-use crate::buffer::{LuaBuffer, boundary};
+use crate::api::{LuaBuffer, boundary};
 
 // The worker gets a clone of the rope, which costs a pointer, so typing goes on meanwhile.
 pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
