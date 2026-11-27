@@ -8,15 +8,14 @@ mod log;
 pub mod marks;
 pub mod movement;
 pub mod paths;
-pub mod pins;
+mod pins;
 pub mod search;
 pub mod selection;
 pub mod splice;
 pub mod style;
 
-pub use buffer::{Back, Buffer, BufferId, is_batch, text_from_utf8};
+pub use buffer::{Buffer, BufferId, is_batch, text_from_utf8};
 pub use log::Missing;
-pub use pins::{PinId, Pins};
 pub use selection::{Selection, Span};
 pub use splice::{Author, Gravity, Splice, phi};
 pub use style::Indent;

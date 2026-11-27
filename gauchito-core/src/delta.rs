@@ -1,14 +1,12 @@
 use crate::pins::PinId;
 
-// A pin a change brings back, `at` bytes into the text of its insert. `version` and `landed` name the
-// cut it came from: its batch, and where it landed once that batch was in. `left` is the side it
-// takes of text put in at its spot, as its gravity says.
+// A pin a change brings back, `at` bytes into the text of its insert. `version` is the batch whose
+// cut it came from. `left` is the side it takes of text put in at its spot, as its gravity says.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Carried {
     pub(crate) pin: PinId,
     pub(crate) at: usize,
     pub(crate) version: u64,
-    pub(crate) landed: usize,
     pub(crate) left: bool,
 }
 

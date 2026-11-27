@@ -38,8 +38,7 @@ pub(crate) fn add_methods<M: LuaUserDataMethods<LuaBuffer>>(methods: &mut M) {
                     })
                 })
                 .collect::<LuaResult<Vec<_>>>()?;
-            let buf = &mut *buf;
-            let ids = buf.marks.mark(&mut buf.pins, ns.0.id(), specs);
+            let ids = buf.marks.mark(&ns.0, specs);
             Ok(ids.into_iter().map(|id| id.0).collect::<Vec<_>>())
         },
     );
@@ -50,7 +49,7 @@ pub(crate) fn add_methods<M: LuaUserDataMethods<LuaBuffer>>(methods: &mut M) {
             let ids: Vec<MarkId> = ids.into_iter().map(MarkId).collect();
             borrow_mut(this)?
                 .marks
-                .unmark(ns.0.id(), &ids)
+                .unmark(&ns.0, &ids)
                 .map_err(|id| LuaError::runtime(format!("buf:unmark: {} is not a mark of this namespace", id.0)))
         },
     );
@@ -59,10 +58,9 @@ pub(crate) fn add_methods<M: LuaUserDataMethods<LuaBuffer>>(methods: &mut M) {
         "marks",
         |lua, this, (ns, ids): (LuaUserDataRef<LuaNamespace>, Vec<usize>)| {
             let ids: Vec<MarkId> = ids.into_iter().map(MarkId).collect();
-            let mut buf = borrow_mut(this)?;
-            let buf = &mut *buf;
-            buf.marks
-                .marks(&buf.pins, ns.0.id(), &ids)
+            borrow_mut(this)?
+                .marks
+                .marks(&ns.0, &ids)
                 .map_err(|id| LuaError::runtime(format!("buf:marks: {} is not a mark of this namespace", id.0)))?
                 .iter()
                 .map(|read| mark_table(lua, read))
@@ -71,17 +69,16 @@ pub(crate) fn add_methods<M: LuaUserDataMethods<LuaBuffer>>(methods: &mut M) {
     );
 
     methods.add_method("clear", |_, this, ns: LuaUserDataRef<LuaNamespace>| {
-        borrow_mut(this)?.marks.clear(ns.0.id());
+        borrow_mut(this)?.marks.clear(&ns.0);
         Ok(())
     });
 
     methods.add_method(
         "marks_in",
         |lua, this, (ns, from, to): (LuaUserDataRef<LuaNamespace>, usize, usize)| {
-            let mut buf = borrow_mut(this)?;
-            let buf = &mut *buf;
-            buf.marks
-                .marks_in(&mut buf.pins, ns.0.id(), from, to)
+            borrow_mut(this)?
+                .marks
+                .marks_in(&ns.0, from, to)
                 .iter()
                 .map(|read| mark_table(lua, read))
                 .collect::<LuaResult<Vec<_>>>()

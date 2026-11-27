@@ -122,10 +122,7 @@ local Buffer = {}
 --- otherwise.
 ---
 --- The version moves once, unless `splices` is empty. Every batch goes in the buffer's log, which
---- `inverse` and `map` read and `forget` trims.
----
---- Splices from `inverse` bring back the pins their batches cut, and must go in before any other
---- edit: one made for an older text is an error.
+--- `undo` and `map` read and `forget` trims.
 ---
 --- ```lua
 --- local head = sel.ranges[sel.primary].head
@@ -136,23 +133,23 @@ local Buffer = {}
 ---@return gauchito.Version? version of the batch, nil when `splices` is empty
 function Buffer:apply(splices, by) end
 
---- Splices that undo the batches of `versions` on the text as it is now, for `apply`. Anything
---- edited since stays: what someone else typed inside a range of these batches is kept, what they
---- already deleted is skipped, and where both put text at one spot, this goes first. Text these
---- batches cut comes back with the pins it had, a mark's ends included, unless a pin was moved by
---- hand since. Any batch can be undone, a reload's or another selection's too; which ones is the
---- config's call.
+--- Takes out the batches of `versions` from the text as it is now, in one batch. Anything edited
+--- since stays: what someone else typed inside a range of these batches is kept, what they already
+--- deleted is skipped, and where both put text at one spot, this goes first. Text these batches cut
+--- comes back with the pins it had, a mark's ends included. Any batch can be undone, a reload's or
+--- another selection's too; which ones is the config's call.
 ---
---- An undo is a batch like any other, so a redo is the inverse of the undo.
+--- An undo is a batch like any other, so a redo is the undo of the undo.
 ---
 --- ```lua
 --- local v = buf:apply(splices, sel)
---- local undone = buf:apply(buf:inverse({ v }), sel)
---- buf:apply(buf:inverse({ undone }), sel)
+--- local undone = buf:undo({ v }, sel)
+--- buf:undo({ undone }, sel)
 --- ```
 ---@param versions gauchito.Version[]
----@return gauchito.Splice[]
-function Buffer:inverse(versions) end
+---@param by? gauchito.Selection whose edit it is; nobody's when left out
+---@return gauchito.Version? version of the undo, nil when it changes nothing
+function Buffer:undo(versions, by) end
 
 --- Where `pos` at version `v` is now, carried by every batch since as a pin with that gravity.
 ---@param pos integer
@@ -161,7 +158,7 @@ function Buffer:inverse(versions) end
 ---@return integer
 function Buffer:map(pos, v, gravity) end
 
---- Drops the log up to `v`, included. `map` from `v` still works; `inverse` of `v` or anything
+--- Drops the log up to `v`, included. `map` from `v` still works; `undo` of `v` or anything
 --- before it is an error from then on.
 ---@param v gauchito.Version
 function Buffer:forget(v) end

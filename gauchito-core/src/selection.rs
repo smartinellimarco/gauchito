@@ -1,7 +1,8 @@
 use ropey::RopeSlice;
 
+use crate::buffer::Buffer;
 use crate::grapheme::{ceil_grapheme_boundary, floor_grapheme_boundary};
-use crate::pins::{Pin, Pins};
+use crate::marks::{MarkId, Namespace, Spec};
 use crate::splice::{Author, Gravity};
 
 // A range as it was at one moment: plain numbers, stale after the next edit.
@@ -21,66 +22,52 @@ impl Span {
     }
 }
 
-// The live ranges of one author over one buffer: each is an anchor pin and a head pin.
+// The live ranges of one author over one buffer: marks of its own namespace, so they go with it,
+// each with whether its head is before its anchor.
 pub struct Selection {
+    ns: Namespace,
     author: Author,
-    ranges: Vec<(Pin, Pin)>,
+    ranges: Vec<(MarkId, bool)>,
     primary: usize,
 }
 
 impl Selection {
-    pub fn new(t: &mut Pins, pos: usize) -> Self {
-        let author = Author::next();
-        Selection {
-            author,
-            ranges: vec![pins(
-                t,
-                author,
-                Span {
-                    anchor: pos,
-                    head: pos,
-                },
-            )],
-            primary: 0,
-        }
+    pub fn new(buf: &mut Buffer, pos: usize) -> Self {
+        let mut selection = Selection { ns: Namespace::new(), author: Author::next(), ranges: Vec::new(), primary: 0 };
+        selection.set(buf, &[Span { anchor: pos, head: pos }], 0);
+        selection
     }
 
     pub fn author(&self) -> Author {
         self.author
     }
 
-    // What a reader sees: whole graphemes, sorted, merged, and which range is the primary. The pins
+    // What a reader sees: whole graphemes, sorted, merged, and which range is the primary. The marks
     // stay where the edits left them, so text that comes back finds them where they were.
-    pub fn spans(&self, t: &Pins, text: &RopeSlice) -> (Vec<Span>, usize) {
+    pub fn spans(&self, buf: &Buffer) -> (Vec<Span>, usize) {
+        let text = buf.text().slice(..);
         let aligned: Vec<Span> = self
             .ranges
             .iter()
-            .map(|(anchor, head)| {
-                align(
-                    text,
-                    Span {
-                        anchor: t.offset(anchor),
-                        head: t.offset(head),
-                    },
-                )
+            .map(|&(id, backward)| {
+                let (lo, hi) = buf.marks.ends(id);
+                let span = if backward { Span { anchor: hi, head: lo } } else { Span { anchor: lo, head: hi } };
+                align(&text, span)
             })
             .collect();
         normalize(aligned, self.primary)
     }
 
-    pub fn set(&mut self, t: &mut Pins, spans: &[Span], primary: usize) {
+    pub fn set(&mut self, buf: &mut Buffer, spans: &[Span], primary: usize) {
         assert!(!spans.is_empty(), "a selection has at least one range");
         let (spans, primary) = normalize(spans.to_vec(), primary.min(spans.len() - 1));
-        self.ranges = spans.into_iter().map(|s| pins(t, self.author, s)).collect();
+        let gravity = Gravity::Author(self.author);
+        let specs = spans.iter().map(|s| Spec { from: s.lo(), to: s.hi(), gravity: (gravity, gravity), data: None }).collect();
+        buf.marks.clear(&self.ns);
+        let ids = buf.marks.mark(&self.ns, specs);
+        self.ranges = ids.into_iter().zip(spans.iter().map(|s| s.head < s.anchor)).collect();
         self.primary = primary;
     }
-}
-
-fn pins(t: &mut Pins, author: Author, span: Span) -> (Pin, Pin) {
-    (
-        t.add(span.anchor, Gravity::Author(author)),
-        t.add(span.head, Gravity::Author(author)),
-    )
 }
 
 // A cursor goes to the start of the grapheme it is in, where it is drawn. A range grows to cover

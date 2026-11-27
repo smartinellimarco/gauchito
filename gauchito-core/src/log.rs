@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 
 use ropey::Rope;
 
@@ -14,12 +14,10 @@ pub(crate) struct Cut {
     pub(crate) swallowed: Vec<Swallowed>,
 }
 
-// How far past p the pin was, where it landed once the batch was in, and whether its gravity keeps
-// it before text put in at its spot.
+// How far past p the pin was, and whether its gravity keeps it before text put in at its spot.
 pub(crate) struct Swallowed {
     pub(crate) pin: PinId,
     pub(crate) at: usize,
-    pub(crate) landed: usize,
     pub(crate) left: bool,
 }
 
@@ -39,14 +37,8 @@ pub(crate) struct Placed {
     pub(crate) left: bool,
 }
 
-// A pin an undo brings back: `at` bytes into the text of its splice, if it is still at `now`, where
-// the edits since its cut would have taken it.
-pub(crate) struct Brought {
-    pub(crate) pin: PinId,
-    pub(crate) at: usize,
-    pub(crate) version: u64,
-    pub(crate) landed: usize,
-}
+// The splices of an undo, and each pin it brings back with where it goes.
+pub(crate) type Undo = (Vec<Splice>, Vec<(PinId, usize)>);
 
 // Every batch a buffer took, by version, from the first one not forgotten.
 #[derive(Default)]
@@ -64,7 +56,16 @@ pub enum Missing {
 }
 
 impl Log {
-    pub(crate) fn record(&mut self, version: u64, by: Option<Author>, cuts: Vec<Cut>, placed: Vec<Placed>) {
+    // `cuts` in the order they went in. A pin two of them swallow, as it lands from one into the
+    // next, belongs to the first: that one knows where it was before the batch. Kept in the order of
+    // the text; inserts at one spot keep the order given, as the text does.
+    pub(crate) fn record(&mut self, version: u64, by: Option<Author>, mut cuts: Vec<Cut>, placed: Vec<Placed>) {
+        let mut seen = HashSet::new();
+        for cut in &mut cuts {
+            cut.swallowed.retain(|w| seen.insert(w.pin));
+        }
+        cuts.reverse();
+        cuts.sort_by_key(|c| (c.splice.p(), c.splice.q()));
         self.batches.push_back(Batch { version, by, cuts, placed });
     }
 
@@ -83,16 +84,6 @@ impl Log {
 
     // Through every batch after `v`, as a pin with that gravity would have gone.
     pub(crate) fn map(&self, pos: usize, v: u64, gravity: Gravity) -> Result<usize, Missing> {
-        self.carry(None, pos, v, gravity)
-    }
-
-    // Where `pin`, at `pos` once version `v` was in, is now if nobody moved it by hand: every edit
-    // since carries it, and an undo that put it back puts it where it did.
-    pub(crate) fn follow(&self, pin: PinId, pos: usize, v: u64, gravity: Gravity) -> Result<usize, Missing> {
-        self.carry(Some(pin), pos, v, gravity)
-    }
-
-    fn carry(&self, pin: Option<PinId>, pos: usize, v: u64, gravity: Gravity) -> Result<usize, Missing> {
         if v < self.forgotten {
             return Err(Missing::Forgotten);
         }
@@ -101,26 +92,24 @@ impl Log {
             for cut in batch.cuts.iter().rev() {
                 pos = phi(&cut.splice, batch.by, pos, gravity);
             }
-            if let Some(placed) = batch.placed.iter().find(|p| Some(p.pin) == pin) {
-                pos = placed.to;
-            }
         }
         Ok(pos)
     }
 
     // The splices that take `now`, the text as it is, to what it would be without the batches of
-    // `versions`, each with the pins it brings back. One pass from the oldest of them: a batch asked
-    // for joins the undo, as its inverse followed by what the undo was; a run of others between two
-    // of those moves the undo past what the run did as a whole.
+    // `versions`, and the pins they bring back, each with its offset once they are in. One pass
+    // from the oldest of them: a batch asked for joins the undo, as its inverse followed by what the
+    // undo was; a run of others between two of those moves the undo past what the run did as a
+    // whole.
     //
     // A run that leaves the text as it found it is skipped. Walking an undo tree is that: after an
     // undo, whatever happens comes back to the same text before the redo. Moving past such a run
     // would be guessing, since positions can't tell taking text out and putting the same back from a
     // move among repeated chars; the text can. A run that changes the text, as someone else's edits
     // do, is moved past.
-    pub(crate) fn inverse(&self, versions: &[u64], now: &Rope) -> Result<Vec<(Splice, Vec<Brought>)>, Missing> {
+    pub(crate) fn inverse(&self, versions: &[u64], now: &Rope) -> Result<Undo, Missing> {
         let wanted: BTreeSet<u64> = versions.iter().copied().collect();
-        let Some(&first) = wanted.first() else { return Ok(Vec::new()) };
+        let Some(&first) = wanted.first() else { return Ok((Vec::new(), Vec::new())) };
         if first == 0 {
             return Err(Missing::Start);
         }
@@ -164,21 +153,25 @@ impl Log {
         if let Some(run) = run {
             undo = undo.transform(&run);
         }
-        let splices = undo.splices();
-        let oldest = oldest(splices.iter().flat_map(|(_, _, _, carried)| carried));
-        Ok(splices
-            .into_iter()
-            .map(|(p, cut, text, carried)| {
-                let mut pins: Vec<Brought> = carried
-                    .into_iter()
-                    .filter(|c| oldest[&c.pin] == c.version)
-                    .map(|c| Brought { pin: c.pin, at: c.at, version: c.version, landed: c.landed })
-                    .collect();
-                pins.sort_by_key(|b| b.pin);
-                pins.dedup_by_key(|b| b.pin);
-                (Splice::new(p, p + cut, text), pins)
-            })
-            .collect())
+        let parts = undo.splices();
+        let oldest = oldest(parts.iter().flat_map(|(_, _, _, carried)| carried));
+        let mut splices = Vec::new();
+        let mut back = Vec::new();
+        let mut shift = 0isize;
+        for (p, cut, text, carried) in parts {
+            let start = (p as isize + shift) as usize;
+            shift += text.len() as isize - cut as isize;
+            for c in carried.into_iter().filter(|c| oldest[&c.pin] == c.version) {
+                if !back.iter().any(|&(pin, _)| pin == c.pin) {
+                    back.push((c.pin, start + c.at));
+                }
+            }
+            let splice = Splice::new(p, p + cut, text);
+            if !splice.is_identity() {
+                splices.push(splice);
+            }
+        }
+        Ok((splices, back))
     }
 }
 
@@ -236,13 +229,13 @@ fn inverse_of(batch: &Batch) -> Delta {
         let pins = c
             .swallowed
             .iter()
-            .map(|w| Carried { pin: w.pin, at: w.at, version: batch.version, landed: w.landed, left: w.left })
+            .map(|w| Carried { pin: w.pin, at: w.at, version: batch.version, left: w.left })
             .collect();
         Part { p, deleted: s.text(), inserted: &c.removed, pins }
     }));
     for p in &batch.placed {
         if !batch.cuts.iter().any(|c| c.swallowed.iter().any(|w| w.pin == p.pin)) {
-            d.mark(p.from, vec![Carried { pin: p.pin, at: 0, version: batch.version, landed: p.to, left: p.left }]);
+            d.mark(p.from, vec![Carried { pin: p.pin, at: 0, version: batch.version, left: p.left }]);
         }
     }
     d

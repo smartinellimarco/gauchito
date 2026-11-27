@@ -11,7 +11,7 @@ use gauchito_core::movement::{
     move_to_line,
 };
 use gauchito_core::style;
-use gauchito_core::{Back, Buffer, BufferId, Gravity, Indent, Missing, Selection, Span, Splice, is_batch};
+use gauchito_core::{Buffer, BufferId, Gravity, Indent, Missing, Selection, Span, Splice, is_batch};
 
 use crate::display::{byte_at, column_of};
 use crate::frame::LuaFrame;
@@ -125,10 +125,10 @@ pub(crate) fn text_of(value: LuaValue, what: &str) -> LuaResult<Text> {
         }
     };
     let buf = buf.0.borrow();
-    let len = buf.text.len();
+    let len = buf.text().len();
     let to = boundary(&buf, to.unwrap_or(len).min(len))?;
     let from = boundary(&buf, from.unwrap_or(0).min(to))?;
-    Ok(Text::Rope(buf.text.clone(), from, to))
+    Ok(Text::Rope(buf.text().clone(), from, to))
 }
 
 // One clipboard for the whole run: on X11 and Wayland whoever copies keeps serving the text, and
@@ -315,7 +315,7 @@ fn selection_table(lua: &Lua) -> LuaResult<LuaTable> {
     t.set(
         "new",
         lua.create_function(|_, buf: LuaUserDataRef<LuaBuffer>| {
-            let selection = Selection::new(&mut borrow_mut(&buf)?.pins, 0);
+            let selection = Selection::new(&mut *borrow_mut(&buf)?, 0);
             Ok(LuaSelection {
                 buf: buf.0.clone(),
                 selection: RefCell::new(selection),
@@ -335,7 +335,7 @@ fn splice_table(lua: &Lua) -> LuaResult<LuaTable> {
                     "splice.new: p ({p}) must be <= q ({q})"
                 )));
             }
-            Ok(LuaSplice { splice: Splice::new(p, q, text), from: None })
+            Ok(LuaSplice(Splice::new(p, q, text)))
         })?,
     )?;
     Ok(t)
@@ -349,7 +349,7 @@ impl LuaUserData for LuaBuffer {
         fields.add_field_method_get("id", |_, this| Ok(this.0.borrow().id.0));
         fields.add_field_method_get("version", |_, this| {
             let buf = this.0.borrow();
-            Ok(LuaVersion { buf: buf.id, n: buf.version })
+            Ok(LuaVersion { buf: buf.id, n: buf.version() })
         });
     }
 
@@ -365,7 +365,7 @@ impl LuaUserData for LuaBuffer {
                 Option<LuaUserDataRef<LuaSelection>>,
             )| {
                 let mut buf = borrow_mut(this)?;
-                let batch: Vec<Splice> = splices.iter().map(|s| s.splice.clone()).collect();
+                let batch: Vec<Splice> = splices.iter().map(|s| s.0.clone()).collect();
                 for s in &batch {
                     boundary(&buf, s.p())?;
                     boundary(&buf, s.q())?;
@@ -375,39 +375,22 @@ impl LuaUserData for LuaBuffer {
                         "buf:apply: the splices of a batch overlap",
                     ));
                 }
-                let mut back = Vec::new();
-                for (i, s) in splices.iter().enumerate() {
-                    let Some(from) = &s.from else { continue };
-                    if from.buf != buf.id {
-                        return Err(LuaError::runtime("buf:apply: an inverse of another buffer"));
-                    }
-                    if from.version != buf.version {
-                        return Err(LuaError::runtime("buf:apply: the inverse is older than the text"));
-                    }
-                    back.extend(from.back.iter().map(|&b| Back { splice: i, ..b }));
-                }
-                let version = buf.apply(&batch, by.map(|sel| sel.selection.borrow().author()), &back);
+                let version = buf.apply(&batch, by.map(|sel| sel.selection.borrow().author()));
                 Ok(version.map(|n| LuaVersion { buf: buf.id, n }))
             },
         );
 
-        methods.add_method("inverse", |_, this, versions: Vec<LuaUserDataRef<LuaVersion>>| {
-            let buf = this.0.borrow();
-            let versions = versions_of(&buf, &versions, "buf:inverse")?;
-            let (splices, back) = buf.inverse(&versions).map_err(|e| missing(e, "buf:inverse"))?;
-            Ok(splices
-                .into_iter()
-                .enumerate()
-                .map(|(i, splice)| LuaSplice {
-                    splice,
-                    from: Some(Inverse {
-                        buf: buf.id,
-                        version: buf.version,
-                        back: back.iter().filter(|b| b.splice == i).copied().collect(),
-                    }),
-                })
-                .collect::<Vec<_>>())
-        });
+        methods.add_method(
+            "undo",
+            |_, this, (versions, by): (Vec<LuaUserDataRef<LuaVersion>>, Option<LuaUserDataRef<LuaSelection>>)| {
+                let mut buf = borrow_mut(this)?;
+                let versions = versions_of(&buf, &versions, "buf:undo")?;
+                let version = buf
+                    .undo(&versions, by.map(|sel| sel.selection.borrow().author()))
+                    .map_err(|e| missing(e, "buf:undo"))?;
+                Ok(version.map(|n| LuaVersion { buf: buf.id, n }))
+            },
+        );
 
         methods.add_method(
             "map",
@@ -441,25 +424,25 @@ impl LuaUserData for LuaBuffer {
         methods.add_method("col_of", |lua, this, (pos, tw): (usize, usize)| {
             let buf = this.0.borrow();
             let pos = boundary(&buf, pos)?;
-            Ok(column_of(&buf.text.slice(..), pos, tab_width(tw)?, clusters(lua)))
+            Ok(column_of(&buf.text().slice(..), pos, tab_width(tw)?, clusters(lua)))
         });
 
         methods.add_method(
             "byte_of",
             |lua, this, (line, col, tw): (usize, usize, usize)| {
                 let buf = this.0.borrow();
-                Ok(byte_at(&buf.text.slice(..), line, col, tab_width(tw)?, clusters(lua)))
+                Ok(byte_at(&buf.text().slice(..), line, col, tab_width(tw)?, clusters(lua)))
             },
         );
 
-        methods.add_method("len", |_, this, ()| Ok(this.0.borrow().text.len()));
+        methods.add_method("len", |_, this, ()| Ok(this.0.borrow().text().len()));
 
         methods.add_method("line_ending", |_, this, ()| {
-            Ok(style::line_ending(&this.0.borrow().text.slice(..)))
+            Ok(style::line_ending(&this.0.borrow().text().slice(..)))
         });
 
         methods.add_method("indent", |lua, this, ()| {
-            let Some(indent) = style::indent(&this.0.borrow().text.slice(..)) else {
+            let Some(indent) = style::indent(&this.0.borrow().text().slice(..)) else {
                 return Ok(None);
             };
             let t = lua.create_table()?;
@@ -474,35 +457,35 @@ impl LuaUserData for LuaBuffer {
         });
 
         methods.add_method("ends_with_newline", |_, this, ()| {
-            Ok(style::ends_with_newline(&this.0.borrow().text.slice(..)))
+            Ok(style::ends_with_newline(&this.0.borrow().text().slice(..)))
         });
 
         methods.add_method("line_count", |_, this, ()| {
-            Ok(last_navigable_line(&this.0.borrow().text.slice(..)) + 1)
+            Ok(last_navigable_line(&this.0.borrow().text().slice(..)) + 1)
         });
 
         methods.add_method("char", |_, this, pos: usize| {
             let buf = this.0.borrow();
-            if pos >= buf.text.len() {
+            if pos >= buf.text().len() {
                 return Ok(String::new());
             }
-            Ok(buf.text.char(boundary(&buf, pos)?).to_string())
+            Ok(buf.text().char(boundary(&buf, pos)?).to_string())
         });
 
         methods.add_method("slice", |_, this, (from, to): (usize, usize)| {
             let buf = this.0.borrow();
-            let to = boundary(&buf, to.min(buf.text.len()))?;
+            let to = boundary(&buf, to.min(buf.text().len()))?;
             let from = boundary(&buf, from.min(to))?;
-            Ok(buf.text.slice(from..to).to_string())
+            Ok(buf.text().slice(from..to).to_string())
         });
 
         methods.add_method("line", |_, this, n: usize| {
             let buf = this.0.borrow();
-            if n >= buf.text.len_lines(LINES) {
+            if n >= buf.text().len_lines(LINES) {
                 return Ok(String::new());
             }
             let line: String = buf
-                .text
+                .text()
                 .line(n, LINES)
                 .chars()
                 .take_while(|&c| c != '\n')
@@ -511,38 +494,38 @@ impl LuaUserData for LuaBuffer {
         });
 
         methods.add_method("bol", |_, this, n: usize| {
-            Ok(move_to_line(&this.0.borrow().text.slice(..), n))
+            Ok(move_to_line(&this.0.borrow().text().slice(..), n))
         });
 
         methods.add_method("eol", |_, this, n: usize| {
             let buf = this.0.borrow();
-            let text = buf.text.slice(..);
+            let text = buf.text().slice(..);
             Ok(move_line_end(&text, move_to_line(&text, n)))
         });
 
         // At EOF after a final newline the cursor sits on the empty last line, not the one before.
         methods.add_method("line_at", |_, this, pos: usize| {
             let buf = this.0.borrow();
-            let len = buf.text.len();
+            let len = buf.text().len();
             if len == 0 {
                 return Ok(0);
             }
             if pos >= len {
-                let last = buf.text.byte(len - 1);
+                let last = buf.text().byte(len - 1);
                 if last == b'\n' || last == b'\r' {
-                    return Ok(buf.text.len_lines(LINES) - 1);
+                    return Ok(buf.text().len_lines(LINES) - 1);
                 }
-                return Ok(buf.text.byte_to_line_idx(len - 1, LINES));
+                return Ok(buf.text().byte_to_line_idx(len - 1, LINES));
             }
-            Ok(buf.text.byte_to_line_idx(boundary(&buf, pos)?, LINES))
+            Ok(buf.text().byte_to_line_idx(boundary(&buf, pos)?, LINES))
         });
 
         methods.add_method("char_class", |_, this, (pos, word): (usize, Option<String>)| {
             let buf = this.0.borrow();
-            if pos >= buf.text.len() {
+            if pos >= buf.text().len() {
                 return Ok("eol");
             }
-            Ok(match char_class(buf.text.char(boundary(&buf, pos)?), word.as_deref().unwrap_or("")) {
+            Ok(match char_class(buf.text().char(boundary(&buf, pos)?), word.as_deref().unwrap_or("")) {
                 CharClass::Eol => "eol",
                 CharClass::Whitespace => "whitespace",
                 CharClass::Word => "word",
@@ -559,7 +542,7 @@ impl LuaUserData for LuaBuffer {
         add_kernel(methods, "first_non_ws", move_first_non_whitespace);
 
         methods.add_method("doc_end", |_, this, ()| {
-            Ok(move_doc_end(&this.0.borrow().text.slice(..), 0))
+            Ok(move_doc_end(&this.0.borrow().text().slice(..), 0))
         });
     }
 }
@@ -571,13 +554,13 @@ fn add_kernel<M: LuaUserDataMethods<LuaBuffer>>(
 ) {
     methods.add_method(name, move |_, this, pos: usize| {
         let buf = this.0.borrow();
-        Ok(kernel(&buf.text.slice(..), boundary(&buf, pos)?))
+        Ok(kernel(&buf.text().slice(..), boundary(&buf, pos)?))
     });
 }
 
 // Ropey 2 panics on offsets inside a char; a script gets a Lua error instead.
 pub(crate) fn boundary(buf: &Buffer, pos: usize) -> LuaResult<usize> {
-    if pos <= buf.text.len() && buf.text.is_char_boundary(pos) {
+    if pos <= buf.text().len() && buf.text().is_char_boundary(pos) {
         Ok(pos)
     } else {
         Err(LuaError::runtime(format!(
@@ -667,9 +650,7 @@ struct LuaSelection {
 impl LuaSelection {
     fn spans(&self) -> (Vec<Span>, usize) {
         let buf = self.buf.borrow();
-        self.selection
-            .borrow()
-            .spans(&buf.pins, &buf.text.slice(..))
+        self.selection.borrow().spans(&buf)
     }
 }
 
@@ -686,7 +667,7 @@ impl LuaUserData for LuaSelection {
         fields.add_field_method_get("primary", |_, this| Ok(this.spans().1 + 1));
     }
 
-    // The old ranges give their pins back as they are dropped.
+    // Setting takes the old ranges out of the buffer.
     fn add_methods<M: LuaUserDataMethods<Self>>(methods: &mut M) {
         methods.add_method(
             "set",
@@ -709,7 +690,7 @@ impl LuaUserData for LuaSelection {
                     spans.push(span);
                 }
                 this.selection.borrow_mut().set(
-                    &mut buf.pins,
+                    &mut buf,
                     &spans,
                     primary.unwrap_or(1).saturating_sub(1),
                 );
@@ -726,16 +707,6 @@ fn range_table(lua: &Lua, anchor: usize, head: usize) -> LuaResult<LuaTable> {
     Ok(t)
 }
 
-// A splice, and when `buf:inverse` made it, the pins it brings back and the text it was made for.
-struct LuaSplice {
-    splice: Splice,
-    from: Option<Inverse>,
-}
-
-struct Inverse {
-    buf: BufferId,
-    version: u64,
-    back: Vec<Back>,
-}
+struct LuaSplice(Splice);
 
 impl LuaUserData for LuaSplice {}

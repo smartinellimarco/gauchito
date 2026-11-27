@@ -298,7 +298,7 @@ impl LuaUserData for LuaFrame {
             let (x, y, width, buf, n, col, tw, span_table, at) = arguments;
             let clusters = clusters(lua);
             let (glyphs, end_column, end_byte) =
-                layout(&buf.0.borrow().text.slice(..), n, tab_width(tw)?, clusters);
+                layout(&buf.0.borrow().text().slice(..), n, tab_width(tw)?, clusters);
             let line = Line {
                 glyphs,
                 end_column,

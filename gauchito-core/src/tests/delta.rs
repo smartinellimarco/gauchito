@@ -43,8 +43,8 @@ fn compose_is_one_then_the_other() {
 
 #[test]
 fn text_inserted_and_then_deleted_never_shows_up_and_leaves_its_pins_where_it_was() {
-    let pin = crate::pins::Pins::new().add(0, crate::splice::Gravity::Left).id();
-    let carried = Carried { pin, at: 1, version: 1, landed: 0, left: true };
+    let pin = crate::pins::PinId(0);
+    let carried = Carried { pin, at: 1, version: 1, left: true };
     let first = Delta::from_parts([Part { p: 2, deleted: "", inserted: "abc", pins: vec![carried] }]);
     let then = delta_on("hoabcla mundo", &[(2, 5, "")]);
     let both = first.compose(&then).splices();
@@ -53,9 +53,9 @@ fn text_inserted_and_then_deleted_never_shows_up_and_leaves_its_pins_where_it_wa
 
 #[test]
 fn a_pin_marked_inside_a_retain_sits_on_a_point() {
-    let pin = crate::pins::Pins::new().add(0, crate::splice::Gravity::Left).id();
+    let pin = crate::pins::PinId(0);
     let mut d = delta(&[(5, 10, "")]);
-    d.mark(3, vec![Carried { pin, at: 0, version: 1, landed: 0, left: true }]);
+    d.mark(3, vec![Carried { pin, at: 0, version: 1, left: true }]);
     let got: Vec<_> = d.splices().into_iter().map(|(p, cut, _, pins)| (p, p + cut, pins.len())).collect();
     assert_eq!(got, vec![(3, 3, 1), (5, 10, 0)]);
 }

@@ -64,10 +64,10 @@ impl ScriptRuntime {
         let pattern: String = request.get(3)?;
         let (rope, from, to) = {
             let buf = buf.0.borrow();
-            let len = buf.text.len();
+            let len = buf.text().len();
             let to = boundary(&buf, request.get::<Option<usize>>(5)?.unwrap_or(len).min(len))?;
             let from = boundary(&buf, request.get::<Option<usize>>(4)?.unwrap_or(0).min(to))?;
-            (buf.text.clone(), from, to)
+            (buf.text().clone(), from, to)
         };
         self.answer_later(co, async move {
             match cancellable(move |c| search::search(&rope, &pattern, from, to, c)).await {

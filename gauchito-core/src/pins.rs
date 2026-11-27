@@ -1,6 +1,4 @@
-use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::rc::Rc;
 
 use crate::splice::{Author, Gravity, Splice, phi};
 
@@ -10,26 +8,7 @@ const MAX: usize = 32;
 const MIN: usize = MAX / 4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct PinId(usize);
-
-// Owns a pin: dropping it gives the pin back, without needing the tree at hand.
-#[derive(Debug)]
-pub struct Pin {
-    id: PinId,
-    released: Rc<RefCell<Vec<PinId>>>,
-}
-
-impl Pin {
-    pub fn id(&self) -> PinId {
-        self.id
-    }
-}
-
-impl Drop for Pin {
-    fn drop(&mut self) {
-        self.released.borrow_mut().push(self.id);
-    }
-}
+pub struct PinId(pub(crate) usize);
 
 type NodeId = usize;
 
@@ -86,8 +65,6 @@ pub struct Pins {
     pairs: HashMap<PinId, Pair>,
     // Either end of a pair to its start.
     pair_of: HashMap<PinId, PinId>,
-    // Pins whose handle was dropped; taken out the next time the tree changes.
-    released: Rc<RefCell<Vec<PinId>>>,
 }
 
 impl Default for Pins {
@@ -100,32 +77,15 @@ impl Default for Pins {
             leaf_of: HashMap::new(),
             pairs: HashMap::new(),
             pair_of: HashMap::new(),
-            released: Rc::default(),
         }
     }
 }
 
 impl Pins {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn add(&mut self, offset: usize, gravity: Gravity) -> Pin {
-        self.prune();
-        let id = PinId(self.next_id);
-        self.next_id += 1;
-        self.insert(id, offset as isize, gravity);
-        Pin {
-            id,
-            released: self.released.clone(),
-        }
-    }
-
     // Many pins at once; among equal offsets they go after the pins already there, in the order
     // given, as one by one would. A batch large next to the tree rebuilds it from the merged list in
     // one pass, which beats a path down per pin once it is a sixteenth of the tree.
-    pub fn add_many(&mut self, pins: &[(usize, Gravity)]) -> Vec<Pin> {
-        self.prune();
+    pub fn add_many(&mut self, pins: &[(usize, Gravity)]) -> Vec<PinId> {
         let first = self.next_id;
         self.next_id += pins.len();
         let ids: Vec<PinId> = (first..self.next_id).map(PinId).collect();
@@ -147,56 +107,42 @@ impl Pins {
             merged.extend(a.chain(b));
             self.rebuild(merged);
         }
-        ids.into_iter().map(|id| Pin { id, released: self.released.clone() }).collect()
+        ids
     }
 
-    pub fn offset(&self, pin: &Pin) -> usize {
-        let leaf = self.leaf_of[&pin.id];
-        (self.base(leaf) + self.item(leaf, pin.id).at) as usize
+    pub fn has(&self, id: PinId) -> bool {
+        self.leaf_of.contains_key(&id)
     }
 
-    pub fn gravity(&self, pin: &Pin) -> Gravity {
-        self.item(self.leaf_of[&pin.id], pin.id).gravity
+    pub fn offset(&self, id: PinId) -> usize {
+        self.at(id) as usize
     }
 
-    pub fn set_offset(&mut self, pin: &Pin, offset: usize) {
-        self.prune();
-        if self.offset(pin) == offset {
-            return;
-        }
-        let gravity = self.remove(pin.id);
-        self.insert(pin.id, offset as isize, gravity);
-        self.recover_pair_of(pin.id);
-    }
-
-    pub fn set_gravity(&mut self, pin: &Pin, gravity: Gravity) {
-        self.prune();
-        if self.gravity(pin) == gravity {
-            return;
-        }
-        let offset = self.offset(pin);
-        self.remove(pin.id);
-        self.insert(pin.id, offset as isize, gravity);
-        self.recover_pair_of(pin.id);
+    pub fn gravity(&self, id: PinId) -> Gravity {
+        self.item(self.leaf_of[&id], id).gravity
     }
 
     // `start` and `end` become the ends of one range, so `crossing` finds it from inside.
-    pub fn pair(&mut self, start: &Pin, end: &Pin) {
-        self.prune();
-        let pair = Pair {
-            end: end.id,
-            nodes: Vec::new(),
-        };
-        self.pairs.insert(start.id, pair);
-        self.pair_of.insert(start.id, start.id);
-        self.pair_of.insert(end.id, start.id);
-        self.recover(start.id);
+    pub fn pair(&mut self, start: PinId, end: PinId) {
+        self.pairs.insert(start, Pair { end, nodes: Vec::new() });
+        self.pair_of.insert(start, start);
+        self.pair_of.insert(end, start);
+        self.recover(start);
+    }
+
+    // The start of every pair that overlaps [from, to): it crosses `from`, or has an end inside.
+    pub fn ranges_in(&self, from: usize, to: usize) -> Vec<PinId> {
+        let crossing = self.crossing(from).into_iter().map(|(start, _)| start);
+        let inside: Vec<PinId> = self.pins_in(from, to).filter_map(|id| self.pair_of.get(&id).copied()).collect();
+        let mut starts: Vec<PinId> = crossing.chain(inside).collect();
+        starts.sort();
+        starts.dedup();
+        starts
     }
 
     // The pairs that start before `at` and end after it, as their two ends. A pair that covers the
     // leaf of `at` sits on its path; one that doesn't has an end in that leaf.
-    pub fn crossing(&mut self, at: usize) -> Vec<(PinId, PinId)> {
-        self.prune();
+    pub fn crossing(&self, at: usize) -> Vec<(PinId, PinId)> {
         let at = isize::try_from(at).unwrap_or(isize::MAX);
         let (leaf, _) = self.route(at - 1);
         let mut starts: Vec<PinId> = Vec::new();
@@ -223,7 +169,6 @@ impl Pins {
     // leaf is put back on what it covers. A cut answers the pins it swallowed, each with how far
     // past p it was, so an undo can put them back.
     pub fn apply(&mut self, s: &Splice, by: Option<Author>) -> Vec<(PinId, usize)> {
-        self.prune();
         let (p, q) = (s.p() as isize, s.q() as isize);
         let mut slots = Vec::new();
         self.slots(self.root, 0, p, q + 1, &mut slots);
@@ -279,19 +224,9 @@ impl Pins {
         swallowed
     }
 
-    pub fn offset_of(&self, id: PinId) -> Option<usize> {
-        self.leaf_of.contains_key(&id).then(|| self.at(id) as usize)
-    }
-
-    pub fn gravity_of(&self, id: PinId) -> Option<Gravity> {
-        let leaf = *self.leaf_of.get(&id)?;
-        Some(self.item(leaf, id).gravity)
-    }
-
     // Moves pins by id, each keeping its gravity; one that is gone is skipped. Many at once rebuild
     // the tree, as many adds do.
     pub fn place(&mut self, moves: &[(PinId, usize)]) {
-        self.prune();
         let moves: Vec<(PinId, usize)> = moves.iter().copied().filter(|(id, _)| self.leaf_of.contains_key(id)).collect();
         if moves.len() * 16 < self.leaf_of.len() {
             for (id, at) in moves {
@@ -313,41 +248,27 @@ impl Pins {
         self.rebuild(items);
     }
 
-    pub fn pins_in(&mut self, from: usize, to: usize) -> impl Iterator<Item = PinId> + '_ {
-        self.prune();
+    pub fn pins_in(&self, from: usize, to: usize) -> impl Iterator<Item = PinId> + use<> {
         let mut found = Vec::new();
         let (from, to) = (isize::try_from(from), isize::try_from(to));
         self.collect(self.root, 0, from.unwrap_or(isize::MAX), to.unwrap_or(isize::MAX), &mut found);
         found.into_iter().map(|(id, _)| id)
     }
 
-    // Live pins only: a released one still sits in the tree until the next change.
-    pub fn len(&self) -> usize {
-        self.leaf_of.len() - self.released.borrow().len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
-
-    // Every pair that loses an end goes first. A release large next to the tree rebuilds it from what
-    // is left, as a large add does.
-    fn prune(&mut self) {
-        let released = std::mem::take(&mut *self.released.borrow_mut());
-        if released.is_empty() {
-            return;
-        }
-        let starts: HashSet<PinId> = released.iter().filter_map(|id| self.pair_of.get(id).copied()).collect();
+    // Every pair that loses an end goes first. Many at once rebuild the tree from what is left, as a
+    // large add does.
+    pub fn remove_many(&mut self, ids: &[PinId]) {
+        let starts: HashSet<PinId> = ids.iter().filter_map(|id| self.pair_of.get(id).copied()).collect();
         for start in starts {
             self.unpair(start);
         }
-        if released.len() * 16 < self.leaf_of.len() {
-            for id in released {
+        if ids.len() * 16 < self.leaf_of.len() {
+            for &id in ids {
                 self.remove(id);
             }
             return;
         }
-        let gone: HashSet<PinId> = released.into_iter().collect();
+        let gone: HashSet<&PinId> = ids.iter().collect();
         let mut kept = Vec::new();
         self.walk(self.root, 0, &mut kept);
         kept.retain(|(_, id, _)| !gone.contains(id));

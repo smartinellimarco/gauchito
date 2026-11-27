@@ -34,9 +34,9 @@ fn an_undo_brings_back_the_text_and_the_marks_it_cut() {
             local id = buf:mark(ns, { { from = 5, to = 10 } })[1]
             local v = buf:apply({ gauchito.splice.new(4, 10, '') }, sel)
             local cut = buf:marks(ns, { id })[1]
-            local back = buf:apply(buf:inverse({ v }), sel)
+            local back = buf:undo({ v }, sel)
             local m = buf:marks(ns, { id })[1]
-            local redo = buf:apply(buf:inverse({ back }), sel)
+            local redo = buf:undo({ back }, sel)
             return table.concat({ cut.from, cut.to, buf:slice(0, buf:len()), m.from, m.to, tostring(redo ~= nil) }, '|')
             "#,
     );
@@ -53,7 +53,7 @@ fn an_undo_leaves_what_someone_else_typed() {
             local mine, theirs = gauchito.selection.new(buf), gauchito.selection.new(buf)
             local v = buf:apply({ gauchito.splice.new(5, 5, 'XX') }, mine)
             buf:apply({ gauchito.splice.new(6, 6, '!') }, theirs)
-            buf:apply(buf:inverse({ v }), mine)
+            buf:undo({ v }, mine)
             return buf:slice(0, buf:len())
             "#,
     );
@@ -68,7 +68,7 @@ fn a_reload_is_a_batch_an_undo_can_take_back() {
         r#"
             buf = gauchito.buf.new('uno\n')
             buf:replace('uno\ndos\n')
-            buf:apply(buf:inverse({ buf.version }))
+            buf:undo({ buf.version })
             return buf:slice(0, buf:len())
             "#,
     );
@@ -91,42 +91,17 @@ fn map_follows_a_position_to_now() {
 }
 
 #[test]
-fn an_inverse_made_before_another_edit_is_refused() {
-    let (rt, _keys) = runtime(vec![]);
-    let e = error(
-        &rt,
-        r#"
-            buf = gauchito.buf.new('hola')
-            local v = buf:apply({ gauchito.splice.new(0, 0, 'x') })
-            local undo = buf:inverse({ v })
-            buf:apply({ gauchito.splice.new(0, 0, 'y') })
-            buf:apply(undo)
-            "#,
-    );
-    assert!(e.contains("buf:apply: the inverse is older than the text"), "{e}");
-}
-
-#[test]
-fn a_version_or_an_inverse_of_another_buffer_is_refused() {
+fn a_version_of_another_buffer_is_refused() {
     let (rt, _keys) = runtime(vec![]);
     let e = error(
         &rt,
         r#"
             local a, b = gauchito.buf.new('hola'), gauchito.buf.new('chau')
             local v = a:apply({ gauchito.splice.new(0, 0, 'x') })
-            b:inverse({ v })
+            b:undo({ v })
             "#,
     );
-    assert!(e.contains("buf:inverse: a version of another buffer"), "{e}");
-    let e = error(
-        &rt,
-        r#"
-            local a, b = gauchito.buf.new('hola'), gauchito.buf.new('chau')
-            local v = a:apply({ gauchito.splice.new(0, 0, 'x') })
-            b:apply(a:inverse({ v }))
-            "#,
-    );
-    assert!(e.contains("buf:apply: an inverse of another buffer"), "{e}");
+    assert!(e.contains("buf:undo: a version of another buffer"), "{e}");
 }
 
 #[test]
@@ -138,12 +113,12 @@ fn forget_drops_the_log_up_to_a_version() {
             buf = gauchito.buf.new('hola')
             local v = buf:apply({ gauchito.splice.new(0, 0, 'x') })
             buf:forget(v)
-            buf:inverse({ v })
+            buf:undo({ v })
             "#,
     );
-    assert!(e.contains("buf:inverse: that version was forgotten"), "{e}");
-    let e = error(&rt, "local b = gauchito.buf.new('hola'); b:inverse({ b.version })");
-    assert!(e.contains("buf:inverse: the version a buffer starts at has no batch"), "{e}");
+    assert!(e.contains("buf:undo: that version was forgotten"), "{e}");
+    let e = error(&rt, "local b = gauchito.buf.new('hola'); b:undo({ b.version })");
+    assert!(e.contains("buf:undo: the version a buffer starts at has no batch"), "{e}");
     let e = error(&rt, "local b = gauchito.buf.new('hola'); b:map(0, b.version, 'up')");
     assert!(e.contains("buf:map: gravity is 'left' or 'right', not 'up'"), "{e}");
 }

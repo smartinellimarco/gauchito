@@ -5,35 +5,33 @@ use crate::splice::{Author, Gravity, Splice};
 
 #[test]
 fn apply_edits_the_text_moves_the_pins_and_the_version() {
-    let mut buf = Buffer::new();
-    buf.text = Rope::from_str("hello");
-    let pin = buf.pins.add(4, Gravity::Right);
+    let mut buf = Buffer::from_rope(Rope::from_str("hello"));
+    let pin = buf.marks.pins.add_many(&[(4, Gravity::Right)])[0];
 
-    buf.apply(&[Splice::new(1, 1, "XY".into())], None, &[]);
+    buf.apply(&[Splice::new(1, 1, "XY".into())], None);
 
-    assert_eq!(buf.text.to_string(), "hXYello");
-    assert_eq!(buf.pins.offset(&pin), 6);
-    assert_eq!(buf.version, 1);
+    assert_eq!(buf.text().to_string(), "hXYello");
+    assert_eq!(buf.marks.pins.offset(pin), 6);
+    assert_eq!(buf.version(), 1);
 }
 
 #[test]
 fn a_batch_moves_the_version_once() {
     let mut buf = Buffer::new();
-    buf.apply(&[Splice::new(0, 0, "ab".into())], None, &[]);
+    buf.apply(&[Splice::new(0, 0, "ab".into())], None);
     buf.apply(
         &[Splice::new(2, 2, "d".into()), Splice::new(1, 1, "c".into())],
         None,
-        &[],
     );
-    assert_eq!(buf.text.to_string(), "acbd");
-    assert_eq!(buf.version, 2);
+    assert_eq!(buf.text().to_string(), "acbd");
+    assert_eq!(buf.version(), 2);
 }
 
 #[test]
 fn an_empty_batch_changes_nothing() {
     let mut buf = Buffer::new();
-    buf.apply(&[], None, &[]);
-    assert_eq!(buf.version, 0);
+    buf.apply(&[], None);
+    assert_eq!(buf.version(), 0);
 }
 
 #[test]
@@ -49,19 +47,18 @@ fn a_batch_takes_any_order_and_no_overlap() {
 #[test]
 fn every_offset_of_a_batch_speaks_about_the_text_before_it() {
     let mut buf = Buffer::new();
-    buf.apply(&[Splice::new(0, 0, "hola mundo".into())], None, &[]);
+    buf.apply(&[Splice::new(0, 0, "hola mundo".into())], None);
     buf.apply(
         &[Splice::new(2, 2, "!".into()), Splice::new(7, 7, "?".into())],
         None,
-        &[],
     );
-    assert_eq!(buf.text.to_string(), "ho!la mu?ndo");
+    assert_eq!(buf.text().to_string(), "ho!la mu?ndo");
 }
 
 #[test]
 fn inserts_at_one_spot_keep_the_order_they_came_in_and_follow_a_cut_there() {
     let mut buf = Buffer::new();
-    buf.apply(&[Splice::new(0, 0, "hola".into())], None, &[]);
+    buf.apply(&[Splice::new(0, 0, "hola".into())], None);
     buf.apply(
         &[
             Splice::new(2, 2, "a".into()),
@@ -69,31 +66,30 @@ fn inserts_at_one_spot_keep_the_order_they_came_in_and_follow_a_cut_there() {
             Splice::new(2, 2, "b".into()),
         ],
         None,
-        &[],
     );
-    assert_eq!(buf.text.to_string(), "hoab");
+    assert_eq!(buf.text().to_string(), "hoab");
 }
 
 #[test]
 fn replace_moves_the_pins_with_the_edits_and_leaves_the_rest() {
     let mut buf = Buffer::from_utf8(b"uno\ndos\ntres\n").unwrap();
     let me = Author::next();
-    let on_tres = buf.pins.add(8, Gravity::Author(me));
-    let on_uno = buf.pins.add(1, Gravity::Author(me));
+    let on_tres = buf.marks.pins.add_many(&[(8, Gravity::Author(me))])[0];
+    let on_uno = buf.marks.pins.add_many(&[(1, Gravity::Author(me))])[0];
 
     buf.replace(b"cero\nuno\ndos\ntres\n").unwrap();
 
-    assert_eq!(buf.text.to_string(), "cero\nuno\ndos\ntres\n");
-    assert_eq!(buf.pins.offset(&on_uno), 6);
-    assert_eq!(buf.pins.offset(&on_tres), 13);
-    assert_eq!(buf.version, 1);
+    assert_eq!(buf.text().to_string(), "cero\nuno\ndos\ntres\n");
+    assert_eq!(buf.marks.pins.offset(on_uno), 6);
+    assert_eq!(buf.marks.pins.offset(on_tres), 13);
+    assert_eq!(buf.version(), 1);
 }
 
 #[test]
 fn replace_with_the_same_text_changes_nothing() {
     let mut buf = Buffer::from_utf8(b"igual\n").unwrap();
     buf.replace(b"igual\n").unwrap();
-    assert_eq!(buf.version, 0);
+    assert_eq!(buf.version(), 0);
 }
 
 #[test]
@@ -111,14 +107,14 @@ fn bytes_that_are_not_utf8_are_refused() {
 
     let mut buf = Buffer::from_utf8(b"kept").unwrap();
     assert_eq!(buf.replace(&latin1).unwrap_err().to_string(), "not utf-8");
-    assert_eq!(buf.text.to_string(), "kept");
+    assert_eq!(buf.text().to_string(), "kept");
 }
 
 #[test]
 fn a_nul_byte_and_a_byte_order_mark_are_text_like_any_other() {
     let buf = Buffer::from_utf8("\u{feff}a\0b".as_bytes()).unwrap();
-    assert_eq!(buf.text.to_string(), "\u{feff}a\0b");
-    assert_eq!(buf.text.len(), 6);
+    assert_eq!(buf.text().to_string(), "\u{feff}a\0b");
+    assert_eq!(buf.text().len(), 6);
 }
 
 #[test]

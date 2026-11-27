@@ -6,10 +6,9 @@ use crate::diff::splices;
 fn applied(old: &str, new: &str) -> String {
     let batch = splices(old, new);
     assert!(is_batch(&batch), "{batch:?}");
-    let mut buf = Buffer::new();
-    buf.text = Rope::from_str(old);
-    buf.apply(&batch, None, &[]);
-    buf.text.to_string()
+    let mut buf = Buffer::from_rope(Rope::from_str(old));
+    buf.apply(&batch, None);
+    buf.text().to_string()
 }
 
 #[test]
