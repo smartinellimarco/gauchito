@@ -37,7 +37,7 @@ do
             if opts.number then opts.number(f:region(0, y, gw, 1), n) end
             local spans = opts.spans and opts.spans(n)
             local x =
-                text:line(0, y, text.w, buf, n, opts.left or 0, view.tab_width, spans, n == line and opts.at or nil)
+                text:line(0, y, buf, n, opts.left or 0, view.tab_width, spans, n == line and opts.at or nil)
             if x then
                 cx, cy = gw + x, y
             end

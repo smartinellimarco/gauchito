@@ -427,9 +427,10 @@ local Frame = {}
 ---@param style? gauchito.Style
 function Frame:text(x, y, text, style) end
 
---- Draws line `n` of `buf` into `w` cells from `x`, `y`, starting at screen column `col`, with tabs
---- `tw` wide. Tabs become spaces, control chars show as `^A`, and invisible chars as their code
---- point, so every char takes visible room. Past the last line it draws nothing.
+--- Draws line `n` of `buf` from `x`, `y` to the right edge of the frame, starting at screen column
+--- `col`, with tabs `tw` wide. Tabs become spaces, control chars show as `^A`, and invisible chars as
+--- their code point, so every char takes visible room. Past the last line it draws nothing. To stop
+--- it short of the edge, draw it into a region.
 ---
 --- Returns the screen `x` where byte `at` landed, or nil when `at` is left out, on another line or
 --- off the window.
@@ -437,7 +438,6 @@ function Frame:text(x, y, text, style) end
 --- Errors: `tab width must be at least 1`.
 ---@param x integer
 ---@param y integer
----@param w integer
 ---@param buf gauchito.Buffer
 ---@param n integer
 ---@param col integer the first screen column shown, for horizontal scroll
@@ -445,7 +445,7 @@ function Frame:text(x, y, text, style) end
 ---@param spans? gauchito.Span[]
 ---@param at? integer
 ---@return integer?
-function Frame:line(x, y, w, buf, n, col, tw, spans, at) end
+function Frame:line(x, y, buf, n, col, tw, spans, at) end
 
 --- A frame for the rect at `x`, `y`, `w` by `h` of this one, with cells counted from its corner.
 --- What falls outside the rect, or outside this frame, isn't drawn, so a pane or a popup can't

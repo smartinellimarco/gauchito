@@ -47,7 +47,7 @@ local function match_spans(n)
 end
 
 -- in show(), for every line
-local x = f:line(0, row, f.w, buf, n, 0, TAB, match_spans(n), n == line and head or nil)
+local x = f:line(0, row, buf, n, 0, TAB, match_spans(n), n == line and head or nil)
 ```
 
 ## Search as you type

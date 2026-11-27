@@ -227,7 +227,7 @@ pub(crate) fn width(text: &str, clusters: bool) -> usize {
     text.graphemes(true).filter(|g| !g.contains(char::is_control)).map(|g| grapheme_width(g, clusters)).sum()
 }
 
-type LineArguments = (u16, u16, u16, LuaUserDataRef<LuaBuffer>, usize, usize, usize, Option<LuaTable>, Option<usize>);
+type LineArguments = (u16, u16, LuaUserDataRef<LuaBuffer>, usize, usize, usize, Option<LuaTable>, Option<usize>);
 
 impl LuaUserData for LuaFrame {
     fn add_fields<F: LuaUserDataFields<Self>>(fields: &mut F) {
@@ -258,7 +258,7 @@ impl LuaUserData for LuaFrame {
         });
 
         methods.add_method_mut("line", |lua, this, arguments: LineArguments| {
-            let (x, y, width, buf, n, col, tw, span_table, at) = arguments;
+            let (x, y, buf, n, col, tw, span_table, at) = arguments;
             let clusters = clusters(lua);
             let tw = tab_width(tw)?;
             let request = LineRequest { col, spans: spans(span_table)?, at };
@@ -270,6 +270,8 @@ impl LuaUserData for LuaFrame {
             }
 
             let line = layout(&text, n, tw, clusters);
+
+            let width = this.area.width.saturating_sub(x);
 
             Ok(this.line(&Window { x, y, width }, &line, &request, clusters))
         });

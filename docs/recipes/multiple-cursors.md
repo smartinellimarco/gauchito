@@ -62,7 +62,7 @@ local function cursor_spans()
 end
 
 -- in show(), for every line
-local x = f:line(0, row, f.w, buf, n, 0, TAB, cursor_spans(), n == line and head or nil)
+local x = f:line(0, row, buf, n, 0, TAB, cursor_spans(), n == line and head or nil)
 ```
 
 A cursor at the end of a line covers its line break, and the span colors the cell after the line.

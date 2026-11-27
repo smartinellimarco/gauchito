@@ -29,16 +29,15 @@ right edge. `style` is optional, explained [below](#styles).
 ## Drawing a line of the buffer
 
 Tabs, wide chars and invisible chars each take a different number of cells (see
-[Columns](text.md#columns)). `f:line` draws a line of a buffer with that accounted for:
+[Columns](text.md#columns)). `f:line` draws a line of a buffer with that accounted for, from `x` to the right edge of the frame:
 
 ```lua
-f:line(x, y, w, buf, n, col, tw, spans, at)
+f:line(x, y, buf, n, col, tw, spans, at)
 ```
 
 | Argument | What |
 |---|---|
 | `x`, `y` | the cell where the line starts on screen |
-| `w` | how many cells it can take |
 | `buf`, `n` | the buffer, and the number of the line |
 | `col` | the first column of the line to show, for scrolling sideways; 0 shows it from its start |
 | `tw` | the tab width |
@@ -51,7 +50,7 @@ visible. That is how the cursor goes where the text really is:
 ```lua
 local head = sel.ranges[sel.primary].head
 local n = buf:line_at(head)
-local x = f:line(0, row, f.w, buf, n, 0, 8, nil, head)
+local x = f:line(0, row, buf, n, 0, 8, nil, head)
 if x then f:cursor(x, row, 'bar') end
 ```
 
@@ -116,7 +115,7 @@ for _, r in ipairs(sel.ranges) do
     if from == to then to = buf:right(from) end    -- show an empty range as a one-char block
     spans[#spans + 1] = { from = from, to = to, style = { reverse = true } }
 end
-f:line(0, row, f.w, buf, n, 0, 8, spans)
+f:line(0, row, buf, n, 0, 8, spans)
 ```
 
 Spans that cover the same cell combine in list order, as in the table above. A span over the line

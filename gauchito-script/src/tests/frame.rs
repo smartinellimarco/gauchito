@@ -79,9 +79,9 @@ fn line_draws_from_col_and_says_where_a_byte_landed() {
                     local buf = gauchito.buf.new()
                     buf:apply({ gauchito.splice.new(0, 0, 'a\tb\nlast') })
                     local f = gauchito.frame()
-                    tab = f:line(0, 0, 10, buf, 0, 0, 8, nil, 2)
-                    gone = f:line(0, 1, 2, buf, 1, 2, 8, nil, 0)
-                    eol = f:line(0, 1, 10, buf, 1, 2, 8, nil, 8)
+                    tab = f:line(0, 0, buf, 0, 0, 8, nil, 2)
+                    gone = f:region(0, 1, 2, 1):line(0, 0, buf, 1, 2, 8, nil, 0)
+                    eol = f:line(0, 1, buf, 1, 2, 8, nil, 8)
                     f:draw()
                 end
                 "#,
@@ -105,9 +105,9 @@ fn a_byte_on_another_line_lands_nowhere() {
                     local buf = gauchito.buf.new()
                     buf:apply({ gauchito.splice.new(0, 0, 'año\n\tx日') })
                     local f = gauchito.frame()
-                    after = f:line(0, 0, 10, buf, 0, 0, 8, nil, 7)
-                    before = f:line(0, 1, 10, buf, 1, 0, 8, nil, 3)
-                    past = f:line(0, 2, 10, buf, 2, 0, 8, nil, buf:len())
+                    after = f:line(0, 0, buf, 0, 0, 8, nil, 7)
+                    before = f:line(0, 1, buf, 1, 0, 8, nil, 3)
+                    past = f:line(0, 2, buf, 2, 0, 8, nil, buf:len())
                     f:draw()
                 end
                 "#,
@@ -130,7 +130,7 @@ fn a_span_draws_in_its_style() {
                     local buf = gauchito.buf.new()
                     buf:apply({ gauchito.splice.new(0, 0, 'abcd') })
                     local f = gauchito.frame()
-                    f:line(0, 0, 10, buf, 0, 0, 8, { { from = 1, to = 3, style = { reverse = true } } })
+                    f:line(0, 0, buf, 0, 0, 8, { { from = 1, to = 3, style = { reverse = true } } })
                     f:draw()
                 end
                 "#,
@@ -151,8 +151,8 @@ fn a_span_over_the_line_break_paints_the_cell_after_the_line() {
                     local buf = gauchito.buf.new()
                     buf:apply({ gauchito.splice.new(0, 0, 'ab\ncd') })
                     local f = gauchito.frame()
-                    f:line(0, 0, 10, buf, 0, 0, 8, { { from = 1, to = 3, style = { reverse = true } } })
-                    f:line(0, 1, 10, buf, 1, 0, 8, { { from = 5, to = 6, style = { reverse = true } } })
+                    f:line(0, 0, buf, 0, 0, 8, { { from = 1, to = 3, style = { reverse = true } } })
+                    f:line(0, 1, buf, 1, 0, 8, { { from = 5, to = 6, style = { reverse = true } } })
                     f:draw()
                 end
                 "#,
@@ -173,10 +173,10 @@ fn drawing_over_a_cell_keeps_what_the_new_style_leaves_out() {
                     local buf = gauchito.buf.new('abcd')
                     local plain = gauchito.buf.new('xy')
                     local f = gauchito.frame()
-                    f:line(0, 0, 10, buf, 0, 0, 8, { { from = 0, to = 4, style = { reverse = true, fg = 'red' } } })
+                    f:line(0, 0, buf, 0, 0, 8, { { from = 0, to = 4, style = { reverse = true, fg = 'red' } } })
                     f:text(0, 0, '-')
                     f:text(1, 0, '+', { reverse = false, fg = 'reset' })
-                    f:line(2, 0, 2, plain, 0, 0, 8)
+                    f:line(2, 0, plain, 0, 0, 8)
                     f:draw()
                 end
                 "#,
@@ -201,7 +201,7 @@ fn a_wide_char_cut_by_the_window_shows_as_spaces() {
                     local buf = gauchito.buf.new()
                     buf:apply({ gauchito.splice.new(0, 0, '漢x') })
                     local f = gauchito.frame()
-                    f:line(0, 0, 10, buf, 0, 1, 8)
+                    f:line(0, 0, buf, 0, 1, 8)
                     f:draw()
                 end
                 "#,
@@ -222,7 +222,7 @@ fn a_flag_lands_in_one_cell() {
                     local buf = gauchito.buf.new()
                     buf:apply({ gauchito.splice.new(0, 0, '🇦🇷x') })
                     local f = gauchito.frame()
-                    f:line(0, 0, 10, buf, 0, 0, 8)
+                    f:line(0, 0, buf, 0, 0, 8)
                     f:draw()
                 end
                 "#,
@@ -259,7 +259,7 @@ fn line_draws_tabs_with_the_tab_width_it_is_given() {
                     local buf = gauchito.buf.new()
                     buf:apply({ gauchito.splice.new(0, 0, '\tb') })
                     local f = gauchito.frame()
-                    f:line(0, 0, 10, buf, 0, 0, 2)
+                    f:line(0, 0, buf, 0, 0, 2)
                     f:draw()
                 end
                 "#,
@@ -299,7 +299,7 @@ fn text_and_spans_draw_with_the_style_they_are_given() {
                 return function()
                     local buf = gauchito.buf.new('abcd')
                     local f = gauchito.frame()
-                    f:line(0, 0, 10, buf, 0, 0, 8, {
+                    f:line(0, 0, buf, 0, 0, 8, {
                         { from = 0, to = 4, style = { reverse = true } },
                         { from = 1, to = 2, style = { fg = 'red', bold = true } },
                     })
@@ -390,7 +390,7 @@ fn a_region_draws_relative_to_where_it_sits_and_only_inside_it() {
                     r:region(3, 1, 5, 1):text(0, 0, 'xyz')
                     local wide = gauchito.buf.new()
                     wide:apply({ gauchito.splice.new(0, 0, '日本') })
-                    landed = f:region(7, 1, 5, 1):line(0, 0, 5, wide, 0, 0, 8, nil, 3)
+                    landed = f:region(7, 1, 5, 1):line(0, 0, wide, 0, 0, 8, nil, 3)
                     size = r.w * 100 + r.h
                     r:cursor(1, 1, 'block')
                     f:draw()
@@ -469,7 +469,7 @@ fn a_terminal_that_doesnt_cluster_gets_each_code_point_in_its_own_cells() {
                     return function()
                         local buf = gauchito.buf.new('👍🏽x')
                         local f = gauchito.frame()
-                        f:line(0, 0, 10, buf, 0, 0, 8)
+                        f:line(0, 0, buf, 0, 0, 8)
                         f:text(0, 1, '👍🏽x')
                         seen = buf:col_of(buf:len(), 8) .. ' ' .. gauchito.width('👍🏽')
                         f:draw()

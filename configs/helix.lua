@@ -75,10 +75,10 @@ do
             if opts.number then opts.number(f:region(0, y, gw, 1), n, k) end
             local w = math.max(k == #rows and text.w - row.x or row.to - row.from, 0)
             local spans = opts.spans and opts.spans(n)
-            local x =
-                text:line(row.x, y, w, buf, n, row.from + left, view.tab_width, spans, n == line and opts.at or nil)
+            local cells = text:region(row.x, y, w, 1)
+            local x = cells:line(0, 0, buf, n, row.from + left, view.tab_width, spans, n == line and opts.at or nil)
             if x then
-                cx, cy = gw + x, y
+                cx, cy = gw + row.x + x, y
             end
             if opts.decorate then opts.decorate(text, n, k, row, y) end
             k = k + 1
