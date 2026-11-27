@@ -1,4 +1,4 @@
-use std::cell::{RefCell, RefMut};
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use mlua::prelude::*;
@@ -335,7 +335,7 @@ fn selection_table(lua: &Lua) -> LuaResult<LuaTable> {
     t.set(
         "new",
         lua.create_function(|_, buf: LuaUserDataRef<LuaBuffer>| {
-            let selection = Selection::new(&mut *borrow_mut(&buf)?, 0);
+            let selection = Selection::new(&mut buf.0.borrow_mut(), 0);
 
             Ok(LuaSelection { buf: buf.0.clone(), selection: RefCell::new(selection) })
         })?,
@@ -381,7 +381,7 @@ impl LuaUserData for LuaBuffer {
         methods.add_method(
             "apply",
             |_, this, (splices, by): (Vec<LuaUserDataRef<LuaSplice>>, Option<LuaUserDataRef<LuaSelection>>)| {
-                let mut buf = borrow_mut(this)?;
+                let mut buf = this.0.borrow_mut();
                 let batch: Vec<Splice> = splices.iter().map(|s| s.0.clone()).collect();
                 for s in &batch {
                     boundary(&buf, s.p())?;
@@ -396,7 +396,7 @@ impl LuaUserData for LuaBuffer {
         );
 
         methods.add_method("undo", |_, this, versions: Vec<LuaUserDataRef<LuaVersion>>| {
-            let mut buf = borrow_mut(this)?;
+            let mut buf = this.0.borrow_mut();
             let versions = versions_of(&buf, &versions, "buf:undo")?;
             let version = buf.undo(&versions).map_err(|e| missing(e, "buf:undo"))?;
 
@@ -418,7 +418,7 @@ impl LuaUserData for LuaBuffer {
         });
 
         methods.add_method("forget", |_, this, v: LuaUserDataRef<LuaVersion>| {
-            let mut buf = borrow_mut(this)?;
+            let mut buf = this.0.borrow_mut();
             let v = versions_of(&buf, &[v], "buf:forget")?[0];
 
             buf.forget(v);
@@ -429,7 +429,7 @@ impl LuaUserData for LuaBuffer {
         methods.add_method("replace", |_, this, source: LuaValue| {
             let bytes = text_of(source, "buf:replace")?.chunks().concat();
 
-            Ok(match borrow_mut(this)?.replace(&bytes) {
+            Ok(match this.0.borrow_mut().replace(&bytes) {
                 Ok(()) => (Some(true), None),
                 Err(e) => (None, Some(e.to_string())),
             })
@@ -580,11 +580,6 @@ pub(crate) fn boundary(buf: &Buffer, pos: usize) -> LuaResult<usize> {
     }
 }
 
-// A nested edit on the same buffer is a Lua error instead of a RefCell panic.
-pub(crate) fn borrow_mut(this: &LuaBuffer) -> LuaResult<RefMut<'_, Buffer>> {
-    this.0.try_borrow_mut().map_err(|_| LuaError::runtime("the buffer is already being edited"))
-}
-
 // Opaque like the version: Lua compares it and nothing else. A file that isn't there is false.
 pub(crate) struct LuaStamp(pub(crate) Stamp);
 
@@ -674,16 +669,17 @@ impl LuaUserData for LuaSelection {
                 return Err(LuaError::runtime("sel:set: at least one range required"));
             }
 
-            let mut buf =
-                this.buf.try_borrow_mut().map_err(|_| LuaError::runtime("sel:set: the buffer is being edited"))?;
             let mut spans = Vec::with_capacity(ranges.len());
 
             for r in &ranges {
-                let span = Span { anchor: r.get("anchor")?, head: r.get("head")? };
+                spans.push(Span { anchor: r.get("anchor")?, head: r.get("head")? });
+            }
 
+            let mut buf = this.buf.borrow_mut();
+
+            for span in &spans {
                 boundary(&buf, span.anchor)?;
                 boundary(&buf, span.head)?;
-                spans.push(span);
             }
 
             this.selection.borrow_mut().set(&mut buf, &spans, primary.unwrap_or(1).saturating_sub(1));

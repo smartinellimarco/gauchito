@@ -5,7 +5,7 @@ use mlua::prelude::*;
 use gauchito_core::Gravity;
 use gauchito_core::marks::{Data, MarkId, Namespace, Read, Spec};
 
-use crate::lua::{LuaBuffer, borrow_mut, boundary};
+use crate::lua::{LuaBuffer, boundary};
 
 // A namespace for Lua: when the collector takes it, its marks go from every buffer.
 pub(crate) struct LuaNamespace(Namespace);
@@ -19,50 +19,58 @@ pub(crate) fn ns(_: &Lua, (): ()) -> LuaResult<LuaNamespace> {
 pub(crate) fn add_methods<M: LuaUserDataMethods<LuaBuffer>>(methods: &mut M) {
     // All or none: every mark is checked before any is made.
     methods.add_method("mark", |_, this, (ns, marks): (LuaUserDataRef<LuaNamespace>, Vec<LuaTable>)| {
-        let mut buf = borrow_mut(this)?;
-        let specs = marks
-            .iter()
-            .map(|mark| {
-                let from = boundary(&buf, mark.get("from")?)?;
-                let to = boundary(&buf, mark.get("to")?)?;
-                if from > to {
-                    return Err(LuaError::runtime(format!("buf:mark: from {from} is past to {to}")));
-                }
-                Ok(Spec { from, to, gravity: gravity(mark.get("gravity")?)?, data: data(mark.get("data")?)? })
-            })
-            .collect::<LuaResult<Vec<_>>>()?;
+        let mut specs = Vec::with_capacity(marks.len());
+
+        for mark in &marks {
+            let (from, to): (usize, usize) = (mark.get("from")?, mark.get("to")?);
+
+            if from > to {
+                return Err(LuaError::runtime(format!("buf:mark: from {from} is past to {to}")));
+            }
+
+            specs.push(Spec { from, to, gravity: gravity(mark.get("gravity")?)?, data: data(mark.get("data")?)? });
+        }
+
+        let mut buf = this.0.borrow_mut();
+
+        for spec in &specs {
+            boundary(&buf, spec.from)?;
+            boundary(&buf, spec.to)?;
+        }
+
         let ids = buf.mark(&ns.0, specs);
+
         Ok(ids.into_iter().map(|id| id.0).collect::<Vec<_>>())
     });
 
     methods.add_method("unmark", |_, this, (ns, ids): (LuaUserDataRef<LuaNamespace>, Vec<usize>)| {
         let ids: Vec<MarkId> = ids.into_iter().map(MarkId).collect();
-        borrow_mut(this)?
+        this.0
+            .borrow_mut()
             .unmark(&ns.0, &ids)
             .map_err(|id| LuaError::runtime(format!("buf:unmark: {} is not a mark of this namespace", id.0)))
     });
 
     methods.add_method("marks", |lua, this, (ns, ids): (LuaUserDataRef<LuaNamespace>, Vec<usize>)| {
         let ids: Vec<MarkId> = ids.into_iter().map(MarkId).collect();
-        borrow_mut(this)?
+        let reads = this
+            .0
+            .borrow_mut()
             .marks(&ns.0, &ids)
-            .map_err(|id| LuaError::runtime(format!("buf:marks: {} is not a mark of this namespace", id.0)))?
-            .iter()
-            .map(|read| mark_table(lua, read))
-            .collect::<LuaResult<Vec<_>>>()
+            .map_err(|id| LuaError::runtime(format!("buf:marks: {} is not a mark of this namespace", id.0)))?;
+
+        reads.iter().map(|read| mark_table(lua, read)).collect::<LuaResult<Vec<_>>>()
     });
 
     methods.add_method("clear", |_, this, ns: LuaUserDataRef<LuaNamespace>| {
-        borrow_mut(this)?.clear(&ns.0);
+        this.0.borrow_mut().clear(&ns.0);
         Ok(())
     });
 
     methods.add_method("marks_in", |lua, this, (ns, from, to): (LuaUserDataRef<LuaNamespace>, usize, usize)| {
-        borrow_mut(this)?
-            .marks_in(&ns.0, from, to)
-            .iter()
-            .map(|read| mark_table(lua, read))
-            .collect::<LuaResult<Vec<_>>>()
+        let reads = this.0.borrow_mut().marks_in(&ns.0, from, to);
+
+        reads.iter().map(|read| mark_table(lua, read)).collect::<LuaResult<Vec<_>>>()
     });
 }
 
@@ -71,7 +79,7 @@ fn mark_table(lua: &Lua, read: &Read) -> LuaResult<LuaTable> {
     t.set("id", read.id.0)?;
     t.set("from", read.from)?;
     t.set("to", read.to)?;
-    t.set("data", read.data.map(|data| lua_of(lua, data)).transpose()?)?;
+    t.set("data", read.data.as_deref().map(|data| lua_of(lua, data)).transpose()?)?;
     Ok(t)
 }
 

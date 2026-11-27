@@ -59,11 +59,12 @@ impl ScriptRuntime {
     pub(crate) fn wait_search(&self, co: LuaThread, request: &LuaTable) -> LuaResult<()> {
         let buf: LuaUserDataRef<LuaBuffer> = request.get(2)?;
         let pattern: String = request.get(3)?;
+        let (from, to): (Option<usize>, Option<usize>) = (request.get(4)?, request.get(5)?);
         let (rope, from, to) = {
             let buf = buf.0.borrow();
             let len = buf.text().len();
-            let to = boundary(&buf, request.get::<Option<usize>>(5)?.unwrap_or(len).min(len))?;
-            let from = boundary(&buf, request.get::<Option<usize>>(4)?.unwrap_or(0).min(to))?;
+            let to = boundary(&buf, to.unwrap_or(len).min(len))?;
+            let from = boundary(&buf, from.unwrap_or(0).min(to))?;
             (buf.text().clone(), from, to)
         };
         self.answer_later(co, async move {

@@ -37,11 +37,11 @@ pub struct Spec {
     pub data: Option<Data>,
 }
 
-pub struct Read<'a> {
+pub struct Read {
     pub id: MarkId,
     pub from: usize,
     pub to: usize,
-    pub data: Option<&'a Data>,
+    pub data: Option<Rc<Data>>,
 }
 
 #[derive(Clone, Copy)]
@@ -60,7 +60,7 @@ pub(crate) struct Mark {
     ns: usize,
     from: End,
     to: End,
-    data: Option<Data>,
+    data: Option<Rc<Data>>,
 }
 
 #[derive(Default)]
@@ -92,7 +92,7 @@ impl Marks {
                 }
             }
 
-            self.marks.insert(id, Mark { ns: ns.key(), from, to, data: spec.data });
+            self.marks.insert(id, Mark { ns: ns.key(), from, to, data: spec.data.map(Rc::new) });
             lane.ids.insert(id);
             made.push(id);
         }
@@ -113,7 +113,7 @@ impl Marks {
         Ok(())
     }
 
-    pub(crate) fn marks(&mut self, text: &Fragments, ns: &Namespace, ids: &[MarkId]) -> Result<Vec<Read<'_>>, MarkId> {
+    pub(crate) fn marks(&mut self, text: &Fragments, ns: &Namespace, ids: &[MarkId]) -> Result<Vec<Read>, MarkId> {
         self.prune();
         self.check(ns, ids)?;
 
@@ -125,7 +125,7 @@ impl Marks {
         self.drop_ns(ns.key());
     }
 
-    pub(crate) fn marks_in(&mut self, text: &Fragments, ns: &Namespace, from: usize, to: usize) -> Vec<Read<'_>> {
+    pub(crate) fn marks_in(&mut self, text: &Fragments, ns: &Namespace, from: usize, to: usize) -> Vec<Read> {
         self.prune();
 
         let Some(lane) = self.by_ns.get_mut(&ns.key()) else { return Vec::new() };
@@ -137,7 +137,7 @@ impl Marks {
         });
         let ids =
             stab.find(|id| text.place(marks[&id].from.anchor) < to, |id| text.place(marks[&id].to.anchor) >= from);
-        let mut found: Vec<Read<'_>> = Vec::new();
+        let mut found: Vec<Read> = Vec::new();
 
         for read in self.read(text, &ids) {
             let overlaps = if read.from == read.to {
@@ -198,13 +198,13 @@ impl Marks {
         }
     }
 
-    fn read(&self, text: &Fragments, ids: &[MarkId]) -> Vec<Read<'_>> {
+    fn read(&self, text: &Fragments, ids: &[MarkId]) -> Vec<Read> {
         let mut reads = Vec::new();
 
         for &id in ids {
             let (from, to) = self.ends(text, id);
 
-            reads.push(Read { id, from: from.min(to), to, data: self.marks[&id].data.as_ref() });
+            reads.push(Read { id, from: from.min(to), to, data: self.marks[&id].data.clone() });
         }
 
         reads

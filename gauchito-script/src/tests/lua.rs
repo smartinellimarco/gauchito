@@ -236,3 +236,27 @@ fn positions_inside_a_char_are_a_lua_error() {
         .unwrap_err();
     assert!(err.to_string().contains("not a char boundary"), "{err}");
 }
+
+#[test]
+fn a_range_whose_table_edits_the_buffer_is_read_before_the_buffer_is_taken() {
+    let (rt, _keys) = runtime(vec![]);
+    let seen = eval::<String>(
+        &rt,
+        r#"
+            local buf = gauchito.buf.new('hola')
+            local sel = gauchito.selection.new(buf)
+            local range = setmetatable({ anchor = 0 }, {
+                __index = function(_, key)
+                    if key == 'head' then
+                        buf:apply({ gauchito.splice.new(0, 0, 'ab') })
+                        return 2
+                    end
+                end,
+            })
+            sel:set({ range })
+            local r = sel.ranges[1]
+            return buf:slice(0, buf:len()) .. ' ' .. r.anchor .. '-' .. r.head
+            "#,
+    );
+    assert_eq!(seen, "abhola 0-2");
+}

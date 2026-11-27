@@ -105,3 +105,54 @@ fn a_namespace_the_collector_takes_takes_its_marks() {
     );
     assert_eq!(seen, "1 4");
 }
+
+#[test]
+fn a_mark_whose_table_edits_the_buffer_is_read_before_the_buffer_is_taken() {
+    let (rt, _keys) = runtime(vec![]);
+    let seen = eval::<String>(
+        &rt,
+        r#"
+            local buf = gauchito.buf.new('hola')
+            local ns = gauchito.ns()
+            local mark = setmetatable({ to = 1 }, {
+                __index = function(_, key)
+                    if key == 'from' then
+                        buf:apply({ gauchito.splice.new(0, 0, 'ab') })
+                        return 0
+                    end
+                end,
+            })
+            buf:mark(ns, { mark })
+            local found = buf:marks_in(ns, 0, buf:len())
+            return buf:slice(0, buf:len()) .. ' ' .. #found
+            "#,
+    );
+    assert_eq!(seen, "abhola 1");
+}
+
+#[test]
+fn a_finalizer_that_edits_the_buffer_runs_after_the_marks_are_read() {
+    let (rt, _keys) = runtime(vec![]);
+    let seen = eval::<i64>(
+        &rt,
+        r#"
+            local buf = gauchito.buf.new('hola')
+            local ns = gauchito.ns()
+            local marks = {}
+            for i = 1, 200 do marks[i] = { from = 0, to = 4, data = { n = i, s = string.rep('x', 64) } } end
+            buf:mark(ns, marks)
+            collectgarbage('incremental', 0, 1000)
+            local edits = 0
+            for _ = 1, 50 do
+                setmetatable({}, { __gc = function()
+                    buf:apply({ gauchito.splice.new(0, 0, '') })
+                    edits = edits + 1
+                end })
+                buf:marks_in(ns, 0, buf:len())
+            end
+            collectgarbage()
+            return edits
+            "#,
+    );
+    assert_eq!(seen, 50);
+}

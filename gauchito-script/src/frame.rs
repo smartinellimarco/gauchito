@@ -314,7 +314,7 @@ impl LuaUserData for LuaFrame {
 
         methods.add_method("draw", |_, this, ()| {
             let mut screen = this.host.screen.borrow_mut();
-            let screen = screen.as_mut().ok_or_else(|| LuaError::runtime("draw: no terminal"))?;
+            let screen = screen.as_mut().expect("a frame is made only once there is a screen");
             let canvas = this.canvas.borrow();
             screen.draw(&canvas.cells, canvas.cursor).map_err(LuaError::external)
         });
