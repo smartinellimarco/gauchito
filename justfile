@@ -18,8 +18,9 @@ helix *args: build
 micro *args: build
     target/release/gau -c {{config}}/micro.lua {{args}}
 
+[positional-arguments]
 compare fixture *steps: build
-    uv run -q {{config}}/compare/compare.py {{fixture}} {{steps}}
+    uv run -q {{config}}/compare/compare.py "$@"
 
 docs:
     mdbook serve --open
