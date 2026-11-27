@@ -1,4 +1,4 @@
-config := env("HOME") / ".config/gauchito"
+config := justfile_directory() / "configs"
 
 build:
     cargo build --release
