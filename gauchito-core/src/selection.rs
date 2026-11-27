@@ -62,7 +62,8 @@ impl Selection {
 
         let (spans, primary) = normalize(spans.to_vec(), primary.min(spans.len() - 1));
         let gravity = Gravity::Author(self.author);
-        let specs = spans.iter().map(|s| Spec { from: s.lo(), to: s.hi(), gravity: (gravity, gravity), data: None }).collect();
+        let specs =
+            spans.iter().map(|s| Spec { from: s.lo(), to: s.hi(), gravity: (gravity, gravity), data: None }).collect();
 
         buf.clear(&self.ns);
 
@@ -75,23 +76,9 @@ impl Selection {
 
 fn align(text: &RopeSlice, span: Span) -> Span {
     let lo = floor_grapheme_boundary(text, span.lo());
-    let hi = if span.anchor == span.head {
-        lo
-    } else {
-        ceil_grapheme_boundary(text, span.hi())
-    };
+    let hi = if span.anchor == span.head { lo } else { ceil_grapheme_boundary(text, span.hi()) };
 
-    if span.anchor <= span.head {
-        Span {
-            anchor: lo,
-            head: hi,
-        }
-    } else {
-        Span {
-            anchor: hi,
-            head: lo,
-        }
-    }
+    if span.anchor <= span.head { Span { anchor: lo, head: hi } } else { Span { anchor: hi, head: lo } }
 }
 
 fn normalize(spans: Vec<Span>, primary: usize) -> (Vec<Span>, usize) {
@@ -109,17 +96,8 @@ fn normalize(spans: Vec<Span>, primary: usize) -> (Vec<Span>, usize) {
             let lo = last.lo().min(s.lo());
             let hi = last.hi().max(s.hi());
 
-            *last = if last.anchor <= last.head {
-                Span {
-                    anchor: lo,
-                    head: hi,
-                }
-            } else {
-                Span {
-                    anchor: hi,
-                    head: lo,
-                }
-            };
+            *last =
+                if last.anchor <= last.head { Span { anchor: lo, head: hi } } else { Span { anchor: hi, head: lo } };
             continue;
         }
 
@@ -129,10 +107,7 @@ fn normalize(spans: Vec<Span>, primary: usize) -> (Vec<Span>, usize) {
     let primary = out
         .iter()
         .position(|s| *s == held)
-        .or_else(|| {
-            out.iter()
-                .position(|s| s.lo() <= held.lo() && held.hi() <= s.hi())
-        })
+        .or_else(|| out.iter().position(|s| s.lo() <= held.lo() && held.hi() <= s.hi()))
         .unwrap_or(0);
 
     (out, primary)

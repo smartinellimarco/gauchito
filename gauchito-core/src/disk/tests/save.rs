@@ -71,10 +71,7 @@ fn saving_keeps_the_permissions() {
     fs::set_permissions(&path, fs::Permissions::from_mode(0o750)).unwrap();
 
     save(&path, &[b"echo hi\n"], stamp(&path).unwrap(), false).unwrap();
-    assert_eq!(
-        fs::metadata(&path).unwrap().permissions().mode() & 0o777,
-        0o750
-    );
+    assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o750);
 }
 
 #[test]
@@ -126,12 +123,7 @@ fn a_symlink_saves_into_the_file_it_points_at() {
 
     save(&real, &[b"new\n"], stamp(&real).unwrap(), false).unwrap();
 
-    assert!(
-        fs::symlink_metadata(&link)
-            .unwrap()
-            .file_type()
-            .is_symlink()
-    );
+    assert!(fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
     assert_eq!(fs::read_to_string(&target).unwrap(), "new\n");
 }
 
@@ -146,12 +138,7 @@ fn a_dangling_symlink_saves_through_the_link_and_creates_the_target() {
     let real = crate::disk::resolve(&link).unwrap();
 
     save(&real, &[b"hola\n"], None, false).unwrap();
-    assert!(
-        fs::symlink_metadata(&link)
-            .unwrap()
-            .file_type()
-            .is_symlink()
-    );
+    assert!(fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
     assert_eq!(fs::read_to_string(&target).unwrap(), "hola\n");
 }
 

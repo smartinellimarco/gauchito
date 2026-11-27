@@ -3,14 +3,8 @@ use super::*;
 #[test]
 fn a_missing_config_is_an_error() {
     let (rt, _keys) = runtime(vec![]);
-    let err = rt
-        .load_config(Path::new("/nonexistent/init.lua"))
-        .unwrap_err();
-    assert!(
-        err.to_string()
-            .starts_with("no config at /nonexistent/init.lua"),
-        "{err}"
-    );
+    let err = rt.load_config(Path::new("/nonexistent/init.lua")).unwrap_err();
+    assert!(err.to_string().starts_with("no config at /nonexistent/init.lua"), "{err}");
 }
 
 #[test]
@@ -26,20 +20,14 @@ fn a_config_that_returns_no_function_is_done_once_loaded() {
 fn the_config_sees_argv_and_version() {
     let (rt, _keys) = runtime(vec!["--version".into()]);
     assert_eq!(eval::<String>(&rt, "return gauchito.argv[1]"), "--version");
-    assert_eq!(
-        eval::<String>(&rt, "return gauchito.version"),
-        env!("CARGO_PKG_VERSION")
-    );
+    assert_eq!(eval::<String>(&rt, "return gauchito.version"), env!("CARGO_PKG_VERSION"));
 }
 
 #[test]
 fn the_config_sees_the_language_and_none_of_the_host_libraries() {
     let (rt, _keys) = runtime(vec![]);
     for name in ["string", "table", "utf8", "math", "coroutine", "pcall"] {
-        assert!(
-            eval::<bool>(&rt, &format!("return {name} ~= nil")),
-            "{name}"
-        );
+        assert!(eval::<bool>(&rt, &format!("return {name} ~= nil")), "{name}");
     }
     for name in [
         "io",
@@ -55,10 +43,7 @@ fn the_config_sees_the_language_and_none_of_the_host_libraries() {
         "os.execute",
         "os.exit",
     ] {
-        assert!(
-            eval::<bool>(&rt, &format!("return {name} == nil")),
-            "{name}"
-        );
+        assert!(eval::<bool>(&rt, &format!("return {name} == nil")), "{name}");
     }
 }
 
@@ -92,11 +77,7 @@ fn a_timeout_answers_nil_and_an_event_in_time_stops_it() {
 fn a_signal_reaches_the_reader_as_an_event() {
     run(async {
         let (rt, keys) = runtime(vec![]);
-        boot(
-            &rt,
-            "return function() name = coroutine.yield({ 'input', only = 'signal' }).name end",
-        )
-        .unwrap();
+        boot(&rt, "return function() name = coroutine.yield({ 'input', only = 'signal' }).name end").unwrap();
         keys.0.send(Input::Signal("term")).unwrap();
         settle(&rt).await;
         assert_eq!(eval::<String>(&rt, "return name"), "term");
@@ -219,11 +200,7 @@ fn cancel_kills_the_process_and_frees_the_reader() {
 fn a_coroutine_cant_cancel_itself() {
     run(async {
         let (rt, _keys) = runtime(vec![]);
-        boot(
-            &rt,
-            "return function() coroutine.yield({ 'cancel', coroutine.running() }) end",
-        )
-        .unwrap();
+        boot(&rt, "return function() coroutine.yield({ 'cancel', coroutine.running() }) end").unwrap();
         settle(&rt).await;
         assert!(rt.error().unwrap().contains("can't cancel itself"));
     })
@@ -308,10 +285,7 @@ fn a_coroutine_handed_over_runs_while_the_caller_goes_on() {
 
         keys.send(key('q')).unwrap();
         settle(&rt).await;
-        assert_eq!(
-            eval::<String>(&rt, "return table.concat(log, ',')"),
-            "s,a,job done,q"
-        );
+        assert_eq!(eval::<String>(&rt, "return table.concat(log, ',')"), "s,a,job done,q");
         assert!(rt.done());
     })
 }
@@ -394,10 +368,7 @@ fn a_file_read_into_a_buffer_keeps_every_byte() {
         .unwrap();
         until_done(&rt).await;
         assert_eq!(rt.error(), None);
-        assert_eq!(
-            eval::<String>(&rt, "return table.concat(seen, '|')"),
-            "\u{feff}uno\r\ndos|crlf|false|true"
-        );
+        assert_eq!(eval::<String>(&rt, "return table.concat(seen, '|')"), "\u{feff}uno\r\ndos|crlf|false|true");
         assert!(eval::<bool>(&rt, "return indent == nil"));
     })
 }
@@ -405,11 +376,14 @@ fn a_file_read_into_a_buffer_keeps_every_byte() {
 fn ran(lua_request: &str) -> String {
     run(async {
         let (rt, _keys) = runtime(vec![std::env::temp_dir().display().to_string()]);
-        boot(&rt, &format!(
+        boot(
+            &rt,
+            &format!(
                 "return function() local r, err = coroutine.yield({lua_request}) \
                  seen = r and (tostring(r.code) .. '|' .. r.stdout .. '|' .. r.stderr) or ('nil|' .. err) end"
-            ))
-            .unwrap();
+            ),
+        )
+        .unwrap();
         until_done(&rt).await;
         assert_eq!(rt.error(), None);
         eval::<String>(&rt, "return seen")
@@ -419,10 +393,7 @@ fn ran(lua_request: &str) -> String {
 #[test]
 fn run_answers_with_the_code_and_the_output() {
     assert_eq!(ran("{ 'run', 'echo', 'hola', 'che' }"), "0|hola che\n|");
-    assert_eq!(
-        ran("{ 'run', 'sh', '-c', 'echo out; echo err >&2; exit 3' }"),
-        "3|out\n|err\n"
-    );
+    assert_eq!(ran("{ 'run', 'sh', '-c', 'echo out; echo err >&2; exit 3' }"), "3|out\n|err\n");
 }
 
 #[test]
@@ -454,26 +425,13 @@ fn a_program_that_cant_start_is_nil_and_a_message() {
 #[test]
 fn a_write_that_expects_nothing_and_a_change_since_nothing_are_errors() {
     for (request, message) in [
-        (
-            "{ 'write', 'f.txt', 'x' }",
-            "write: needs expected, or force = true",
-        ),
-        (
-            "{ 'write', 'f.txt', 'x', expected = 1 }",
-            "write: expected must be a stamp or false",
-        ),
-        (
-            "{ 'changed', 'f.txt' }",
-            "changed: since must be a stamp or false",
-        ),
+        ("{ 'write', 'f.txt', 'x' }", "write: needs expected, or force = true"),
+        ("{ 'write', 'f.txt', 'x', expected = 1 }", "write: expected must be a stamp or false"),
+        ("{ 'changed', 'f.txt' }", "changed: since must be a stamp or false"),
     ] {
         run(async {
             let (rt, _keys) = runtime(vec![]);
-            boot(
-                &rt,
-                &format!("return function() coroutine.yield({request}) end"),
-            )
-            .unwrap();
+            boot(&rt, &format!("return function() coroutine.yield({request}) end")).unwrap();
             settle(&rt).await;
             let error = rt.error().unwrap();
             assert!(error.contains(message), "{error}");
@@ -499,10 +457,7 @@ fn a_coroutine_of_the_config_keeps_plain_lua_semantics() {
         )
         .unwrap();
         assert!(rt.done());
-        assert_eq!(
-            eval::<String>(&rt, "return table.concat(got, ',')"),
-            "1,2,3"
-        );
+        assert_eq!(eval::<String>(&rt, "return table.concat(got, ',')"), "1,2,3");
     })
 }
 
@@ -559,8 +514,5 @@ fn cwd_is_where_gau_started() {
 #[test]
 fn run_takes_a_range_of_a_buffer_as_its_input() {
     let request = "{ 'run', 'cat', input = { gauchito.buf.new('uno dos tres'), 4, 7 } }";
-    assert_eq!(
-        ran(&format!("(function() return {request} end)()")),
-        "0|dos|"
-    );
+    assert_eq!(ran(&format!("(function() return {request} end)()")), "0|dos|");
 }

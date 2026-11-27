@@ -179,7 +179,8 @@ impl Buffer {
                 return;
             }
         }
-    }}
+    }
+}
 
 pub fn text_from_utf8(bytes: &[u8]) -> anyhow::Result<Rope> {
     Ok(Rope::from_str(utf8(bytes)?))

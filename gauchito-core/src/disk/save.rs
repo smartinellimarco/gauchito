@@ -11,12 +11,7 @@ pub fn make_folder(path: &Path) -> anyhow::Result<()> {
     Ok(fs::create_dir_all(path.parent().unwrap_or(path))?)
 }
 
-pub fn save(
-    path: &Path,
-    chunks: &[&[u8]],
-    expected: Option<Stamp>,
-    force: bool,
-) -> anyhow::Result<Stamp> {
+pub fn save(path: &Path, chunks: &[&[u8]], expected: Option<Stamp>, force: bool) -> anyhow::Result<Stamp> {
     check(path, expected, force)?;
     let backup = Backup::take(path)?;
     if let Err(e) = recheck(&backup, path, expected, force) {
@@ -63,12 +58,7 @@ fn writable(path: &Path) -> anyhow::Result<()> {
     }
 }
 
-fn recheck(
-    backup: &Backup,
-    path: &Path,
-    expected: Option<Stamp>,
-    force: bool,
-) -> anyhow::Result<()> {
+fn recheck(backup: &Backup, path: &Path, expected: Option<Stamp>, force: bool) -> anyhow::Result<()> {
     let Some(original) = backup.original(path) else {
         return Ok(());
     };

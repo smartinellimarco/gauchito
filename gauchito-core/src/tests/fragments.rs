@@ -253,7 +253,13 @@ fn an_undo_tree_walked_at_random_gives_each_node_its_text() {
     for seed in 1..30 {
         let mut rng = Rng(0x51af2c7d93e04b18 ^ seed);
         let mut buf = Buffer::from_rope("b".repeat(80).as_str().into());
-        let mut nodes = vec![Node { parent: 0, last: None, versions: Vec::new(), undone: Vec::new(), text: buf.text().to_string() }];
+        let mut nodes = vec![Node {
+            parent: 0,
+            last: None,
+            versions: Vec::new(),
+            undone: Vec::new(),
+            text: buf.text().to_string(),
+        }];
         let mut at = 0;
 
         for step in 0..400 {
@@ -265,7 +271,13 @@ fn an_undo_tree_walked_at_random_gives_each_node_its_text() {
                         versions.extend(buf.apply(&batch(&mut rng, buf.text().len(), 'x'), None));
                     }
 
-                    nodes.push(Node { parent: at, last: None, versions, undone: Vec::new(), text: buf.text().to_string() });
+                    nodes.push(Node {
+                        parent: at,
+                        last: None,
+                        versions,
+                        undone: Vec::new(),
+                        text: buf.text().to_string(),
+                    });
 
                     let new = nodes.len() - 1;
 
@@ -324,4 +336,3 @@ fn an_undo_tree_walked_at_random_gives_each_node_its_text() {
         }
     }
 }
-

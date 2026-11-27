@@ -54,8 +54,7 @@ fn indent_is_unknown_without_indented_lines_or_a_clear_winner() {
 
 #[test]
 fn indent_skips_blank_lines_and_discounts_one_space_steps() {
-    let commented =
-        "/**\n * doc\n * more\n */\nfn a() {\n\n    b();\n    c();\n}\nfn d() {\n    e();\n}\n";
+    let commented = "/**\n * doc\n * more\n */\nfn a() {\n\n    b();\n    c();\n}\nfn d() {\n    e();\n}\n";
 
     assert_eq!(indent_of(commented), Some(Indent::Spaces(4)));
 }

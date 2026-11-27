@@ -18,10 +18,7 @@ fn mark(buf: &mut Buffer, ns: &Namespace, specs: Vec<Spec>) -> Vec<crate::marks:
 }
 
 fn ranges(buf: &mut Buffer, ns: &Namespace, from: usize, to: usize) -> Vec<(usize, usize)> {
-    buf.marks_in(ns, from, to)
-        .iter()
-        .map(|r| (r.from, r.to))
-        .collect()
+    buf.marks_in(ns, from, to).iter().map(|r| (r.from, r.to)).collect()
 }
 
 #[test]
@@ -56,9 +53,7 @@ fn marks_in_takes_what_overlaps_and_an_empty_mark_from_its_start() {
     let mut buf = buffer("0123456789");
     let ns = Namespace::new();
 
-    mark(&mut buf, &ns,
-        vec![spec(1, 3, KEEP), spec(3, 3, KEEP), spec(2, 8, KEEP), spec(6, 6, KEEP), spec(6, 9, KEEP)],
-    );
+    mark(&mut buf, &ns, vec![spec(1, 3, KEEP), spec(3, 3, KEEP), spec(2, 8, KEEP), spec(6, 6, KEEP), spec(6, 9, KEEP)]);
 
     assert_eq!(ranges(&mut buf, &ns, 3, 6), [(2, 8), (3, 3)]);
 }

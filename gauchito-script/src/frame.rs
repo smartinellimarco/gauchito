@@ -55,9 +55,8 @@ impl LuaFrame {
     pub(crate) fn new(host: Rc<Host>) -> LuaResult<Self> {
         let (width, height) = {
             let screen = host.screen.borrow();
-            let screen = screen
-                .as_ref()
-                .ok_or_else(|| LuaError::runtime("frame: no terminal until the config runs"))?;
+            let screen =
+                screen.as_ref().ok_or_else(|| LuaError::runtime("frame: no terminal until the config runs"))?;
             screen.size().map_err(LuaError::external)?
         };
         let area = Rect::new(0, 0, width, height);
@@ -67,12 +66,7 @@ impl LuaFrame {
 
     fn region(&self, x: u16, y: u16, w: u16, h: u16) -> LuaFrame {
         let area = Rect::new(self.area.x.saturating_add(x), self.area.y.saturating_add(y), w, h);
-        LuaFrame {
-            host: self.host.clone(),
-            canvas: self.canvas.clone(),
-            area,
-            clip: self.clip.intersection(area),
-        }
+        LuaFrame { host: self.host.clone(), canvas: self.canvas.clone(), area, clip: self.clip.intersection(area) }
     }
 
     // Cell `x`, `y` of this frame on the screen, when it shows.
@@ -214,9 +208,7 @@ fn style_of(table: LuaTable) -> LuaResult<Style> {
                 .map_err(|_| LuaError::runtime(format!("{name}: a color index is 0 to 255"))),
             value => {
                 let text = value.to_string()?;
-                text.parse()
-                    .map(Some)
-                    .map_err(|_| LuaError::runtime(format!("{name}: unknown color {text}")))
+                text.parse().map(Some).map_err(|_| LuaError::runtime(format!("{name}: unknown color {text}")))
             }
         }
     };
@@ -245,23 +237,10 @@ fn style_of(table: LuaTable) -> LuaResult<Style> {
 
 // The cells `f:text` takes for `text`, measured the way it draws: by grapheme, without control chars.
 pub(crate) fn width(text: &str, clusters: bool) -> usize {
-    text.graphemes(true)
-        .filter(|g| !g.contains(char::is_control))
-        .map(|g| grapheme_width(g, clusters))
-        .sum()
+    text.graphemes(true).filter(|g| !g.contains(char::is_control)).map(|g| grapheme_width(g, clusters)).sum()
 }
 
-type LineArguments = (
-    u16,
-    u16,
-    u16,
-    LuaUserDataRef<LuaBuffer>,
-    usize,
-    usize,
-    usize,
-    Option<LuaTable>,
-    Option<usize>,
-);
+type LineArguments = (u16, u16, u16, LuaUserDataRef<LuaBuffer>, usize, usize, usize, Option<LuaTable>, Option<usize>);
 
 impl LuaUserData for LuaFrame {
     fn add_fields<F: LuaUserDataFields<Self>>(fields: &mut F) {
@@ -270,51 +249,37 @@ impl LuaUserData for LuaFrame {
     }
 
     fn add_methods<M: LuaUserDataMethods<Self>>(methods: &mut M) {
-        methods.add_method_mut(
-            "text",
-            |lua, this, (x, y, text, style): (u16, u16, String, Option<LuaTable>)| {
-                let style = style.map(style_of).transpose()?.unwrap_or_default();
-                let clusters = clusters(lua);
-                let room = this.room(x, y, this.area.width.saturating_sub(x));
-                let mut used = 0;
-                // A piece that would cross the edge stops the text, as a cut wide char would.
-                for grapheme in text.graphemes(true).filter(|g| !g.contains(char::is_control)) {
-                    for (symbol, width) in pieces(grapheme, clusters) {
-                        if width == 0 {
-                            continue;
-                        }
-                        if used + width as u16 > room {
-                            return Ok(());
-                        }
-                        this.put(x + used, y, &symbol, style);
-                        used += width as u16;
+        methods.add_method_mut("text", |lua, this, (x, y, text, style): (u16, u16, String, Option<LuaTable>)| {
+            let style = style.map(style_of).transpose()?.unwrap_or_default();
+            let clusters = clusters(lua);
+            let room = this.room(x, y, this.area.width.saturating_sub(x));
+            let mut used = 0;
+            // A piece that would cross the edge stops the text, as a cut wide char would.
+            for grapheme in text.graphemes(true).filter(|g| !g.contains(char::is_control)) {
+                for (symbol, width) in pieces(grapheme, clusters) {
+                    if width == 0 {
+                        continue;
                     }
+                    if used + width as u16 > room {
+                        return Ok(());
+                    }
+                    this.put(x + used, y, &symbol, style);
+                    used += width as u16;
                 }
-                Ok(())
-            },
-        );
+            }
+            Ok(())
+        });
 
         methods.add_method_mut("line", |lua, this, arguments: LineArguments| {
             let (x, y, width, buf, n, col, tw, span_table, at) = arguments;
             let clusters = clusters(lua);
-            let (glyphs, end_column, end_byte) =
-                layout(&buf.0.borrow().text().slice(..), n, tab_width(tw)?, clusters);
-            let line = Line {
-                glyphs,
-                end_column,
-                end_byte,
-            };
-            let request = LineRequest {
-                col,
-                spans: spans(span_table)?,
-                at,
-            };
+            let (glyphs, end_column, end_byte) = layout(&buf.0.borrow().text().slice(..), n, tab_width(tw)?, clusters);
+            let line = Line { glyphs, end_column, end_byte };
+            let request = LineRequest { col, spans: spans(span_table)?, at };
             Ok(this.line(&Window { x, y, width }, &line, &request, clusters))
         });
 
-        methods.add_method("region", |_, this, (x, y, w, h): (u16, u16, u16, u16)| {
-            Ok(this.region(x, y, w, h))
-        });
+        methods.add_method("region", |_, this, (x, y, w, h): (u16, u16, u16, u16)| Ok(this.region(x, y, w, h)));
 
         // A layer of style alone over what the frame shows, its symbols left as drawn.
         methods.add_method_mut("style", |_, this, style: LuaTable| {
@@ -352,13 +317,9 @@ impl LuaUserData for LuaFrame {
 
         methods.add_method("draw", |_, this, ()| {
             let mut screen = this.host.screen.borrow_mut();
-            let screen = screen
-                .as_mut()
-                .ok_or_else(|| LuaError::runtime("draw: no terminal"))?;
+            let screen = screen.as_mut().ok_or_else(|| LuaError::runtime("draw: no terminal"))?;
             let canvas = this.canvas.borrow();
-            screen
-                .draw(&canvas.cells, canvas.cursor)
-                .map_err(LuaError::external)
+            screen.draw(&canvas.cells, canvas.cursor).map_err(LuaError::external)
         });
     }
 }

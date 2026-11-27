@@ -33,10 +33,7 @@ fn only_leaves_the_other_kinds_queued_in_order() {
         keys.send(key('a')).unwrap();
         settle(&rt).await;
         assert_eq!(rt.error(), None);
-        assert_eq!(
-            eval::<String>(&rt, "return table.concat(seen, ' ')"),
-            "a first second"
-        );
+        assert_eq!(eval::<String>(&rt, "return table.concat(seen, ' ')"), "a first second");
     })
 }
 
@@ -66,11 +63,7 @@ fn nothing_reaches_the_screen_until_draw() {
         let frames = drawn.borrow();
         assert_eq!(frames.len(), 1);
         assert_eq!(frames[0].symbols, " hi               cl");
-        let cursor = Cursor {
-            x: 3,
-            y: 1,
-            shape: CursorShape::Bar,
-        };
+        let cursor = Cursor { x: 3, y: 1, shape: CursorShape::Bar };
         assert_eq!(frames[0].cursor, Some(cursor));
     })
 }

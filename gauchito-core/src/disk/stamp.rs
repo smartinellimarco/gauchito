@@ -10,10 +10,7 @@ pub struct Stamp {
 }
 impl Stamp {
     pub(super) fn of(meta: &fs::Metadata) -> anyhow::Result<Stamp> {
-        Ok(Stamp {
-            modified: meta.modified()?,
-            len: meta.len(),
-        })
+        Ok(Stamp { modified: meta.modified()?, len: meta.len() })
     }
 }
 

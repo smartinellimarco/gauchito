@@ -42,10 +42,7 @@ fn the_version_only_compares_and_moves_once_per_batch() {
 #[test]
 fn os_is_the_clock_and_nothing_else() {
     let (rt, _keys) = runtime(vec![]);
-    assert!(eval::<bool>(
-        &rt,
-        "return os.time() > 0 and os.clock() >= 0"
-    ));
+    assert!(eval::<bool>(&rt, "return os.time() > 0 and os.clock() >= 0"));
     assert_eq!(eval::<String>(&rt, "return os.date('!%Y', 0)"), "1970");
 }
 
@@ -57,16 +54,13 @@ fn keys_edit_the_buffer_through_the_returned_function() {
         for c in "añb".chars() {
             keys.send(key(c)).unwrap();
         }
-        keys.send(KeyEvent::new(KeyCode::Left, KeyModifiers::NONE))
-            .unwrap();
-        keys.send(KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE))
-            .unwrap();
+        keys.send(KeyEvent::new(KeyCode::Left, KeyModifiers::NONE)).unwrap();
+        keys.send(KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE)).unwrap();
         settle(&rt).await;
         assert_eq!(eval::<String>(&rt, "return buf:slice(0, buf:len())"), "ab");
         assert!(!rt.done());
 
-        keys.send(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE))
-            .unwrap();
+        keys.send(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
         settle(&rt).await;
         assert!(rt.done());
     })
@@ -96,10 +90,7 @@ fn a_key_carries_its_code_char_and_modifiers() {
             keys.send(key).unwrap();
         }
         settle(&rt).await;
-        assert_eq!(
-            eval::<String>(&rt, "return table.concat(seen, ' ')"),
-            "char:x:AC char:A:S tab::S f5::"
-        );
+        assert_eq!(eval::<String>(&rt, "return table.concat(seen, ' ')"), "char:x:AC char:A:S tab::S f5::");
     })
 }
 
@@ -166,10 +157,7 @@ fn the_buffer_queries_read_lines_and_ends_the_way_the_motions_expect() {
             }, ' ')
             "#,
     );
-    assert_eq!(
-        seen,
-        "3 u cr [] clamped [] uno dos [] [] 5 9 3 0 1 2 word eol eol 9"
-    );
+    assert_eq!(seen, "3 u cr [] clamped [] uno dos [] [] 5 9 3 0 1 2 word eol eol 9");
 }
 
 #[test]

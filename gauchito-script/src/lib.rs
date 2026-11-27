@@ -100,19 +100,12 @@ impl ScriptRuntime {
         let lua = Lua::new();
         let host = Rc::new(Host::default());
         let env = lua::env(&lua, argv, host.clone())?;
-        Ok(ScriptRuntime {
-            lua,
-            env,
-            host,
-            input: RefCell::new(Some(input)),
-            main: RefCell::new(None),
-        })
+        Ok(ScriptRuntime { lua, env, host, input: RefCell::new(Some(input)), main: RefCell::new(None) })
     }
 
     // Runs the config's top level only, so its errors land before the terminal starts.
     pub fn load_config(&self, path: &Path) -> anyhow::Result<()> {
-        let source = std::fs::read_to_string(path)
-            .with_context(|| format!("no config at {}", path.display()))?;
+        let source = std::fs::read_to_string(path).with_context(|| format!("no config at {}", path.display()))?;
         self.load(&source)
     }
 

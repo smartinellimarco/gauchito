@@ -39,10 +39,7 @@ pub fn search(
     cancelled: &AtomicBool,
 ) -> anyhow::Result<Vec<(usize, usize)>> {
     let re = Regex::new(pattern)?;
-    let chunks = Chunks {
-        cursor: text.chunk_cursor(),
-        len: text.len(),
-    };
+    let chunks = Chunks { cursor: text.chunk_cursor(), len: text.len() };
     let input = Input::new(chunks).range(from..to);
     let mut found = Vec::new();
     for m in re.find_iter(input) {

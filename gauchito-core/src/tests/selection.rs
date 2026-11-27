@@ -43,15 +43,8 @@ fn set_merges_ranges_that_overlap_and_keeps_the_ones_that_touch() {
     let mut buf = buffer("hola mundo");
     let mut sel = Selection::new(&mut buf, 0);
 
-    sel.set(
-        &mut buf,
-        &[span(0, 2), span(2, 4), span(3, 5), span(7, 8)],
-        2,
-    );
-    assert_eq!(
-        read(&sel, &buf),
-        (vec![span(0, 2), span(2, 5), span(7, 8)], 1)
-    );
+    sel.set(&mut buf, &[span(0, 2), span(2, 4), span(3, 5), span(7, 8)], 2);
+    assert_eq!(read(&sel, &buf), (vec![span(0, 2), span(2, 5), span(7, 8)], 1));
 }
 
 #[test]
@@ -59,15 +52,8 @@ fn cursors_merge_where_they_start_together_and_stay_apart_at_an_edge() {
     let mut buf = buffer("hola mundo");
     let mut sel = Selection::new(&mut buf, 0);
 
-    sel.set(
-        &mut buf,
-        &[span(4, 4), span(4, 4), span(0, 2), span(2, 2), span(6, 9), span(6, 6)],
-        3,
-    );
-    assert_eq!(
-        read(&sel, &buf),
-        (vec![span(0, 2), span(2, 2), span(4, 4), span(6, 9)], 1)
-    );
+    sel.set(&mut buf, &[span(4, 4), span(4, 4), span(0, 2), span(2, 2), span(6, 9), span(6, 6)], 3);
+    assert_eq!(read(&sel, &buf), (vec![span(0, 2), span(2, 2), span(4, 4), span(6, 9)], 1));
 }
 
 #[test]

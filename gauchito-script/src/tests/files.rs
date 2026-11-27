@@ -69,10 +69,7 @@ fn a_write_over_a_file_changed_since_it_was_read_needs_force() {
         keys.send(key('x')).unwrap();
         until_done(&rt).await;
         assert_eq!(rt.error(), None);
-        assert_eq!(
-            eval::<String>(&rt, "return seen"),
-            "nil|changed on disk|true"
-        );
+        assert_eq!(eval::<String>(&rt, "return seen"), "nil|changed on disk|true");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "mine\n");
     })
 }
@@ -463,10 +460,7 @@ fn a_reload_through_replace_keeps_the_cursor_on_its_text() {
         keys.send(key('x')).unwrap();
         until_done(&rt).await;
         assert_eq!(rt.error(), None);
-        assert_eq!(
-            eval::<String>(&rt, "return seen"),
-            "true|cero\nuno\ndos\n|10"
-        );
+        assert_eq!(eval::<String>(&rt, "return seen"), "true|cero\nuno\ndos\n|10");
     })
 }
 
@@ -485,10 +479,7 @@ fn editorconfig_hands_back_the_properties_for_a_path() {
              return ec.end_of_line .. '|' .. ec.indent_style .. '|' .. ec.indent_size .. '|' .. tostring(ec.tab_width)",
     );
     assert_eq!(txt, "crlf|tab|tab|nil");
-    let other = eval::<bool>(
-        &rt,
-        "return next(gauchito.editorconfig(gauchito.argv[1] .. '/a.rs')) == nil",
-    );
+    let other = eval::<bool>(&rt, "return next(gauchito.editorconfig(gauchito.argv[1] .. '/a.rs')) == nil");
     assert!(other);
 }
 

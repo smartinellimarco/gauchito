@@ -7,10 +7,7 @@ fn a_missing_file_resolves_through_its_directory() {
     let link = dir.join("link");
 
     std::os::unix::fs::symlink(&dir, &link).unwrap();
-    assert_eq!(
-        resolve(&link.join("new.txt")).unwrap(),
-        fs::canonicalize(&dir).unwrap().join("new.txt")
-    );
+    assert_eq!(resolve(&link.join("new.txt")).unwrap(), fs::canonicalize(&dir).unwrap().join("new.txt"));
 }
 
 #[test]
@@ -19,10 +16,7 @@ fn a_dangling_symlink_resolves_to_itself() {
     let link = dir.join("link.txt");
 
     std::os::unix::fs::symlink(dir.join("target.txt"), &link).unwrap();
-    assert_eq!(
-        resolve(&link).unwrap(),
-        fs::canonicalize(&dir).unwrap().join("link.txt")
-    );
+    assert_eq!(resolve(&link).unwrap(), fs::canonicalize(&dir).unwrap().join("link.txt"));
 }
 
 #[test]

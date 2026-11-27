@@ -31,10 +31,7 @@ pub(crate) fn matcher_table(lua: &Lua) -> LuaResult<LuaTable> {
                 Some(opts) => opts.get::<Option<bool>>("paths")?.unwrap_or(false),
                 None => false,
             };
-            Ok(LuaMatcher {
-                items: Arc::new(items),
-                paths,
-            })
+            Ok(LuaMatcher { items: Arc::new(items), paths })
         })?,
     )?;
     Ok(t)

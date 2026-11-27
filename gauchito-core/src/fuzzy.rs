@@ -9,18 +9,8 @@ pub struct Hit {
     pub positions: Vec<usize>,
 }
 
-pub fn best(
-    items: &[String],
-    paths: bool,
-    query: &str,
-    n: usize,
-    cancelled: &AtomicBool,
-) -> (Vec<Hit>, usize) {
-    let config = if paths {
-        Config::DEFAULT.match_paths()
-    } else {
-        Config::DEFAULT
-    };
+pub fn best(items: &[String], paths: bool, query: &str, n: usize, cancelled: &AtomicBool) -> (Vec<Hit>, usize) {
+    let config = if paths { Config::DEFAULT.match_paths() } else { Config::DEFAULT };
     let mut matcher = Matcher::new(config);
     let pattern = Pattern::parse(query, CaseMatching::Smart, Normalization::Smart);
     let mut buf = Vec::new();
@@ -49,15 +39,9 @@ pub fn best(
             indices.sort_unstable();
             indices.dedup();
 
-            let starts: Vec<usize> = if ascii {
-                Vec::new()
-            } else {
-                item.grapheme_indices(true).map(|(at, _)| at).collect()
-            };
-            let positions = indices
-                .into_iter()
-                .map(|i| if ascii { i as usize } else { starts[i as usize] })
-                .collect();
+            let starts: Vec<usize> =
+                if ascii { Vec::new() } else { item.grapheme_indices(true).map(|(at, _)| at).collect() };
+            let positions = indices.into_iter().map(|i| if ascii { i as usize } else { starts[i as usize] }).collect();
 
             Hit { index, positions }
         })

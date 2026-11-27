@@ -28,7 +28,10 @@ fn report(what: &str, took: Duration, limit: Duration) {
 
 fn marks(buf: &mut Buffer, ns: &Namespace, count: usize) {
     let len = buf.text().len();
-    let specs = (0..count).map(|i| i * (len / count)).map(|at| Spec { from: at, to: at + 4, gravity: (Gravity::Right, Gravity::Left), data: None }).collect();
+    let specs = (0..count)
+        .map(|i| i * (len / count))
+        .map(|at| Spec { from: at, to: at + 4, gravity: (Gravity::Right, Gravity::Left), data: None })
+        .collect();
 
     buf.mark(ns, specs);
 }

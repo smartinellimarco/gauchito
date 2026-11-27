@@ -53,9 +53,7 @@ pub fn line_start(text: &RopeSlice, line: usize) -> usize {
 }
 
 fn visible_chars(text: &RopeSlice, line: usize) -> impl Iterator<Item = char> {
-    text.line(line, LINES)
-        .chars()
-        .take_while(|&c| char_class(c, "") != CharClass::Eol)
+    text.line(line, LINES).chars().take_while(|&c| char_class(c, "") != CharClass::Eol)
 }
 
 fn line_end(text: &RopeSlice, line: usize) -> usize {
@@ -71,19 +69,11 @@ pub fn move_right(text: &RopeSlice, head: usize) -> usize {
 }
 
 pub fn move_left_inline(text: &RopeSlice, head: usize) -> usize {
-    if head <= line_start(text, line_of(text, head)) {
-        head
-    } else {
-        move_grapheme(text, head, -1)
-    }
+    if head <= line_start(text, line_of(text, head)) { head } else { move_grapheme(text, head, -1) }
 }
 
 pub fn move_right_inline(text: &RopeSlice, head: usize) -> usize {
-    if head >= line_end(text, line_of(text, head)) {
-        head
-    } else {
-        move_grapheme(text, head, 1)
-    }
+    if head >= line_end(text, line_of(text, head)) { head } else { move_grapheme(text, head, 1) }
 }
 
 pub fn move_line_start(text: &RopeSlice, head: usize) -> usize {

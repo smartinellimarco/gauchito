@@ -55,9 +55,9 @@ fn random(state: &mut u64, bound: usize) -> usize {
 #[test]
 fn boundaries_agree_with_a_walk_over_the_whole_text() {
     const PALETTE: [&str; 24] = [
-        "a", "\r", "\n", "\u{301}", "\u{200D}", "\u{200C}", "\u{FE0F}", "🇦", "🇷", "👩", "🏽", "❤",
-        "🚀", "\u{915}", "\u{94D}", "\u{93F}", "\u{600}", "\u{1CF5}", "\u{1100}", "\u{1161}",
-        "\u{11A8}", "\u{AC00}", "\u{AC01}", "\u{7}",
+        "a", "\r", "\n", "\u{301}", "\u{200D}", "\u{200C}", "\u{FE0F}", "🇦", "🇷", "👩", "🏽", "❤", "🚀", "\u{915}",
+        "\u{94D}", "\u{93F}", "\u{600}", "\u{1CF5}", "\u{1100}", "\u{1161}", "\u{11A8}", "\u{AC00}", "\u{AC01}",
+        "\u{7}",
     ];
 
     let mut state = 1;
@@ -85,25 +85,11 @@ fn boundaries_agree_with_a_walk_over_the_whole_text() {
         let s = r.slice(..);
 
         for pos in (0..=text.len()).filter(|&p| text.is_char_boundary(p)) {
-            let after = boundaries
-                .get(boundaries.partition_point(|&b| b <= pos))
-                .copied()
-                .unwrap_or(text.len());
-            let below = boundaries[..boundaries.partition_point(|&b| b < pos)]
-                .last()
-                .copied()
-                .unwrap_or(0);
+            let after = boundaries.get(boundaries.partition_point(|&b| b <= pos)).copied().unwrap_or(text.len());
+            let below = boundaries[..boundaries.partition_point(|&b| b < pos)].last().copied().unwrap_or(0);
 
-            assert_eq!(
-                next_grapheme_boundary(&s, pos),
-                after,
-                "next from {pos} in {text:?}"
-            );
-            assert_eq!(
-                prev_grapheme_boundary(&s, pos),
-                below,
-                "prev from {pos} in {text:?}"
-            );
+            assert_eq!(next_grapheme_boundary(&s, pos), after, "next from {pos} in {text:?}");
+            assert_eq!(prev_grapheme_boundary(&s, pos), below, "prev from {pos} in {text:?}");
         }
     }
 }

@@ -13,9 +13,7 @@ pub fn config_dir() -> PathBuf {
         }
     }
 
-    dirs::config_dir()
-        .expect("no config directory")
-        .join("gauchito")
+    dirs::config_dir().expect("no config directory").join("gauchito")
 }
 
 pub fn init_file() -> PathBuf {

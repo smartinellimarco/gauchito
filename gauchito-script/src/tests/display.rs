@@ -5,10 +5,7 @@ use super::*;
 fn columns(text: &str) -> Vec<(usize, usize, usize)> {
     let rope = Rope::from_str(text);
     let (glyphs, _, _) = layout(&rope.slice(..), 0, 8, true);
-    glyphs
-        .iter()
-        .map(|glyph| (glyph.byte, glyph.column, glyph.width))
-        .collect()
+    glyphs.iter().map(|glyph| (glyph.byte, glyph.column, glyph.width)).collect()
 }
 
 #[test]

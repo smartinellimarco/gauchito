@@ -22,11 +22,7 @@ pub struct Glyph {
 // How many cells a grapheme takes. A terminal that clusters graphemes gives it the width Unicode
 // does; one that doesn't lays out each code point on its own, as wcwidth does, so 👍🏽 takes 4.
 pub fn grapheme_width(grapheme: &str, clusters: bool) -> usize {
-    if clusters {
-        grapheme.width()
-    } else {
-        grapheme.chars().map(|c| c.width().unwrap_or(0)).sum()
-    }
+    if clusters { grapheme.width() } else { grapheme.chars().map(|c| c.width().unwrap_or(0)).sum() }
 }
 
 // The cells a grapheme is drawn into, each a symbol and its width: the whole grapheme when the
@@ -75,13 +71,7 @@ pub fn layout(text: &RopeSlice, line: usize, tab_width: usize, clusters: bool) -
             None => grapheme_width(grapheme, clusters),
         };
         let shown = spelled.unwrap_or_else(|| grapheme.to_string());
-        glyphs.push(Glyph {
-            byte: start + offset,
-            column,
-            width,
-            shown,
-            spelled_out,
-        });
+        glyphs.push(Glyph { byte: start + offset, column, width, shown, spelled_out });
         column += width;
     }
     (glyphs, column, start + content.len())
@@ -102,10 +92,7 @@ fn spelled(grapheme: &str, column: usize, tab_width: usize, clusters: bool) -> O
 }
 
 fn code_points(grapheme: &str) -> String {
-    grapheme
-        .chars()
-        .map(|c| format!("<{:04x}>", c as u32))
-        .collect()
+    grapheme.chars().map(|c| format!("<{:04x}>", c as u32)).collect()
 }
 
 // The display column of `byte`, on the grapheme that holds it.
@@ -124,10 +111,7 @@ pub fn column_of(text: &RopeSlice, byte: usize, tab_width: usize, clusters: bool
 pub fn byte_at(text: &RopeSlice, line: usize, column: usize, tab_width: usize, clusters: bool) -> usize {
     let (glyphs, _, end_byte) = layout(text, line, tab_width, clusters);
     // A column inside a wide char or a tab gives the byte of the glyph that covers it.
-    glyphs
-        .iter()
-        .find(|glyph| column < glyph.column + glyph.width)
-        .map_or(end_byte, |glyph| glyph.byte)
+    glyphs.iter().find(|glyph| column < glyph.column + glyph.width).map_or(end_byte, |glyph| glyph.byte)
 }
 
 #[cfg(test)]

@@ -7,21 +7,8 @@ fn args(list: &[&str]) -> Vec<String> {
 #[test]
 fn the_host_keeps_its_flags_and_hands_the_rest_to_the_config() {
     assert_eq!(
-        parse(args(&[
-            "notes.txt",
-            "-c",
-            "init.lua",
-            "--debug",
-            "--",
-            "-c",
-            "x"
-        ]))
-        .unwrap(),
-        Cli {
-            version: false,
-            config: Some("init.lua".into()),
-            rest: args(&["notes.txt", "--debug", "-c", "x"]),
-        }
+        parse(args(&["notes.txt", "-c", "init.lua", "--debug", "--", "-c", "x"])).unwrap(),
+        Cli { version: false, config: Some("init.lua".into()), rest: args(&["notes.txt", "--debug", "-c", "x"]) }
     );
 }
 

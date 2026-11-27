@@ -48,11 +48,7 @@ fn busy(host: &Host) -> bool {
 }
 
 fn eval<T: FromLuaMulti>(rt: &ScriptRuntime, source: &str) -> T {
-    rt.lua
-        .load(source)
-        .set_environment(rt.env.clone())
-        .eval()
-        .unwrap()
+    rt.lua.load(source).set_environment(rt.env.clone()).eval().unwrap()
 }
 
 struct Keys(mpsc::UnboundedSender<Input>);
@@ -90,17 +86,10 @@ impl Screen for FakeScreen {
         self.1
     }
 
-    fn draw(
-        &mut self,
-        cells: &ratatui::buffer::Buffer,
-        cursor: Option<Cursor>,
-    ) -> anyhow::Result<()> {
+    fn draw(&mut self, cells: &ratatui::buffer::Buffer, cursor: Option<Cursor>) -> anyhow::Result<()> {
         let content = cells.content();
-        let reversed = (0..content.len()).filter(|at| {
-            content[*at]
-                .modifier
-                .contains(ratatui::style::Modifier::REVERSED)
-        });
+        let reversed =
+            (0..content.len()).filter(|at| content[*at].modifier.contains(ratatui::style::Modifier::REVERSED));
         self.0.borrow_mut().push(Shown {
             symbols: content.iter().map(|cell| cell.symbol()).collect(),
             reversed: reversed.collect(),

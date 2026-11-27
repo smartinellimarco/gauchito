@@ -2,8 +2,8 @@ use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
 
 use crate::fragments::{Anchor, Fragments};
-use crate::stab::Stab;
 use crate::splice::{Author, Gravity};
+use crate::stab::Stab;
 
 #[derive(Debug, Default)]
 pub struct Namespace(Rc<()>);
@@ -135,11 +135,16 @@ impl Marks {
 
             Stab::new(ids, |id| text.key(marks[&id].from.anchor), |id| text.key(marks[&id].to.anchor))
         });
-        let ids = stab.find(|id| text.place(marks[&id].from.anchor) < to, |id| text.place(marks[&id].to.anchor) >= from);
+        let ids =
+            stab.find(|id| text.place(marks[&id].from.anchor) < to, |id| text.place(marks[&id].to.anchor) >= from);
         let mut found: Vec<Read<'_>> = Vec::new();
 
         for read in self.read(text, &ids) {
-            let overlaps = if read.from == read.to { from <= read.from && read.from < to } else { read.from < to && read.to > from };
+            let overlaps = if read.from == read.to {
+                from <= read.from && read.from < to
+            } else {
+                read.from < to && read.to > from
+            };
 
             if overlaps {
                 found.push(read);
@@ -231,7 +236,8 @@ impl Marks {
     }
 
     fn prune(&mut self) {
-        let dead: Vec<usize> = self.by_ns.iter().filter(|(_, lane)| lane.ns.strong_count() == 0).map(|(&ns, _)| ns).collect();
+        let dead: Vec<usize> =
+            self.by_ns.iter().filter(|(_, lane)| lane.ns.strong_count() == 0).map(|(&ns, _)| ns).collect();
 
         for ns in dead {
             self.drop_ns(ns);

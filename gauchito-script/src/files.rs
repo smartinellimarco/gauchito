@@ -7,8 +7,8 @@ use mlua::prelude::*;
 use notify::Watcher;
 use tokio::sync::{Mutex, mpsc};
 
-use gauchito_core::text_from_utf8;
 use gauchito_core::disk::{self, Stamp};
+use gauchito_core::text_from_utf8;
 
 use crate::lua::Text;
 use crate::{Answer, Host, ScriptRuntime};
@@ -44,12 +44,7 @@ impl Host {
     }
 
     fn turn(&self, path: &Path) -> Rc<Mutex<()>> {
-        self.files
-            .turns
-            .borrow_mut()
-            .entry(path.to_path_buf())
-            .or_default()
-            .clone()
+        self.files.turns.borrow_mut().entry(path.to_path_buf()).or_default().clone()
     }
 
     pub(crate) fn stop_watching(&self, co: &LuaThread) {
@@ -80,10 +75,7 @@ impl Host {
 pub(crate) async fn worker<T: Send + 'static>(
     work: impl FnOnce() -> anyhow::Result<T> + Send + 'static,
 ) -> Result<T, String> {
-    tokio::task::spawn_blocking(work)
-        .await
-        .map_err(|e| e.to_string())
-        .and_then(|done| done.map_err(|e| e.to_string()))
+    tokio::task::spawn_blocking(work).await.map_err(|e| e.to_string()).and_then(|done| done.map_err(|e| e.to_string()))
 }
 
 impl ScriptRuntime {
@@ -191,11 +183,7 @@ impl ScriptRuntime {
         if let Err(e) = watch(&self.host, &real) {
             return self.host.answer(co, Answer::Failed(e.to_string()));
         }
-        self.host
-            .files
-            .changing
-            .borrow_mut()
-            .push((co, real, since));
+        self.host.files.changing.borrow_mut().push((co, real, since));
         self.host.recheck();
     }
 }
@@ -210,9 +198,7 @@ fn watch(host: &Rc<Host>, path: &Path) -> LuaResult<()> {
             *watcher = Some(start_watcher(host.clone())?);
         }
         if let Some(watcher) = watcher.as_mut() {
-            watcher
-                .watch(&dir, notify::RecursiveMode::NonRecursive)
-                .map_err(LuaError::external)?;
+            watcher.watch(&dir, notify::RecursiveMode::NonRecursive).map_err(LuaError::external)?;
         }
     }
     *count += 1;

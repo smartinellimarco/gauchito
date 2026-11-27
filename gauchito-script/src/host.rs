@@ -9,7 +9,7 @@ use tokio::io::AsyncWriteExt;
 
 use crate::engines::{hits_table, lines_table, spans_table};
 use crate::files::filter_of;
-use crate::lua::{LuaBuffer, text_of, LuaStamp, event_table, stamp_of, stamp_value};
+use crate::lua::{LuaBuffer, LuaStamp, event_table, stamp_of, stamp_value, text_of};
 use crate::{Answer, Event, Host, Input, Reader, ScriptRuntime};
 
 impl Event {
@@ -71,9 +71,7 @@ impl Host {
     // Spawns what `co` waits on, so a 'cancel' finds it.
     pub(crate) fn work(&self, co: &LuaThread, future: impl Future<Output = ()> + 'static) {
         let task = tokio::task::spawn_local(future);
-        self.tasks
-            .borrow_mut()
-            .insert(co.to_pointer(), task.abort_handle());
+        self.tasks.borrow_mut().insert(co.to_pointer(), task.abort_handle());
     }
 
     fn stop_waiting(&self, co: &LuaThread) {
@@ -99,10 +97,7 @@ impl ScriptRuntime {
             if is_main {
                 *self.host.error.borrow_mut() = Some(e.to_string());
             } else {
-                self.host
-                    .queue
-                    .borrow_mut()
-                    .push_back(Event::Failure(e.to_string()));
+                self.host.queue.borrow_mut().push_back(Event::Failure(e.to_string()));
                 self.host.deliver();
             }
         }
@@ -133,9 +128,7 @@ impl ScriptRuntime {
                 }
                 Answer::Paths(paths) => paths.into_lua_multi(&self.lua)?,
                 Answer::Spans(spans) => spans_table(&self.lua, spans)?.into_lua_multi(&self.lua)?,
-                Answer::Matches(hits, total) => {
-                    (hits_table(&self.lua, hits)?, total).into_lua_multi(&self.lua)?
-                }
+                Answer::Matches(hits, total) => (hits_table(&self.lua, hits)?, total).into_lua_multi(&self.lua)?,
                 Answer::Lines(hits) => lines_table(&self.lua, hits)?.into_lua_multi(&self.lua)?,
                 Answer::Failed(e) => (LuaNil, e).into_lua_multi(&self.lua)?,
             };
@@ -154,10 +147,7 @@ impl ScriptRuntime {
                     match t.get::<Option<String>>(1)?.as_deref() {
                         Some("input") => self.wait_input(co, t.get("only")?, t.get("timeout")?)?,
                         Some("post") => {
-                            self.host
-                                .queue
-                                .borrow_mut()
-                                .push_back(Event::Posted(t.get(2)?));
+                            self.host.queue.borrow_mut().push_back(Event::Posted(t.get(2)?));
                             self.host.deliver();
                             answer = Answer::Nothing;
                             continue;
@@ -179,9 +169,7 @@ impl ScriptRuntime {
                             let expected = match t.get::<LuaValue>("expected")? {
                                 LuaNil if force => None,
                                 LuaNil => {
-                                    return Err(LuaError::runtime(
-                                        "write: needs expected, or force = true",
-                                    ));
+                                    return Err(LuaError::runtime("write: needs expected, or force = true"));
                                 }
                                 v => stamp_of(v, "write: expected")?,
                             };
@@ -202,9 +190,7 @@ impl ScriptRuntime {
                         Some("walk") => self.wait_walk(co, t.get(2)?, filter_of(&t)?),
                         Some("search") => self.wait_search(co, &t)?,
                         Some("match") => self.wait_match(co, &t)?,
-                        Some("grep") => {
-                            self.wait_grep(co, t.get(2)?, t.get(3)?, filter_of(&t)?, flag("skip_binary")?)
-                        }
+                        Some("grep") => self.wait_grep(co, t.get(2)?, t.get(3)?, filter_of(&t)?, flag("skip_binary")?),
                         other => {
                             return Err(LuaError::runtime(format!(
                                 "unknown request: {}",
@@ -215,28 +201,17 @@ impl ScriptRuntime {
                     return Ok(());
                 }
                 LuaValue::Thread(other) => {
-                    self.host
-                        .ready
-                        .borrow_mut()
-                        .push_back((other, Answer::Nothing));
+                    self.host.ready.borrow_mut().push_back((other, Answer::Nothing));
                     answer = Answer::Nothing;
                 }
                 other => {
-                    return Err(LuaError::runtime(format!(
-                        "unknown request: {}",
-                        other.to_string()?
-                    )));
+                    return Err(LuaError::runtime(format!("unknown request: {}", other.to_string()?)));
                 }
             }
         }
     }
 
-    fn wait_input(
-        &self,
-        co: LuaThread,
-        only: Option<String>,
-        timeout: Option<u64>,
-    ) -> LuaResult<()> {
+    fn wait_input(&self, co: LuaThread, only: Option<String>, timeout: Option<u64>) -> LuaResult<()> {
         if self.host.reader.borrow().is_some() {
             return Err(LuaError::runtime("input: another coroutine is reading"));
         }
@@ -274,10 +249,7 @@ impl ScriptRuntime {
     // The program and its arguments go as they are, no shell in between. A program that exits with
     // an error still answers, with its code; only one that can't start fails.
     fn wait_run(&self, co: LuaThread, request: &LuaTable) -> LuaResult<()> {
-        let argv: Vec<String> = request
-            .sequence_values()
-            .skip(1)
-            .collect::<LuaResult<_>>()?;
+        let argv: Vec<String> = request.sequence_values().skip(1).collect::<LuaResult<_>>()?;
         let input = match request.get::<LuaValue>("input")? {
             LuaNil => None,
             value => Some(text_of(value, "run: input")?),
@@ -290,11 +262,7 @@ impl ScriptRuntime {
         let mut command = tokio::process::Command::new(program);
         command
             .args(args)
-            .stdin(if input.is_some() {
-                Stdio::piped()
-            } else {
-                Stdio::null()
-            })
+            .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             // Nothing the config started outlives gau.
@@ -305,8 +273,7 @@ impl ScriptRuntime {
         let mut child = match command.spawn() {
             Ok(child) => child,
             Err(e) => {
-                self.host
-                    .answer(co, Answer::Failed(format!("{program}: {e}")));
+                self.host.answer(co, Answer::Failed(format!("{program}: {e}")));
                 return Ok(());
             }
         };
@@ -339,9 +306,7 @@ impl ScriptRuntime {
     // Nothing else runs while the process is stopped, so this answers in place.
     fn suspend(&self) -> LuaResult<()> {
         let mut screen = self.host.screen.borrow_mut();
-        let screen = screen
-            .as_mut()
-            .ok_or_else(|| LuaError::runtime("suspend: no terminal until the config runs"))?;
+        let screen = screen.as_mut().ok_or_else(|| LuaError::runtime("suspend: no terminal until the config runs"))?;
         screen.suspend().map_err(LuaError::external)
     }
 

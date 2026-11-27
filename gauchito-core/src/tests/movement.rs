@@ -1,6 +1,6 @@
 use crate::movement::{
-    CharClass, char_class, last_navigable_line, move_first_non_whitespace, move_grapheme,
-    move_line_end, move_line_start, move_to_line,
+    CharClass, char_class, last_navigable_line, move_first_non_whitespace, move_grapheme, move_line_end,
+    move_line_start, move_to_line,
 };
 use ropey::Rope;
 
@@ -80,10 +80,7 @@ fn line_end_empty_line() {
 
 #[test]
 fn first_non_ws_skips_indent() {
-    assert_eq!(
-        move_first_non_whitespace(&rope("  \thello").slice(..), 0),
-        3
-    );
+    assert_eq!(move_first_non_whitespace(&rope("  \thello").slice(..), 0), 3);
 }
 
 #[test]
@@ -109,4 +106,3 @@ fn grapheme_moves_on_empty_rope_stay_at_zero() {
     assert_eq!(move_grapheme(&text.slice(..), 0, 1), 0);
     assert_eq!(move_grapheme(&text.slice(..), 0, -1), 0);
 }
-

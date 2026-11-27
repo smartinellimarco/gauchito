@@ -6,9 +6,8 @@ use ropey::RopeSlice;
 
 use gauchito_core::disk::Stamp;
 use gauchito_core::movement::{
-    CharClass, LINES, char_class, last_navigable_line, move_doc_end, move_first_non_whitespace,
-    move_left, move_left_inline, move_line_end, move_line_start, move_right, move_right_inline,
-    move_to_line,
+    CharClass, LINES, char_class, last_navigable_line, move_doc_end, move_first_non_whitespace, move_left,
+    move_left_inline, move_line_end, move_line_start, move_right, move_right_inline, move_to_line,
 };
 use gauchito_core::style;
 use gauchito_core::{Buffer, BufferId, Gravity, Indent, Missing, Selection, Span, Splice, is_batch};
@@ -69,17 +68,13 @@ pub(crate) fn env(lua: &Lua, argv: Vec<String>, host: Rc<Host>) -> LuaResult<Lua
         "mouse",
         lua.create_function(move |_, on: bool| {
             let mut screen = screen.screen.borrow_mut();
-            let screen = screen
-                .as_mut()
-                .ok_or_else(|| LuaError::runtime("mouse: no terminal until the config runs"))?;
+            let screen =
+                screen.as_mut().ok_or_else(|| LuaError::runtime("mouse: no terminal until the config runs"))?;
 
             screen.mouse(on).map_err(LuaError::external)
         })?,
     )?;
-    gauchito.set(
-        "frame",
-        lua.create_function(move |_, ()| LuaFrame::new(host.clone()))?,
-    )?;
+    gauchito.set("frame", lua.create_function(move |_, ()| LuaFrame::new(host.clone()))?)?;
     lua.set_named_registry_value("gauchito", &gauchito)?;
 
     let globals = lua.globals();
@@ -128,9 +123,7 @@ pub(crate) fn text_of(value: LuaValue, what: &str) -> LuaResult<Text> {
         LuaValue::UserData(u) => (u.borrow::<LuaBuffer>()?, None, None),
         LuaValue::Table(t) => (t.get::<LuaUserDataRef<LuaBuffer>>(1)?, t.get(2)?, t.get(3)?),
         _ => {
-            return Err(LuaError::runtime(format!(
-                "{what}: a string, a buffer or {{ buf, from, to }}"
-            )));
+            return Err(LuaError::runtime(format!("{what}: a string, a buffer or {{ buf, from, to }}")));
         }
     };
     let buf = buf.0.borrow();
@@ -144,10 +137,7 @@ pub(crate) fn text_of(value: LuaValue, what: &str) -> LuaResult<Text> {
 // One clipboard for the whole run: on X11 and Wayland whoever copies keeps serving the text, and
 // dropping it loses what was copied.
 fn clipboard_table(lua: &Lua, host: Rc<Host>) -> LuaResult<LuaTable> {
-    fn with<T>(
-        host: &Host,
-        f: impl FnOnce(&mut arboard::Clipboard) -> Result<T, arboard::Error>,
-    ) -> Result<T, String> {
+    fn with<T>(host: &Host, f: impl FnOnce(&mut arboard::Clipboard) -> Result<T, arboard::Error>) -> Result<T, String> {
         let mut clipboard = host.clipboard.borrow_mut();
         if clipboard.is_none() {
             *clipboard = Some(arboard::Clipboard::new().map_err(|e| e.to_string())?);
@@ -313,10 +303,7 @@ fn key_table(lua: &Lua, event: KeyEvent) -> LuaResult<LuaTable> {
     t.set("ch", ch.map(String::from))?;
     t.set("ctrl", event.modifiers.contains(KeyModifiers::CONTROL))?;
     t.set("alt", event.modifiers.contains(KeyModifiers::ALT))?;
-    t.set(
-        "shift",
-        event.modifiers.contains(KeyModifiers::SHIFT) || event.code == KeyCode::BackTab,
-    )?;
+    t.set("shift", event.modifiers.contains(KeyModifiers::SHIFT) || event.code == KeyCode::BackTab)?;
 
     Ok(t)
 }
@@ -350,10 +337,7 @@ fn selection_table(lua: &Lua) -> LuaResult<LuaTable> {
         lua.create_function(|_, buf: LuaUserDataRef<LuaBuffer>| {
             let selection = Selection::new(&mut *borrow_mut(&buf)?, 0);
 
-            Ok(LuaSelection {
-                buf: buf.0.clone(),
-                selection: RefCell::new(selection),
-            })
+            Ok(LuaSelection { buf: buf.0.clone(), selection: RefCell::new(selection) })
         })?,
     )?;
 
@@ -367,9 +351,7 @@ fn splice_table(lua: &Lua) -> LuaResult<LuaTable> {
         "new",
         lua.create_function(|_, (p, q, text): (usize, usize, String)| {
             if p > q {
-                return Err(LuaError::runtime(format!(
-                    "splice.new: p ({p}) must be <= q ({q})"
-                )));
+                return Err(LuaError::runtime(format!("splice.new: p ({p}) must be <= q ({q})")));
             }
 
             Ok(LuaSplice(Splice::new(p, q, text)))
@@ -398,12 +380,7 @@ impl LuaUserData for LuaBuffer {
 
         methods.add_method(
             "apply",
-            |_,
-             this,
-             (splices, by): (
-                Vec<LuaUserDataRef<LuaSplice>>,
-                Option<LuaUserDataRef<LuaSelection>>,
-            )| {
+            |_, this, (splices, by): (Vec<LuaUserDataRef<LuaSplice>>, Option<LuaUserDataRef<LuaSelection>>)| {
                 let mut buf = borrow_mut(this)?;
                 let batch: Vec<Splice> = splices.iter().map(|s| s.0.clone()).collect();
                 for s in &batch {
@@ -411,9 +388,7 @@ impl LuaUserData for LuaBuffer {
                     boundary(&buf, s.q())?;
                 }
                 if !is_batch(&batch) {
-                    return Err(LuaError::runtime(
-                        "buf:apply: the splices of a batch overlap",
-                    ));
+                    return Err(LuaError::runtime("buf:apply: the splices of a batch overlap"));
                 }
                 let version = buf.apply(&batch, by.map(|sel| sel.selection.borrow().author()));
                 Ok(version.map(|n| LuaVersion { buf: buf.id, n }))
@@ -428,20 +403,19 @@ impl LuaUserData for LuaBuffer {
             Ok(version.map(|n| LuaVersion { buf: buf.id, n }))
         });
 
-        methods.add_method(
-            "map",
-            |_, this, (pos, v, gravity): (usize, LuaUserDataRef<LuaVersion>, String)| {
-                let buf = this.0.borrow();
-                let v = versions_of(&buf, &[v], "buf:map")?[0];
-                let gravity = match gravity.as_str() {
-                    "left" => Gravity::Left,
-                    "right" => Gravity::Right,
-                    other => return Err(LuaError::runtime(format!("buf:map: gravity is 'left' or 'right', not '{other}'"))),
-                };
+        methods.add_method("map", |_, this, (pos, v, gravity): (usize, LuaUserDataRef<LuaVersion>, String)| {
+            let buf = this.0.borrow();
+            let v = versions_of(&buf, &[v], "buf:map")?[0];
+            let gravity = match gravity.as_str() {
+                "left" => Gravity::Left,
+                "right" => Gravity::Right,
+                other => {
+                    return Err(LuaError::runtime(format!("buf:map: gravity is 'left' or 'right', not '{other}'")));
+                }
+            };
 
-                buf.map(pos, v, gravity).map_err(|e| missing(e, "buf:map"))
-            },
-        );
+            buf.map(pos, v, gravity).map_err(|e| missing(e, "buf:map"))
+        });
 
         methods.add_method("forget", |_, this, v: LuaUserDataRef<LuaVersion>| {
             let mut buf = borrow_mut(this)?;
@@ -468,20 +442,15 @@ impl LuaUserData for LuaBuffer {
             Ok(column_of(&buf.text().slice(..), pos, tab_width(tw)?, clusters(lua)))
         });
 
-        methods.add_method(
-            "byte_of",
-            |lua, this, (line, col, tw): (usize, usize, usize)| {
-                let buf = this.0.borrow();
+        methods.add_method("byte_of", |lua, this, (line, col, tw): (usize, usize, usize)| {
+            let buf = this.0.borrow();
 
-                Ok(byte_at(&buf.text().slice(..), line, col, tab_width(tw)?, clusters(lua)))
-            },
-        );
+            Ok(byte_at(&buf.text().slice(..), line, col, tab_width(tw)?, clusters(lua)))
+        });
 
         methods.add_method("len", |_, this, ()| Ok(this.0.borrow().text().len()));
 
-        methods.add_method("line_ending", |_, this, ()| {
-            Ok(style::line_ending(&this.0.borrow().text().slice(..)))
-        });
+        methods.add_method("line_ending", |_, this, ()| Ok(style::line_ending(&this.0.borrow().text().slice(..))));
 
         methods.add_method("indent", |lua, this, ()| {
             let Some(indent) = style::indent(&this.0.borrow().text().slice(..)) else {
@@ -504,9 +473,7 @@ impl LuaUserData for LuaBuffer {
             Ok(style::ends_with_newline(&this.0.borrow().text().slice(..)))
         });
 
-        methods.add_method("line_count", |_, this, ()| {
-            Ok(last_navigable_line(&this.0.borrow().text().slice(..)) + 1)
-        });
+        methods.add_method("line_count", |_, this, ()| Ok(last_navigable_line(&this.0.borrow().text().slice(..)) + 1));
 
         methods.add_method("char", |_, this, pos: usize| {
             let buf = this.0.borrow();
@@ -533,19 +500,12 @@ impl LuaUserData for LuaBuffer {
                 return Ok(String::new());
             }
 
-            let line: String = buf
-                .text()
-                .line(n, LINES)
-                .chars()
-                .take_while(|&c| c != '\n')
-                .collect();
+            let line: String = buf.text().line(n, LINES).chars().take_while(|&c| c != '\n').collect();
 
             Ok(line.trim_end_matches('\r').to_string())
         });
 
-        methods.add_method("bol", |_, this, n: usize| {
-            Ok(move_to_line(&this.0.borrow().text().slice(..), n))
-        });
+        methods.add_method("bol", |_, this, n: usize| Ok(move_to_line(&this.0.borrow().text().slice(..), n)));
 
         methods.add_method("eol", |_, this, n: usize| {
             let buf = this.0.borrow();
@@ -599,17 +559,11 @@ impl LuaUserData for LuaBuffer {
         add_kernel(methods, "line_end_of", move_line_end);
         add_kernel(methods, "first_non_ws", move_first_non_whitespace);
 
-        methods.add_method("doc_end", |_, this, ()| {
-            Ok(move_doc_end(&this.0.borrow().text().slice(..), 0))
-        });
+        methods.add_method("doc_end", |_, this, ()| Ok(move_doc_end(&this.0.borrow().text().slice(..), 0)));
     }
 }
 
-fn add_kernel<M: LuaUserDataMethods<LuaBuffer>>(
-    methods: &mut M,
-    name: &str,
-    kernel: fn(&RopeSlice, usize) -> usize,
-) {
+fn add_kernel<M: LuaUserDataMethods<LuaBuffer>>(methods: &mut M, name: &str, kernel: fn(&RopeSlice, usize) -> usize) {
     methods.add_method(name, move |_, this, pos: usize| {
         let buf = this.0.borrow();
 
@@ -622,17 +576,13 @@ pub(crate) fn boundary(buf: &Buffer, pos: usize) -> LuaResult<usize> {
     if pos <= buf.text().len() && buf.text().is_char_boundary(pos) {
         Ok(pos)
     } else {
-        Err(LuaError::runtime(format!(
-            "position {pos} is not a char boundary"
-        )))
+        Err(LuaError::runtime(format!("position {pos} is not a char boundary")))
     }
 }
 
 // A nested edit on the same buffer is a Lua error instead of a RefCell panic.
 pub(crate) fn borrow_mut(this: &LuaBuffer) -> LuaResult<RefMut<'_, Buffer>> {
-    this.0
-        .try_borrow_mut()
-        .map_err(|_| LuaError::runtime("the buffer is already being edited"))
+    this.0.try_borrow_mut().map_err(|_| LuaError::runtime("the buffer is already being edited"))
 }
 
 // Opaque like the version: Lua compares it and nothing else. A file that isn't there is false.
@@ -640,10 +590,7 @@ pub(crate) struct LuaStamp(pub(crate) Stamp);
 
 impl LuaUserData for LuaStamp {
     fn add_methods<M: LuaUserDataMethods<Self>>(methods: &mut M) {
-        methods.add_meta_method(
-            LuaMetaMethod::Eq,
-            |_, this, other: LuaUserDataRef<LuaStamp>| Ok(this.0 == other.0),
-        );
+        methods.add_meta_method(LuaMetaMethod::Eq, |_, this, other: LuaUserDataRef<LuaStamp>| Ok(this.0 == other.0));
     }
 }
 
@@ -658,9 +605,7 @@ pub(crate) fn stamp_of(value: LuaValue, what: &str) -> LuaResult<Option<Stamp>> 
     match value {
         LuaValue::Boolean(false) => Ok(None),
         LuaValue::UserData(ud) if ud.is::<LuaStamp>() => Ok(Some(ud.borrow::<LuaStamp>()?.0)),
-        _ => Err(LuaError::runtime(format!(
-            "{what} must be a stamp or false"
-        ))),
+        _ => Err(LuaError::runtime(format!("{what} must be a stamp or false"))),
     }
 }
 
@@ -673,10 +618,9 @@ struct LuaVersion {
 
 impl LuaUserData for LuaVersion {
     fn add_methods<M: LuaUserDataMethods<Self>>(methods: &mut M) {
-        methods.add_meta_method(
-            LuaMetaMethod::Eq,
-            |_, this, other: LuaUserDataRef<LuaVersion>| Ok(this.buf == other.buf && this.n == other.n),
-        );
+        methods.add_meta_method(LuaMetaMethod::Eq, |_, this, other: LuaUserDataRef<LuaVersion>| {
+            Ok(this.buf == other.buf && this.n == other.n)
+        });
     }
 }
 
@@ -718,50 +662,34 @@ impl LuaUserData for LuaSelection {
     fn add_fields<F: LuaUserDataFields<Self>>(fields: &mut F) {
         fields.add_field_method_get("buf", |_, this| Ok(LuaBuffer(this.buf.clone())));
         fields.add_field_method_get("ranges", |lua, this| {
-            this.spans()
-                .0
-                .iter()
-                .map(|s| range_table(lua, s.anchor, s.head))
-                .collect::<LuaResult<Vec<_>>>()
+            this.spans().0.iter().map(|s| range_table(lua, s.anchor, s.head)).collect::<LuaResult<Vec<_>>>()
         });
         fields.add_field_method_get("primary", |_, this| Ok(this.spans().1 + 1));
     }
 
     // Setting takes the old ranges out of the buffer.
     fn add_methods<M: LuaUserDataMethods<Self>>(methods: &mut M) {
-        methods.add_method(
-            "set",
-            |_, this, (ranges, primary): (Vec<LuaTable>, Option<usize>)| {
-                if ranges.is_empty() {
-                    return Err(LuaError::runtime("sel:set: at least one range required"));
-                }
+        methods.add_method("set", |_, this, (ranges, primary): (Vec<LuaTable>, Option<usize>)| {
+            if ranges.is_empty() {
+                return Err(LuaError::runtime("sel:set: at least one range required"));
+            }
 
-                let mut buf = this
-                    .buf
-                    .try_borrow_mut()
-                    .map_err(|_| LuaError::runtime("sel:set: the buffer is being edited"))?;
-                let mut spans = Vec::with_capacity(ranges.len());
+            let mut buf =
+                this.buf.try_borrow_mut().map_err(|_| LuaError::runtime("sel:set: the buffer is being edited"))?;
+            let mut spans = Vec::with_capacity(ranges.len());
 
-                for r in &ranges {
-                    let span = Span {
-                        anchor: r.get("anchor")?,
-                        head: r.get("head")?,
-                    };
+            for r in &ranges {
+                let span = Span { anchor: r.get("anchor")?, head: r.get("head")? };
 
-                    boundary(&buf, span.anchor)?;
-                    boundary(&buf, span.head)?;
-                    spans.push(span);
-                }
+                boundary(&buf, span.anchor)?;
+                boundary(&buf, span.head)?;
+                spans.push(span);
+            }
 
-                this.selection.borrow_mut().set(
-                    &mut buf,
-                    &spans,
-                    primary.unwrap_or(1).saturating_sub(1),
-                );
+            this.selection.borrow_mut().set(&mut buf, &spans, primary.unwrap_or(1).saturating_sub(1));
 
-                Ok(())
-            },
-        );
+            Ok(())
+        });
     }
 }
 

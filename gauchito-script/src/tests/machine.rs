@@ -182,13 +182,7 @@ impl Model {
             used: [0; 4],
         };
         World {
-            path: Some(File {
-                ino: 1,
-                mtime: 1,
-                content: 1,
-                whole: true,
-                by: Who::Outsider,
-            }),
+            path: Some(File { ino: 1, mtime: 1, content: 1, whole: true, by: Who::Outsider }),
             orphans: vec![],
             last_by: Who::Outsider,
             latest: Some(1),
@@ -240,17 +234,12 @@ impl Model {
         if w.outsider < self.outsider {
             // The known gap: a write by someone else while a save holds the name is lost.
             let ours = |f: File, restoring: bool| {
-                w.peers.iter().flat_map(|p| &p.ops).any(|o| {
-                    o.ino == Some(f.ino)
-                        && o.stamp.is_none()
-                        && (!restoring || o.step == Step::Restore)
-                })
-            };
-            let missing = w.path.is_none()
-                && w.peers
+                w.peers
                     .iter()
                     .flat_map(|p| &p.ops)
-                    .any(|o| o.backup.is_some());
+                    .any(|o| o.ino == Some(f.ino) && o.stamp.is_none() && (!restoring || o.step == Step::Restore))
+            };
+            let missing = w.path.is_none() && w.peers.iter().flat_map(|p| &p.ops).any(|o| o.backup.is_some());
             let held = |restoring: bool| missing || w.path.is_some_and(|f| ours(f, restoring));
             if self.gaps || !held(true) {
                 out.push(Action::RenameOver);
@@ -287,11 +276,7 @@ impl Model {
             Action::Reload(p) => {
                 let peer = &mut w.peers[p];
                 peer.used[3] += 1;
-                let first = if self.design.stamp_before_read {
-                    Step::Stat
-                } else {
-                    Step::Read
-                };
+                let first = if self.design.stamp_before_read { Step::Stat } else { Step::Read };
                 peer.ops.push(op(false, false, first, None));
             }
             Action::Step(p, i, fail) => answer = self.step(&mut w, p, i, fail, &mut broken),
@@ -318,26 +303,14 @@ impl Model {
                     Some(f) => f.ino,
                     None => fresh(&mut w),
                 };
-                w.path = Some(File {
-                    ino,
-                    mtime: g,
-                    content: c,
-                    whole: true,
-                    by: Who::Outsider,
-                });
+                w.path = Some(File { ino, mtime: g, content: c, whole: true, by: Who::Outsider });
                 w.latest = Some(c);
                 touch(&mut w, Who::Outsider);
             }
             Action::RenameOver => {
                 w.outsider += 1;
                 let (c, g, ino) = (fresh(&mut w), fresh(&mut w), fresh(&mut w));
-                w.path = Some(File {
-                    ino,
-                    mtime: g,
-                    content: c,
-                    whole: true,
-                    by: Who::Outsider,
-                });
+                w.path = Some(File { ino, mtime: g, content: c, whole: true, by: Who::Outsider });
                 w.latest = Some(c);
                 touch(&mut w, Who::Outsider);
             }
@@ -351,14 +324,7 @@ impl Model {
         (w, broken, answer)
     }
 
-    fn step(
-        &self,
-        w: &mut World,
-        p: usize,
-        i: usize,
-        fail: bool,
-        broken: &mut Vec<Rule>,
-    ) -> Option<Answer> {
+    fn step(&self, w: &mut World, p: usize, i: usize, fail: bool, broken: &mut Vec<Rule>) -> Option<Answer> {
         let d = self.design;
         let mut o = w.peers[p].ops[i];
         if o.snap.is_none() {
@@ -388,11 +354,7 @@ impl Model {
                 };
                 o.backup = Some(f);
                 touch(w, Who::Peer(p));
-                if d.recheck && !o.force {
-                    Step::Recheck
-                } else {
-                    Step::Create
-                }
+                if d.recheck && !o.force { Step::Recheck } else { Step::Create }
             }
             Step::Recheck if o.backup.map(|f| f.mtime) != s.expected => {
                 own_refused(w, o.backup, p, broken);
@@ -411,13 +373,7 @@ impl Model {
                     destroy(&o, f, broken);
                 }
                 let (ino, g) = (fresh(w), fresh(w));
-                w.path = Some(File {
-                    ino,
-                    mtime: g,
-                    content: s.text,
-                    whole: false,
-                    by: Who::Peer(p),
-                });
+                w.path = Some(File { ino, mtime: g, content: s.text, whole: false, by: Who::Peer(p) });
                 o.ino = Some(ino);
                 o.wrote = Some(g);
                 touch(w, Who::Peer(p));
@@ -428,10 +384,7 @@ impl Model {
                 }
             }
             Step::Sync => {
-                let backups = w
-                    .peers
-                    .iter_mut()
-                    .flat_map(|p| p.ops.iter_mut().filter_map(|o| o.backup.as_mut()));
+                let backups = w.peers.iter_mut().flat_map(|p| p.ops.iter_mut().filter_map(|o| o.backup.as_mut()));
                 let files = w.path.iter_mut().chain(w.orphans.iter_mut()).chain(backups);
                 for f in files.filter(|f| Some(f.ino) == o.ino) {
                     f.whole = true;
@@ -441,11 +394,7 @@ impl Model {
             }
             Step::Stamp => {
                 let mine = w.path.filter(|f| Some(f.ino) == o.ino).map(|f| f.mtime);
-                o.stamp = Some(if d.stamp_through_handle {
-                    mine.or(o.wrote)
-                } else {
-                    mtime
-                });
+                o.stamp = Some(if d.stamp_through_handle { mine.or(o.wrote) } else { mtime });
                 if d.sync_before_drop {
                     Step::Drop
                 } else {
@@ -509,11 +458,7 @@ impl Model {
     fn done(&self, w: &mut World, p: usize, i: usize, o: Op) -> Option<Answer> {
         let peer = &mut w.peers[p];
         peer.stamp = o.stamp.unwrap();
-        peer.saved = if self.design.saved_snapshot {
-            o.snap.unwrap().version
-        } else {
-            peer.version
-        };
+        peer.saved = if self.design.saved_snapshot { o.snap.unwrap().version } else { peer.version };
         self.end(w, p, i, Answer::Ok)
     }
 
@@ -551,11 +496,10 @@ impl Model {
     fn broken(&self, w: &World) -> Vec<Rule> {
         let mut out = vec![];
         let files = || {
-            w.path.iter().chain(&w.orphans).chain(
-                w.peers
-                    .iter()
-                    .flat_map(|p| p.ops.iter().filter_map(|o| o.backup.as_ref())),
-            )
+            w.path
+                .iter()
+                .chain(&w.orphans)
+                .chain(w.peers.iter().flat_map(|p| p.ops.iter().filter_map(|o| o.backup.as_ref())))
         };
         if let Some(c) = w.latest
             && !files().any(|f| f.whole && f.content == c)
@@ -582,40 +526,32 @@ impl Model {
 
     fn silent(&self, w: &World) -> bool {
         let mtime = w.path.map(|f| f.mtime);
-        w.peers
-            .iter()
-            .any(|p| mtime != p.stamp && p.reported != Some(mtime))
+        w.peers.iter().any(|p| mtime != p.stamp && p.reported != Some(mtime))
     }
 
     // Every reachable state, breadth first, with the shortest way to the first break of each rule.
     fn check(&self) -> BTreeMap<Rule, Vec<Action>> {
         let start = self.start();
-        let mut seen: HashMap<World, Option<(World, Action)>> =
-            HashMap::from([(start.clone(), None)]);
+        let mut seen: HashMap<World, Option<(World, Action)>> = HashMap::from([(start.clone(), None)]);
         let mut queue = VecDeque::from([start]);
         let mut found = BTreeMap::new();
-        let trace =
-            |seen: &HashMap<World, Option<(World, Action)>>, mut w: World, last: Option<Action>| {
-                let mut path: Vec<Action> = last.into_iter().collect();
-                while let Some(Some((prev, a))) = seen.get(&w) {
-                    path.push(*a);
-                    w = prev.clone();
-                }
-                path.reverse();
-                path
-            };
+        let trace = |seen: &HashMap<World, Option<(World, Action)>>, mut w: World, last: Option<Action>| {
+            let mut path: Vec<Action> = last.into_iter().collect();
+            while let Some(Some((prev, a))) = seen.get(&w) {
+                path.push(*a);
+                w = prev.clone();
+            }
+            path.reverse();
+            path
+        };
         while let Some(w) = queue.pop_front() {
             assert!(seen.len() < 3_000_000, "too many states");
             for rule in self.broken(&w) {
-                found
-                    .entry(rule)
-                    .or_insert_with(|| trace(&seen, w.clone(), None));
+                found.entry(rule).or_insert_with(|| trace(&seen, w.clone(), None));
             }
             let actions = self.actions(&w);
             if actions.is_empty() && self.silent(&w) {
-                found
-                    .entry(Rule::Silent)
-                    .or_insert_with(|| trace(&seen, w.clone(), None));
+                found.entry(Rule::Silent).or_insert_with(|| trace(&seen, w.clone(), None));
             }
             for a in actions {
                 let (next, mut broken, _) = self.apply(&w, a);
@@ -623,9 +559,7 @@ impl Model {
                     broken.push(Rule::Spin);
                 }
                 for rule in broken {
-                    found
-                        .entry(rule)
-                        .or_insert_with(|| trace(&seen, w.clone(), Some(a)));
+                    found.entry(rule).or_insert_with(|| trace(&seen, w.clone(), Some(a)));
                 }
                 if !seen.contains_key(&next) {
                     seen.insert(next.clone(), Some((w.clone(), a)));
@@ -650,26 +584,11 @@ fn touch(w: &mut World, by: Who) {
 }
 
 fn snap(p: &Peer) -> Snap {
-    Snap {
-        text: p.text,
-        version: p.version,
-        expected: p.stamp,
-    }
+    Snap { text: p.text, version: p.version, expected: p.stamp }
 }
 
 fn op(save: bool, force: bool, step: Step, snap: Option<Snap>) -> Op {
-    Op {
-        save,
-        force,
-        step,
-        snap,
-        backup: None,
-        ino: None,
-        wrote: None,
-        stamp: None,
-        read: None,
-        was: Who::Outsider,
-    }
+    Op { save, force, step, snap, backup: None, ino: None, wrote: None, stamp: None, read: None, was: Who::Outsider }
 }
 
 fn reportable(m: &Model, w: &World, p: usize) -> bool {
@@ -685,14 +604,7 @@ fn destroy(o: &Op, f: File, broken: &mut Vec<Rule>) {
     }
 }
 
-const ONE: Model = Model {
-    design: BUILT,
-    peers: 1,
-    budget: [1, 1, 1, 1],
-    outsider: 1,
-    fails: 1,
-    gaps: false,
-};
+const ONE: Model = Model { design: BUILT, peers: 1, budget: [1, 1, 1, 1], outsider: 1, fails: 1, gaps: false };
 
 fn rules(found: &BTreeMap<Rule, Vec<Action>>) -> Vec<Rule> {
     found.keys().copied().collect()
@@ -720,37 +632,13 @@ fn every_decision_is_needed() {
         ("recheck", |d| d.recheck = false, Rule::Lost),
         ("saved_snapshot", |d| d.saved_snapshot = false, Rule::Stale),
         ("restore", |d| d.restore = false, Rule::NotWhole),
-        (
-            "sync_before_drop",
-            |d| d.sync_before_drop = false,
-            Rule::Unrecoverable,
-        ),
-        (
-            "stamp_before_read",
-            |d| d.stamp_before_read = false,
-            Rule::Stale,
-        ),
-        (
-            "stamp_through_handle",
-            |d| d.stamp_through_handle = false,
-            Rule::Stale,
-        ),
+        ("sync_before_drop", |d| d.sync_before_drop = false, Rule::Unrecoverable),
+        ("stamp_before_read", |d| d.stamp_before_read = false, Rule::Stale),
+        ("stamp_through_handle", |d| d.stamp_through_handle = false, Rule::Stale),
         ("reported", |d| d.reported = false, Rule::Spin),
-        (
-            "changed_takes_turn",
-            |d| d.changed_takes_turn = false,
-            Rule::OwnReported,
-        ),
-        (
-            "recheck_after_turn",
-            |d| d.recheck_after_turn = false,
-            Rule::Silent,
-        ),
-        (
-            "remove_partial",
-            |d| d.remove_partial = false,
-            Rule::HalfRead,
-        ),
+        ("changed_takes_turn", |d| d.changed_takes_turn = false, Rule::OwnReported),
+        ("recheck_after_turn", |d| d.recheck_after_turn = false, Rule::Silent),
+        ("remove_partial", |d| d.remove_partial = false, Rule::HalfRead),
     ];
     for (name, change, rule) in cases {
         let mut design = BUILT;
@@ -760,13 +648,7 @@ fn every_decision_is_needed() {
     }
 }
 
-const PEERS: Model = Model {
-    peers: 2,
-    budget: [1, 1, 0, 1],
-    outsider: 0,
-    fails: 0,
-    ..ONE
-};
+const PEERS: Model = Model { peers: 2, budget: [1, 1, 0, 1], outsider: 0, fails: 0, ..ONE };
 
 #[test]
 fn two_peers_keep_every_rule() {
@@ -776,10 +658,7 @@ fn two_peers_keep_every_rule() {
 
 #[test]
 fn two_peers_without_the_lock_read_a_half_written_file() {
-    let design = Design {
-        lock: false,
-        ..BUILT
-    };
+    let design = Design { lock: false, ..BUILT };
     let found = Model { design, ..PEERS }.check();
     assert!(rules(&found).contains(&Rule::HalfRead), "{}", show(&found));
 }
@@ -826,10 +705,7 @@ async fn until(rt: &ScriptRuntime, done: &str) {
         if eval::<bool>(rt, done) {
             return;
         }
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "still waiting for {done}"
-        );
+        assert!(tokio::time::Instant::now() < deadline, "still waiting for {done}");
         let _ = tokio::time::timeout(Duration::from_millis(5), rt.woken()).await;
     }
 }
@@ -837,10 +713,7 @@ async fn until(rt: &ScriptRuntime, done: &str) {
 #[test]
 fn the_host_follows_the_machine() {
     run(async {
-        let model = Model {
-            design: BUILT,
-            ..ONE
-        };
+        let model = Model { design: BUILT, ..ONE };
         for seed in 1..=20u64 {
             let path = scratch_dir(&format!("machine-{seed}")).join("f.txt");
             std::fs::write(&path, content(1)).unwrap();
@@ -878,9 +751,7 @@ fn the_host_follows_the_machine() {
                     Action::Edit(_) => {
                         eval::<()>(&rt, &format!("size = {}; cmd = 'edit'", w.peers[0].text));
                     }
-                    Action::Save(_, force) => {
-                        eval::<()>(&rt, &format!("force = {force}; cmd = 'save'"))
-                    }
+                    Action::Save(_, force) => eval::<()>(&rt, &format!("force = {force}; cmd = 'save'")),
                     Action::Reload(_) => eval::<()>(&rt, "cmd = 'reload'"),
                     Action::InPlace => std::fs::write(&path, file.as_ref().unwrap()).unwrap(),
                     Action::RenameOver => {
@@ -930,8 +801,5 @@ fn own_refused(w: &World, file: Option<File>, p: usize, broken: &mut Vec<Rule>) 
 }
 
 fn show(found: &BTreeMap<Rule, Vec<Action>>) -> String {
-    found
-        .iter()
-        .map(|(r, t)| format!("\n{r:?}: {t:?}"))
-        .collect()
+    found.iter().map(|(r, t)| format!("\n{r:?}: {t:?}")).collect()
 }

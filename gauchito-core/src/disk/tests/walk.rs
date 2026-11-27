@@ -60,19 +60,9 @@ fn grep_finds_lines_in_the_files_walk_lists() {
 
     let no = AtomicBool::new(false);
     let hits = grep(&root, r"\buno\b", Filter { ignore: true, ..Filter::default() }, true, &no).unwrap();
-    let seen: Vec<_> = hits
-        .iter()
-        .map(|h| (h.path.as_str(), h.line, h.column, h.text.as_str()))
-        .collect();
+    let seen: Vec<_> = hits.iter().map(|h| (h.path.as_str(), h.line, h.column, h.text.as_str())).collect();
 
-    assert_eq!(
-        seen,
-        [
-            ("a.txt", 0, 0, "uno"),
-            ("a.txt", 1, 4, "dos uno"),
-            ("sub/b.txt", 1, 2, "  uno"),
-        ]
-    );
+    assert_eq!(seen, [("a.txt", 0, 0, "uno"), ("a.txt", 1, 4, "dos uno"), ("sub/b.txt", 1, 2, "  uno"),]);
 
     let raw = grep(&root, r"\buno\b", Filter::default(), false, &no).unwrap();
 

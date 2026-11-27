@@ -17,10 +17,8 @@ fn dir(name: &str) -> PathBuf {
 }
 
 fn entries(dir: &PathBuf) -> Vec<String> {
-    let mut names: Vec<String> = fs::read_dir(dir)
-        .unwrap()
-        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-        .collect();
+    let mut names: Vec<String> =
+        fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
 
     names.sort();
 

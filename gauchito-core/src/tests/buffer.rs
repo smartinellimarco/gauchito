@@ -26,10 +26,7 @@ fn a_batch_moves_the_version_once() {
     let mut buf = Buffer::new();
 
     buf.apply(&[Splice::new(0, 0, "ab".into())], None);
-    buf.apply(
-        &[Splice::new(2, 2, "d".into()), Splice::new(1, 1, "c".into())],
-        None,
-    );
+    buf.apply(&[Splice::new(2, 2, "d".into()), Splice::new(1, 1, "c".into())], None);
     assert_eq!(buf.text().to_string(), "acbd");
     assert_eq!(buf.version(), 2);
 }
@@ -58,10 +55,7 @@ fn every_offset_of_a_batch_speaks_about_the_text_before_it() {
     let mut buf = Buffer::new();
 
     buf.apply(&[Splice::new(0, 0, "hola mundo".into())], None);
-    buf.apply(
-        &[Splice::new(2, 2, "!".into()), Splice::new(7, 7, "?".into())],
-        None,
-    );
+    buf.apply(&[Splice::new(2, 2, "!".into()), Splice::new(7, 7, "?".into())], None);
     assert_eq!(buf.text().to_string(), "ho!la mu?ndo");
 }
 
@@ -70,14 +64,7 @@ fn inserts_at_one_spot_keep_the_order_they_came_in_and_follow_a_cut_there() {
     let mut buf = Buffer::new();
 
     buf.apply(&[Splice::new(0, 0, "hola".into())], None);
-    buf.apply(
-        &[
-            Splice::new(2, 2, "a".into()),
-            Splice::new(2, 4, String::new()),
-            Splice::new(2, 2, "b".into()),
-        ],
-        None,
-    );
+    buf.apply(&[Splice::new(2, 2, "a".into()), Splice::new(2, 4, String::new()), Splice::new(2, 2, "b".into())], None);
     assert_eq!(buf.text().to_string(), "hoab");
 }
 
@@ -110,14 +97,8 @@ fn bytes_that_are_not_utf8_are_refused() {
     let latin1 = [b'a', 0xf1, b'b'];
     let utf16 = [0xff, 0xfe, b'a', 0];
 
-    assert_eq!(
-        Buffer::from_utf8(&latin1).err().unwrap().to_string(),
-        "not utf-8"
-    );
-    assert_eq!(
-        Buffer::from_utf8(&utf16).err().unwrap().to_string(),
-        "not utf-8"
-    );
+    assert_eq!(Buffer::from_utf8(&latin1).err().unwrap().to_string(), "not utf-8");
+    assert_eq!(Buffer::from_utf8(&utf16).err().unwrap().to_string(), "not utf-8");
 
     let mut buf = Buffer::from_utf8(b"kept").unwrap();
 

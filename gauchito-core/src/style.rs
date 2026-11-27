@@ -13,11 +13,7 @@ const MAX_INDENT: usize = 8;
 pub fn line_ending(text: &RopeSlice) -> Option<&'static str> {
     let newline = text.bytes().position(|b| b == b'\n')?;
 
-    if newline > 0 && text.byte(newline - 1) == b'\r' {
-        Some("crlf")
-    } else {
-        Some("lf")
-    }
+    if newline > 0 && text.byte(newline - 1) == b'\r' { Some("crlf") } else { Some("lf") }
 }
 
 pub fn indent(text: &RopeSlice) -> Option<Indent> {
@@ -61,23 +57,13 @@ pub fn indent(text: &RopeSlice) -> Option<Indent> {
     }
 
     let (best, &most) = votes.iter().enumerate().max_by_key(|(_, v)| **v)?;
-    let runner_up = votes
-        .iter()
-        .enumerate()
-        .filter(|(i, _)| *i != best)
-        .map(|(_, v)| *v)
-        .max()
-        .unwrap_or(0);
+    let runner_up = votes.iter().enumerate().filter(|(i, _)| *i != best).map(|(_, v)| *v).max().unwrap_or(0);
 
     if most == 0 || runner_up * 3 >= most * 2 {
         return None;
     }
 
-    Some(if best == 0 {
-        Indent::Tabs
-    } else {
-        Indent::Spaces(best)
-    })
+    Some(if best == 0 { Indent::Tabs } else { Indent::Spaces(best) })
 }
 
 pub fn ends_with_newline(text: &RopeSlice) -> bool {
