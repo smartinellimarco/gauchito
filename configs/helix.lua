@@ -4585,7 +4585,7 @@ typable('move', { 'mv' }, 'Move the current buffer and its corresponding file to
     local out = coroutine.yield({ 'run', 'mv', doc.file.path, target, cwd = cwd })
     if not out or out.code ~= 0 then return fail(out and out.stderr or 'mv failed') end
     doc.file.path, doc.name = relative(target), relative(target)
-    doc.file.stamp = coroutine.yield({ 'changed', doc.file.path, since = false })
+    doc.file.stamp = coroutine.yield({ 'stat', doc.file.path })
 end)
 typable('read', { 'r' }, 'Load a file into buffer', function(args)
     if not args[1] then return fail('read needs a path') end
