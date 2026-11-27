@@ -16,72 +16,61 @@ use crate::{Answer, Host, ScriptRuntime};
 #[derive(Default)]
 pub(crate) struct Files {
     pub(crate) writing: Cell<usize>,
-    changing: RefCell<Vec<Waiting>>,
-    asked: Cell<u64>,
-    // Rechecks asked while one runs fold into one more round.
-    rounds: Notify,
-    watched: RefCell<HashMap<PathBuf, usize>>,
+    // Wakes every 'changed' to look again: a watcher event, or the end of a write.
+    changes: Notify,
+    pub(crate) watched: RefCell<HashMap<PathBuf, usize>>,
     watcher: RefCell<Option<notify::RecommendedWatcher>>,
-}
-
-// Who waits on 'changed', for which real path, and the stamp it already knows.
-struct Waiting {
-    id: u64,
-    co: LuaThread,
-    path: PathBuf,
-    since: Option<Stamp>,
 }
 
 impl Host {
     fn recheck(&self) {
-        self.files.rounds.notify_one();
+        self.files.changes.notify_waiters();
     }
+}
 
-    // The wait leaves its task for the list, where a 'cancel' finds it through `stop_watching`, and
-    // whoever waits for the work in flight hears that this one is done.
-    fn wait_on(&self, co: LuaThread, path: PathBuf, since: Option<Stamp>) {
-        let id = self.files.asked.get() + 1;
+// The file's folder is watched while this lives, so a 'cancel' that drops the wait stops it too.
+struct Watching {
+    host: Rc<Host>,
+    dir: PathBuf,
+}
 
-        self.tasks.borrow_mut().remove(&co.to_pointer());
-        self.files.asked.set(id);
-        self.files.changing.borrow_mut().push(Waiting { id, co, path, since });
-        self.recheck();
-        self.wake.notify_one();
-    }
+impl Watching {
+    fn new(host: &Rc<Host>, path: &Path) -> LuaResult<Watching> {
+        let dir = path.parent().unwrap_or(path).to_path_buf();
+        let mut watched = host.files.watched.borrow_mut();
+        let count = watched.entry(dir.clone()).or_insert(0);
 
-    // Only those still waiting since the round began: one that asked again knows a newer stamp.
-    fn answer_changed(&self, id: u64, now: Option<Stamp>) {
-        let mut changing = self.files.changing.borrow_mut();
-        let Some(at) = changing.iter().position(|waiting| waiting.id == id && waiting.since != now) else {
-            return;
-        };
-        let waiting = changing.swap_remove(at);
-
-        drop(changing);
-        self.unwatch(&waiting.path);
-        self.answer(waiting.co, Answer::Stamp(now));
-    }
-
-    pub(crate) fn stop_watching(&self, co: &LuaThread) {
-        let mut changing = self.files.changing.borrow_mut();
-        if let Some(at) = changing.iter().position(|waiting| waiting.co == *co) {
-            let waiting = changing.swap_remove(at);
-            drop(changing);
-            self.unwatch(&waiting.path);
-        }
-    }
-
-    fn unwatch(&self, path: &Path) {
-        let dir = path.parent().unwrap_or(path);
-        let mut watched = self.files.watched.borrow_mut();
-        let Some(count) = watched.get_mut(dir) else {
-            return;
-        };
-        *count -= 1;
         if *count == 0 {
-            watched.remove(dir);
-            if let Some(watcher) = self.files.watcher.borrow_mut().as_mut() {
-                let _ = watcher.unwatch(dir);
+            let mut watcher = host.files.watcher.borrow_mut();
+            if watcher.is_none() {
+                *watcher = Some(start_watcher(host.clone())?);
+            }
+            if let Some(watcher) = watcher.as_mut() {
+                watcher.watch(&dir, notify::RecursiveMode::NonRecursive).map_err(LuaError::external)?;
+            }
+        }
+
+        *count += 1;
+        // From here the 'changed' waits on the world, and whoever waits for work in flight hears it.
+        host.wake.notify_one();
+
+        Ok(Watching { host: host.clone(), dir })
+    }
+}
+
+impl Drop for Watching {
+    fn drop(&mut self) {
+        let mut watched = self.host.files.watched.borrow_mut();
+        let Some(count) = watched.get_mut(&self.dir) else {
+            return;
+        };
+
+        *count -= 1;
+
+        if *count == 0 {
+            watched.remove(&self.dir);
+            if let Some(watcher) = self.host.files.watcher.borrow_mut().as_mut() {
+                let _ = watcher.unwatch(&self.dir);
             }
         }
     }
@@ -93,40 +82,36 @@ pub(crate) async fn worker<T: Send + 'static>(
     tokio::task::spawn_blocking(work).await.map_err(|e| e.to_string()).and_then(|done| done.map_err(|e| e.to_string()))
 }
 
-// One round at a time, so a round that began before a change never answers after one that began after
-// it. The stamps are read under the folder's lock, as a write moves the file aside for a moment. A
-// write's own answer goes out before anyone hears of it: its end asks for the round that answers.
-async fn rechecking(host: Rc<Host>) {
+// Waits until the stamp differs from `since`, looking again on every change. The look is under the
+// folder's lock, as a write moves the file aside for a moment, and it is armed before the look, so a
+// change during it is never missed. A write's own answer goes out before anyone hears of it: while
+// one is in flight this waits, and its end wakes it. A path it can't stat keeps waiting.
+async fn changed(host: &Rc<Host>, path: String, since: Option<Stamp>) -> Answer {
+    let real = match worker(move || disk::resolve(Path::new(&path))).await {
+        Ok(real) => real,
+        Err(e) => return Answer::Failed(e),
+    };
+    let _watching = match Watching::new(host, &real) {
+        Ok(watching) => watching,
+        Err(e) => return Answer::Failed(e.to_string()),
+    };
+
     loop {
-        host.files.rounds.notified().await;
+        let mut change = std::pin::pin!(host.files.changes.notified());
+        change.as_mut().enable();
 
-        let asked: Vec<(u64, PathBuf)> =
-            host.files.changing.borrow().iter().map(|waiting| (waiting.id, waiting.path.clone())).collect();
-        let Ok(stamps) = worker(move || Ok(stamps_now(asked))).await else {
-            continue;
-        };
+        let looked = real.clone();
+        let now = worker(move || disk::locked(&looked, || disk::stamp(&looked))).await;
 
-        if host.files.writing.get() > 0 {
-            continue;
+        if let Ok(now) = now
+            && now != since
+            && host.files.writing.get() == 0
+        {
+            return Answer::Stamp(now);
         }
 
-        for (id, now) in stamps {
-            host.answer_changed(id, now);
-        }
+        change.await;
     }
-}
-
-// A path it can't stat keeps waiting.
-fn stamps_now(asked: Vec<(u64, PathBuf)>) -> Vec<(u64, Option<Stamp>)> {
-    let mut stamps = Vec::new();
-
-    for (id, path) in asked {
-        if let Ok(now) = disk::locked(&path, || disk::stamp(&path)) {
-            stamps.push((id, now));
-        }
-    }
-
-    stamps
 }
 
 impl ScriptRuntime {
@@ -233,22 +218,13 @@ impl ScriptRuntime {
         });
     }
 
-    // Answers once the file's stamp differs from `since`, right away if it already does. The watcher
-    // reports real paths, so the wait is on the real one.
+    // Answers once the file's stamp differs from `since`, right away if it already does.
     pub(crate) fn wait_changed(&self, co: LuaThread, path: String, since: Option<Stamp>) {
         let host = self.host.clone();
         let waiting = co.clone();
         self.host.work(&waiting, async move {
-            let real = match worker(move || disk::resolve(Path::new(&path))).await {
-                Ok(real) => real,
-                Err(e) => return host.answer(co, Answer::Failed(e)),
-            };
-
-            if let Err(e) = watch(&host, &real) {
-                return host.answer(co, Answer::Failed(e.to_string()));
-            }
-
-            host.wait_on(co, real, since);
+            let answer = changed(&host, path, since).await;
+            host.answer(co, answer);
         });
     }
 }
@@ -267,23 +243,6 @@ fn properties(path: &str) -> anyhow::Result<Vec<(String, String)>> {
     Ok(pairs)
 }
 
-fn watch(host: &Rc<Host>, path: &Path) -> LuaResult<()> {
-    let dir = path.parent().unwrap_or(path).to_path_buf();
-    let mut watched = host.files.watched.borrow_mut();
-    let count = watched.entry(dir.clone()).or_insert(0);
-    if *count == 0 {
-        let mut watcher = host.files.watcher.borrow_mut();
-        if watcher.is_none() {
-            *watcher = Some(start_watcher(host.clone())?);
-        }
-        if let Some(watcher) = watcher.as_mut() {
-            watcher.watch(&dir, notify::RecursiveMode::NonRecursive).map_err(LuaError::external)?;
-        }
-    }
-    *count += 1;
-    Ok(())
-}
-
 // notify calls back on a thread of its own; the events cross to this thread through a channel.
 fn start_watcher(host: Rc<Host>) -> LuaResult<notify::RecommendedWatcher> {
     let (events, mut rx) = mpsc::unbounded_channel();
@@ -292,7 +251,6 @@ fn start_watcher(host: Rc<Host>) -> LuaResult<notify::RecommendedWatcher> {
         let _ = events.send(event);
     })
     .map_err(LuaError::external)?;
-    tokio::task::spawn_local(rechecking(host.clone()));
     tokio::task::spawn_local(async move {
         while rx.recv().await.is_some() {
             host.recheck();

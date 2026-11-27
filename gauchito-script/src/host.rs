@@ -89,7 +89,6 @@ impl Host {
         if reading {
             self.take_reader();
         }
-        self.stop_watching(co);
     }
 }
 

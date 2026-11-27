@@ -296,6 +296,39 @@ fn stat_never_sees_a_write_halfway() {
     })
 }
 
+#[test]
+fn cancelling_a_wait_on_changed_stops_watching_its_folder() {
+    run(async {
+        let dir = scratch_dir("cancel-changed");
+        let path = dir.join("watched.txt");
+        std::fs::write(&path, "before\n").unwrap();
+        let (rt, keys) = runtime(vec![path.display().to_string()]);
+        boot(
+            &rt,
+            r#"
+                return function()
+                    local path = gauchito.argv[1]
+                    local _, stamp = coroutine.yield({ 'read', path })
+                    local watcher = coroutine.create(function()
+                        coroutine.yield({ 'changed', path, since = stamp })
+                    end)
+                    coroutine.yield(watcher)
+                    coroutine.yield({ 'input' })
+                    coroutine.yield({ 'cancel', watcher })
+                    coroutine.yield({ 'input' })
+                end
+                "#,
+        )
+        .unwrap();
+        settle(&rt).await;
+        assert_eq!(rt.host.files.watched.borrow().len(), 1);
+
+        keys.send(key('x')).unwrap();
+        settle(&rt).await;
+        assert!(rt.host.files.watched.borrow().is_empty());
+    })
+}
+
 const WATCH: &str = r#"
         return function()
             local path = gauchito.argv[1]
