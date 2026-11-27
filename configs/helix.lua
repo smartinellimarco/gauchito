@@ -1768,7 +1768,6 @@ end
 
 local function draw_text(f, d, gutter, primary_cursor)
     local buf = d.buf
-    local count = buf:line_count()
     local numbers = digits(buf)
     local rs = d.sel.ranges
     local current = buf:line_at(primary_cursor)
@@ -1776,7 +1775,7 @@ local function draw_text(f, d, gutter, primary_cursor)
     local function number(g, n, k)
         if k > 1 then return end
         local label
-        if n == count - 1 and n > 0 and buf:ends_with_newline() then
+        if buf:bol(n) == buf:len() then
             label = '~'
         elseif mode ~= 'insert' and n ~= current then
             label = tostring(math.abs(n - current))
