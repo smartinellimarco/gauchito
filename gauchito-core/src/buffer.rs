@@ -165,19 +165,22 @@ impl Buffer {
 
     // An author's end that a splice of its own lands on goes after what that splice put in.
     fn carry(&mut self, id: MarkId, to: bool, pos: usize, cuts: &[(Splice, String)]) {
-        for (i, (splice, _)) in cuts.iter().enumerate() {
-            let len = splice.text().len();
+        let first = cuts.partition_point(|(splice, _)| splice.p() > pos);
 
-            if splice.p() <= pos && pos <= splice.q() && len > 0 {
-                let anchor = self.fragments.after_insert(self.version, i, len);
+        for (i, (splice, _)) in cuts.iter().enumerate().skip(first) {
+            if splice.q() < pos {
+                return;
+            }
+
+            if !splice.text().is_empty() {
+                let anchor = self.fragments.after_insert(self.version, i, splice.text().len());
 
                 self.marks.hold(id, to, anchor);
 
                 return;
             }
         }
-    }
-}
+    }}
 
 pub fn text_from_utf8(bytes: &[u8]) -> anyhow::Result<Rope> {
     Ok(Rope::from_str(utf8(bytes)?))
