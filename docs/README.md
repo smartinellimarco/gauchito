@@ -46,7 +46,7 @@ Work in progress. The Lua API changes without notice until 1.0.
 
 They assume you know Lua and nothing about editor internals. They have three parts:
 
-- **Tutorial**: builds `example.lua`, a minimal editor, in five steps. Start here.
+- **Tutorial**: to come.
 - **Concepts**: how each part of `gau` works: text, edits, selections, marks, undo, input,
   drawing, files, background work and tools.
 - **Recipes**: one task per page, added to the tutorial's editor: keymaps, prompts, undo history,

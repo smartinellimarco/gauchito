@@ -4,12 +4,6 @@
 
 # Tutorial
 
-- [Setup](tutorial/setup.md)
-- [Showing a buffer](tutorial/display.md)
-- [Editing](tutorial/editing.md)
-- [Moving](tutorial/moving.md)
-- [Files](tutorial/files.md)
-
 # Concepts
 
 - [The runtime](concepts/runtime.md)
