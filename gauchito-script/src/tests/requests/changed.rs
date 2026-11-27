@@ -1,0 +1,231 @@
+use super::*;
+
+const WATCH: &str = r#"
+        return function()
+            local path = gauchito.argv[1]
+            local _, stamp = coroutine.yield({ 'read', path })
+            coroutine.yield({ 'input' })
+            local now = coroutine.yield({ 'changed', path, since = stamp })
+            seen = now == false and 'removed' or 'modified'
+        end
+    "#;
+
+#[test]
+fn changed_answers_once_the_file_is_written() {
+    run(async {
+        let dir = scratch_dir("changed");
+        let path = dir.join("watched.txt");
+        std::fs::write(&path, "before\n").unwrap();
+        let (rt, keys) = runtime(vec![path.display().to_string()]);
+        boot(&rt, WATCH).unwrap();
+        keys.send(key('x')).unwrap();
+        settle(&rt).await;
+        assert!(!rt.done());
+
+        std::fs::write(&path, "after, and longer\n").unwrap();
+        until_done(&rt).await;
+        assert_eq!(rt.error(), None);
+        assert_eq!(eval::<String>(&rt, "return seen"), "modified");
+    })
+}
+
+#[test]
+fn changed_answers_false_once_the_file_is_gone() {
+    run(async {
+        let dir = scratch_dir("removed");
+        let path = dir.join("doomed.txt");
+        std::fs::write(&path, "bye\n").unwrap();
+        let (rt, keys) = runtime(vec![path.display().to_string()]);
+        boot(&rt, WATCH).unwrap();
+        keys.send(key('x')).unwrap();
+        settle(&rt).await;
+
+        std::fs::remove_file(&path).unwrap();
+        until_done(&rt).await;
+        assert_eq!(eval::<String>(&rt, "return seen"), "removed");
+    })
+}
+
+#[test]
+fn changed_answers_right_away_for_a_file_already_changed() {
+    run(async {
+        let dir = scratch_dir("changed-before");
+        let path = dir.join("early.txt");
+        std::fs::write(&path, "before\n").unwrap();
+        let (rt, keys) = runtime(vec![path.display().to_string()]);
+        boot(&rt, WATCH).unwrap();
+        settle(&rt).await;
+        std::fs::write(&path, "changed before anyone watched\n").unwrap();
+        keys.send(key('x')).unwrap();
+        until_done(&rt).await;
+        assert_eq!(eval::<String>(&rt, "return seen"), "modified");
+    })
+}
+
+#[test]
+fn asking_since_the_last_answer_waits_for_the_next_change() {
+    run(async {
+        let dir = scratch_dir("once");
+        let path = dir.join("watched.txt");
+        std::fs::write(&path, "before\n").unwrap();
+        let (rt, _keys) = runtime(vec![path.display().to_string()]);
+        boot(
+            &rt,
+            r#"
+                count = 0
+                return function()
+                    local path = gauchito.argv[1]
+                    local _, since = coroutine.yield({ 'read', path })
+                    coroutine.yield(coroutine.create(function()
+                        while true do
+                            since = coroutine.yield({ 'changed', path, since = since })
+                            count = count + 1
+                        end
+                    end))
+                    coroutine.yield({ 'input' })
+                end
+                "#,
+        )
+        .unwrap();
+        settle(&rt).await;
+
+        std::fs::write(&path, "after\n!").unwrap();
+        for _ in 0..50 {
+            settle(&rt).await;
+            if eval::<i64>(&rt, "return count") == 1 {
+                break;
+            }
+        }
+        settle(&rt).await;
+        assert_eq!(eval::<i64>(&rt, "return count"), 1);
+
+        std::fs::write(&path, "and again, longer\n").unwrap();
+        for _ in 0..50 {
+            settle(&rt).await;
+            if eval::<i64>(&rt, "return count") == 2 {
+                break;
+            }
+        }
+        assert_eq!(eval::<i64>(&rt, "return count"), 2);
+        assert_eq!(rt.error(), None);
+    })
+}
+
+#[test]
+fn a_write_right_after_its_own_is_reported() {
+    run(async {
+        let dir = scratch_dir("after-write");
+        let path = dir.join("mine.txt");
+        std::fs::write(&path, "mine\n").unwrap();
+        let (rt, keys) = runtime(vec![path.display().to_string()]);
+        boot(
+            &rt,
+            r#"
+                return function()
+                    local path = gauchito.argv[1]
+                    local written = coroutine.yield({ 'write', path, 'still mine\n', force = true })
+                    coroutine.yield({ 'input' })
+                    local now = coroutine.yield({ 'changed', path, since = written })
+                    seen = tostring(now ~= written)
+                end
+                "#,
+        )
+        .unwrap();
+        settle(&rt).await;
+        std::fs::write(&path, "theirs, written after\n").unwrap();
+        keys.send(key('x')).unwrap();
+        until_done(&rt).await;
+        assert_eq!(eval::<String>(&rt, "return seen"), "true");
+    })
+}
+
+#[test]
+fn changed_never_sees_a_write_halfway() {
+    run(async {
+        let dir = scratch_dir("ask-during-write");
+        let path = dir.join("big.txt");
+        std::fs::write(&path, "a line of text\n".repeat(300_000)).unwrap();
+        let (rt, _keys) = runtime(vec![path.display().to_string()]);
+        boot(
+            &rt,
+            r#"
+                return function()
+                    local path = gauchito.argv[1]
+                    local bytes, stamp = coroutine.yield({ 'read', path })
+                    coroutine.yield(coroutine.create(function()
+                        coroutine.yield({ 'sleep', 1 })
+                        seen = coroutine.yield({ 'changed', path, since = stamp })
+                    end))
+                    written = coroutine.yield({ 'write', path, 'x' .. bytes, expected = stamp })
+                    while seen == nil do coroutine.yield({ 'sleep', 10 }) end
+                end
+                "#,
+        )
+        .unwrap();
+        until_done(&rt).await;
+        assert_eq!(rt.error(), None);
+        assert!(eval::<bool>(&rt, "return seen == written"));
+    })
+}
+
+#[test]
+fn a_write_answers_before_a_watcher_hears_of_it() {
+    run(async {
+        let dir = scratch_dir("answer-first");
+        let path = dir.join("mine.txt");
+        std::fs::write(&path, "mine\n").unwrap();
+        let (rt, _keys) = runtime(vec![path.display().to_string()]);
+        boot(
+            &rt,
+            r#"
+                return function()
+                    local path = gauchito.argv[1]
+                    _, stamp = coroutine.yield({ 'read', path })
+                    coroutine.yield(coroutine.create(function()
+                        local now = coroutine.yield({ 'changed', path, since = stamp })
+                        seen = tostring(now == stamp)
+                    end))
+                    stamp = coroutine.yield({ 'write', path, 'still mine\n', expected = stamp })
+                    while not seen do coroutine.yield({ 'sleep', 10 }) end
+                end
+                "#,
+        )
+        .unwrap();
+        until_done(&rt).await;
+        assert_eq!(rt.error(), None);
+        assert_eq!(eval::<String>(&rt, "return seen"), "true");
+    })
+}
+
+#[test]
+fn cancelling_a_wait_on_changed_stops_watching_its_folder() {
+    run(async {
+        let dir = scratch_dir("cancel-changed");
+        let path = dir.join("watched.txt");
+        std::fs::write(&path, "before\n").unwrap();
+        let (rt, keys) = runtime(vec![path.display().to_string()]);
+        boot(
+            &rt,
+            r#"
+                return function()
+                    local path = gauchito.argv[1]
+                    local _, stamp = coroutine.yield({ 'read', path })
+                    local watcher = coroutine.create(function()
+                        coroutine.yield({ 'changed', path, since = stamp })
+                    end)
+                    coroutine.yield(watcher)
+                    coroutine.yield({ 'input' })
+                    coroutine.yield({ 'cancel', watcher })
+                    coroutine.yield({ 'input' })
+                end
+                "#,
+        )
+        .unwrap();
+        settle(&rt).await;
+        assert_eq!(rt.host.watcher.borrow().as_ref().map(|watcher| watcher.watching()), Some(1));
+
+        keys.send(key('x')).unwrap();
+        settle(&rt).await;
+        assert_eq!(rt.host.watcher.borrow().as_ref().map(|watcher| watcher.watching()), Some(0));
+    })
+}

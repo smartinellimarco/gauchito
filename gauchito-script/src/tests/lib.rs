@@ -5,13 +5,9 @@ use gauchito_ui::{Cursor, CursorShape, KeyCode, KeyEvent, KeyModifiers, MouseBut
 
 use super::*;
 
-mod buffer;
-mod env;
-mod frame;
-mod machine;
+mod api;
 mod requests;
 mod scheduler;
-mod selection;
 
 fn run<F: Future>(f: F) -> F::Output {
     tokio::runtime::Builder::new_current_thread()

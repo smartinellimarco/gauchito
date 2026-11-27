@@ -1,6 +1,13 @@
 use super::*;
 
 #[test]
+fn a_frame_at_the_top_level_is_a_lua_error() {
+    let (rt, _keys) = runtime(vec![]);
+    let error = rt.load("gauchito.frame()").unwrap_err().to_string();
+    assert!(error.contains("frame: no terminal at the top level, or when stdout isn't one"));
+}
+
+#[test]
 fn nothing_reaches_the_screen_until_draw() {
     run(async {
         let (rt, _keys) = runtime(vec![]);
