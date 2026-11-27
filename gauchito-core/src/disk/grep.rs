@@ -10,15 +10,11 @@ use super::walk::{Filter, entries};
 
 pub struct Hit {
     pub path: String,
-    // From 0, like every position.
     pub line: usize,
     pub column: usize,
     pub text: String,
 }
 
-// Every line that matches `pattern` in the files `walk` lists. With `skip_binary` a file with a NUL
-// byte is skipped, as rg does; a file it can't read is left out. Stops early, with what it found,
-// once `cancelled` is set.
 pub fn grep(
     dir: &Path,
     pattern: &str,

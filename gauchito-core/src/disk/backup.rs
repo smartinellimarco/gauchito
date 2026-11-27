@@ -47,7 +47,6 @@ impl Backup {
         }
     }
 
-    // The recheck failed: the file holds someone else's write, so a copy stays out of it.
     pub(super) fn abort(self, path: &Path) {
         match self {
             Backup::None => {}

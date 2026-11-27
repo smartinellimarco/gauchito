@@ -215,8 +215,6 @@ fn author_pins_rebucket_by_who_made_the_edit() {
     assert_eq!(t.pins_in(0, 100).count(), 0);
 }
 
-// The table against a sorted list that runs phi on every pin, through enough pins to grow and
-// shrink the tree several levels.
 #[test]
 fn the_tree_agrees_with_a_sorted_list() {
     use crate::splice::phi;
@@ -250,8 +248,6 @@ fn the_tree_agrees_with_a_sorted_list() {
                 held.push(pin);
             }
             3 => {
-                // Small batches go in pin by pin; one an eighth of the tree rebuilds it, kept to small
-                // trees so the list doesn't double on every batch.
                 let size = if next(4) == 0 && held.len() < 3_000 { held.len() / 8 + 1 + next(8) } else { next(8) };
                 let batch: Vec<_> = (0..size).map(|_| (next(len + 1), gravities[next(4)])).collect();
                 for (pin, &(at, gravity)) in t.add_many(&batch).into_iter().zip(&batch) {
@@ -305,8 +301,6 @@ fn the_tree_agrees_with_a_sorted_list() {
     assert_eq!(t.pins_in(0, usize::MAX).count(), 0);
 }
 
-// Pairs against counting by hand, while edits move their ends, splits move their leaves, and
-// drops take them out.
 #[test]
 fn crossing_finds_every_pair_around_a_position() {
     let mut seed = 0x2545f4914f6cdd1d_u64;
@@ -344,7 +338,6 @@ fn crossing_finds_every_pair_around_a_position() {
                 let (start, end) = pairs.swap_remove(next(pairs.len()));
                 t.remove_many(&[start, end]);
             }
-            // Half the pairs at once, enough to rebuild the tree.
             9 if next(8) == 0 && pairs.len() > 16 => {
                 let keep = pairs.len() / 2;
                 let gone: Vec<PinId> = pairs.drain(keep..).flat_map(|(start, end)| [start, end]).collect();

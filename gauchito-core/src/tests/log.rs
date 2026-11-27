@@ -17,7 +17,6 @@ impl Rng {
     }
 }
 
-// One to three splices over `len` bytes of ASCII, none overlapping, in any order, inserting `ch`.
 fn batch(rng: &mut Rng, len: usize, ch: char) -> Vec<Splice> {
     let mut cuts: Vec<usize> = (0..2 * (1 + rng.next(3))).map(|_| rng.next(len + 1)).collect();
     cuts.sort();
@@ -36,9 +35,6 @@ fn undo(buf: &mut Buffer, versions: &[u64], by: Option<Author>) -> Option<u64> {
     buf.undo(versions, by).unwrap()
 }
 
-// Alone, undoing the last few batches gives back the text and every pin that was there, swallowed
-// ones too, through undos of undos. A cursor's pin is left out: it moves after text its own author
-// puts back where it is, as typing does, and the config sets the selection on an undo anyway.
 #[test]
 fn alone_an_undo_of_the_last_batches_is_exact() {
     let mut rng = Rng(0x9e3779b97f4a7c15);
@@ -84,8 +80,6 @@ fn alone_an_undo_of_the_last_batches_is_exact() {
     assert!(checked > 500);
 }
 
-// With someone else inserting all along, undoing everything of mine leaves exactly what they typed
-// on the text I started from.
 #[test]
 fn undoing_all_of_mine_keeps_every_insert_of_theirs() {
     for seed in 1..40 {
@@ -114,7 +108,6 @@ fn undoing_all_of_mine_keeps_every_insert_of_theirs() {
     }
 }
 
-// When they delete too, nothing of mine survives an undo of all of it.
 #[test]
 fn undoing_all_of_mine_takes_out_all_i_typed() {
     for seed in 1..40 {
@@ -192,9 +185,6 @@ fn an_empty_batch_has_no_version_and_an_undo_of_nothing_is_empty() {
     assert!(buf.undo(&[v], None).is_ok());
 }
 
-
-// micro: type, enter, undo the enter, undo the typing, redo both. The redo of the enter goes past an
-// undo and a redo of the typing, which cancel out, and lands after it.
 #[test]
 fn a_redo_past_an_undo_and_redo_of_another_step_lands_where_it_was() {
     let mut buf = Buffer::from_rope("line 0".into());
@@ -207,9 +197,6 @@ fn a_redo_past_an_undo_and_redo_of_another_step_lands_where_it_was() {
     assert_eq!(buf.text().to_string(), "hola\nline 0");
 }
 
-// The undo tree helix.lua keeps, walked at random: steps of a few batches, undo, redo along the last
-// child, and jumps to any node through their common ancestor. Wherever it lands, the text is the one
-// that node was made with.
 #[test]
 fn an_undo_tree_walked_at_random_gives_each_node_its_text() {
     struct Node {

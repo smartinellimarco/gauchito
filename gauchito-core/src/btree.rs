@@ -1,8 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 
-// Wide nodes keep the tree shallow: a million points sit three levels down. A node under MIN joins a
-// sibling, so a tree that shrank stays as shallow as one built at that size.
 const MAX: usize = 32;
 const MIN: usize = MAX / 4;
 
@@ -19,10 +17,6 @@ enum Kind<K, V> {
     Inner(Vec<NodeId>),
 }
 
-// Offsets count from `origin`, which counts from the parent's, so an edit moves a whole subtree
-// by changing one number, as Neovim's marktree does. `first` and `last` are the offsets at both
-// ends of the subtree, from its origin: the points are in order, so they are all routing needs.
-// `cover` holds the pairs that start before the subtree and end after it, by their start.
 struct Node<K, V> {
     parent: Option<NodeId>,
     origin: isize,
@@ -45,21 +39,17 @@ impl<K, V> Node<K, V> {
     }
 }
 
-// The nodes a pair covers, so it leaves them when it moves or goes.
 struct Pair<K> {
     end: K,
     nodes: Vec<NodeId>,
 }
 
-// Points in offset order, each with an id and a value, in a B+ tree. Two points can be paired
-// into a range, and `crossing` finds the ranges around an offset.
 pub struct Tree<K, V> {
     nodes: Vec<Node<K, V>>,
     free: Vec<NodeId>,
     root: NodeId,
     leaf_of: HashMap<K, NodeId>,
     pairs: HashMap<K, Pair<K>>,
-    // Either end of a pair to its start.
     pair_of: HashMap<K, K>,
 }
 
@@ -77,9 +67,6 @@ impl<K, V> Default for Tree<K, V> {
 }
 
 impl<K: Copy + Eq + Hash + Ord, V: Copy> Tree<K, V> {
-    // Among equal offsets they go after the points already there, in the order given, as one by one
-    // would. A batch large next to the tree rebuilds it from the merged list in one pass, which beats
-    // a path down per point once it is a sixteenth of the tree.
     pub fn insert_many(&mut self, points: &[(K, usize, V)]) {
         if points.len() * 16 < self.leaf_of.len() {
             for &(id, at, value) in points {
@@ -112,7 +99,6 @@ impl<K: Copy + Eq + Hash + Ord, V: Copy> Tree<K, V> {
         self.item(self.leaf_of[&id], id).value
     }
 
-    // `start` and `end` become the ends of one range, so `crossing` finds it from inside.
     pub fn pair(&mut self, start: K, end: K) {
         self.pairs.insert(start, Pair { end, nodes: Vec::new() });
         self.pair_of.insert(start, start);
@@ -120,13 +106,10 @@ impl<K: Copy + Eq + Hash + Ord, V: Copy> Tree<K, V> {
         self.recover(start);
     }
 
-    // The start of the pair `id` is an end of.
     pub fn pair_of(&self, id: K) -> Option<K> {
         self.pair_of.get(&id).copied()
     }
 
-    // The pairs that start before `at` and end after it, as their two ends. A pair that covers the
-    // leaf of `at` sits on its path; one that doesn't has an end in that leaf.
     pub fn crossing(&self, at: usize) -> Vec<(K, K)> {
         let at = isize::try_from(at).unwrap_or(isize::MAX);
         let (leaf, _) = self.route(at - 1);
@@ -148,10 +131,6 @@ impl<K: Copy + Eq + Hash + Ord, V: Copy> Tree<K, V> {
             .collect()
     }
 
-    // Everything past q shifts by `delta` as a block. The points in [p, q] are one run in the tree's
-    // order and go where `land` says, maybe crossing each other, so they are sorted by where they
-    // land and written back over the same slots: the tree keeps its shape, and only a pair whose end
-    // changed leaf is put back on what it covers.
     pub fn edit(&mut self, p: usize, q: usize, delta: isize, land: impl Fn(usize, V) -> usize) {
         let (p, q) = (p as isize, q as isize);
         let mut slots = Vec::new();
@@ -195,8 +174,6 @@ impl<K: Copy + Eq + Hash + Ord, V: Copy> Tree<K, V> {
         }
     }
 
-    // Moves points by id, each keeping its value; one that is gone is skipped. Many at once rebuild
-    // the tree, as many inserts do.
     pub fn move_many(&mut self, moves: &[(K, usize)]) {
         let moves: Vec<(K, usize)> = moves.iter().copied().filter(|(id, _)| self.leaf_of.contains_key(id)).collect();
         if moves.len() * 16 < self.leaf_of.len() {
@@ -219,7 +196,6 @@ impl<K: Copy + Eq + Hash + Ord, V: Copy> Tree<K, V> {
         self.rebuild(items);
     }
 
-    // The points with `from <= offset < to`, in order, with their offsets.
     pub fn in_range(&self, from: usize, to: usize) -> Vec<(K, usize)> {
         let mut found = Vec::new();
         let (from, to) = (isize::try_from(from), isize::try_from(to));
@@ -227,8 +203,6 @@ impl<K: Copy + Eq + Hash + Ord, V: Copy> Tree<K, V> {
         found.into_iter().map(|(id, at)| (id, at as usize)).collect()
     }
 
-    // Every pair that loses an end goes first. Many at once rebuild the tree from what is left, as a
-    // large add does.
     pub fn remove_many(&mut self, ids: &[K]) {
         let starts: HashSet<K> = ids.iter().filter_map(|id| self.pair_of.get(id).copied()).collect();
         for start in starts {
@@ -247,7 +221,6 @@ impl<K: Copy + Eq + Hash + Ord, V: Copy> Tree<K, V> {
         self.rebuild(kept);
     }
 
-    // Where `node`'s offsets count from.
     fn base(&self, node: NodeId) -> isize {
         let mut base = 0;
         let mut at = Some(node);
@@ -283,7 +256,6 @@ impl<K: Copy + Eq + Hash + Ord, V: Copy> Tree<K, V> {
         }
     }
 
-    // Puts a pair on the nodes it covers now, unless one of its ends is out of the tree for a moment.
     fn recover(&mut self, start: K) {
         self.uncover(start);
         let end = self.pairs[&start].end;
@@ -297,9 +269,6 @@ impl<K: Copy + Eq + Hash + Ord, V: Copy> Tree<K, V> {
         self.pairs.get_mut(&start).expect("a pair is kept by its start").nodes = covered;
     }
 
-    // The fewest nodes that hold every point strictly between `start` and `end`, as a segment tree
-    // splits a range: the siblings between the two paths below where they part. None when the ends
-    // share a leaf or have crossed.
     fn covered(&self, start: K, end: K) -> Vec<NodeId> {
         if self.leaf_of[&start] == self.leaf_of[&end] {
             return Vec::new();
@@ -322,7 +291,6 @@ impl<K: Copy + Eq + Hash + Ord, V: Copy> Tree<K, V> {
         out
     }
 
-    // From the root to the point: each node and which child, or which item in the leaf, comes next.
     fn path(&self, id: K) -> Vec<(NodeId, usize)> {
         let leaf = self.leaf_of[&id];
         let Kind::Leaf(items) = &self.nodes[leaf].kind else { unreachable!("points live in leaves") };
@@ -342,7 +310,6 @@ impl<K: Copy + Eq + Hash + Ord, V: Copy> Tree<K, V> {
         items.iter().find(|item| item.id == id).expect("leaf_of mirrors the leaves")
     }
 
-    // After every point at `at` or before it, so points at one offset keep the order they came in.
     fn insert(&mut self, id: K, at: isize, value: V) {
         let (leaf, base) = self.route(at);
         let Kind::Leaf(items) = &mut self.nodes[leaf].kind else { unreachable!("route ends on a leaf") };
@@ -356,7 +323,6 @@ impl<K: Copy + Eq + Hash + Ord, V: Copy> Tree<K, V> {
         }
     }
 
-    // The leaf holding the first point past `at`, or the last leaf, and where its offsets count from.
     fn route(&self, at: isize) -> (NodeId, isize) {
         let mut node = self.root;
         let mut base = 0;
@@ -384,7 +350,6 @@ impl<K: Copy + Eq + Hash + Ord, V: Copy> Tree<K, V> {
         value
     }
 
-    // An empty node leaves its parent.
     fn detach(&mut self, node: NodeId) {
         let Some(parent) = self.nodes[node].parent else { return };
         let Kind::Inner(children) = &mut self.nodes[parent].kind else { unreachable!("a parent is inner") };
@@ -412,7 +377,6 @@ impl<K: Copy + Eq + Hash + Ord, V: Copy> Tree<K, V> {
         }
     }
 
-    // A node under MIN joins its next sibling, or its previous one when it is the last.
     fn rebalance(&mut self, node: NodeId) {
         let Some(parent) = self.nodes[node].parent else { return self.shrink_root() };
         if self.size(node) >= MIN {
@@ -428,9 +392,6 @@ impl<K: Copy + Eq + Hash + Ord, V: Copy> Tree<K, V> {
         self.rebalance(parent);
     }
 
-    // `right` moves into `left`, counted from `left`'s origin; past MAX the two split again. A pair
-    // over both is over what they become; one over only one has an end in the other, and is put back
-    // on whatever it covers after.
     fn merge(&mut self, left: NodeId, right: NodeId) {
         let right_cover = std::mem::take(&mut self.nodes[right].cover);
         let both: Vec<K> = right_cover.intersection(&self.nodes[left].cover).copied().collect();
@@ -477,7 +438,6 @@ impl<K: Copy + Eq + Hash + Ord, V: Copy> Tree<K, V> {
         }
     }
 
-    // A root with one child hands it the tree.
     fn shrink_root(&mut self) {
         while let Kind::Inner(children) = &self.nodes[self.root].kind
             && children.len() == 1
@@ -490,7 +450,6 @@ impl<K: Copy + Eq + Hash + Ord, V: Copy> Tree<K, V> {
         }
     }
 
-    // Both halves keep the origin, so no offset under them changes.
     fn split(&mut self, node: NodeId) {
         let kind = match &mut self.nodes[node].kind {
             Kind::Leaf(items) => Kind::Leaf(items.split_off(items.len() / 2)),
@@ -532,8 +491,6 @@ impl<K: Copy + Eq + Hash + Ord, V: Copy> Tree<K, V> {
         let full = children.len() > MAX;
         self.refresh(node);
         self.refresh(sibling);
-        // What covered the node covers both halves. A pair with one end in a split leaf and the other
-        // past both halves may now cover the half it isn't in; with both ends here it covers neither.
         let cover = self.nodes[node].cover.clone();
         for &start in &cover {
             self.pairs.get_mut(&start).expect("a pair is kept by its start").nodes.push(sibling);
@@ -558,7 +515,6 @@ impl<K: Copy + Eq + Hash + Ord, V: Copy> Tree<K, V> {
         }
     }
 
-    // Every point in order, with its offset and value.
     fn walk(&self, node: NodeId, base: isize, out: &mut Vec<(isize, K, V)>) {
         let n = &self.nodes[node];
         let base = base + n.origin;
@@ -572,9 +528,6 @@ impl<K: Copy + Eq + Hash + Ord, V: Copy> Tree<K, V> {
         }
     }
 
-    // A tree bottom up from points in order: nodes three quarters full, spread evenly so none falls
-    // under MIN, leaves counting from their first point and inner nodes from 0. Every pair loses its
-    // nodes, to be put back on the new ones.
     fn build(&mut self, items: Vec<(isize, K, V)>) {
         self.nodes.clear();
         self.free.clear();
@@ -632,7 +585,6 @@ impl<K: Copy + Eq + Hash + Ord, V: Copy> Tree<K, V> {
         }
     }
 
-    // Recomputes `first` and `last` from `node` up, until a node's stay as they were.
     fn refresh(&mut self, node: NodeId) {
         let mut at = Some(node);
         while let Some(node) = at {
@@ -643,7 +595,6 @@ impl<K: Copy + Eq + Hash + Ord, V: Copy> Tree<K, V> {
         }
     }
 
-    // Whether `first` or `last` changed.
     fn bound(&mut self, node: NodeId) -> bool {
         let (first, last) = match &self.nodes[node].kind {
             Kind::Leaf(items) => match (items.first(), items.last()) {
@@ -661,7 +612,6 @@ impl<K: Copy + Eq + Hash + Ord, V: Copy> Tree<K, V> {
         changed
     }
 
-    // Moves every point past `q` by `delta`: a subtree wholly past it moves by its origin alone.
     fn shift(&mut self, node: NodeId, base: isize, q: isize, delta: isize) {
         let base = base + self.nodes[node].origin;
         match &mut self.nodes[node].kind {
@@ -684,8 +634,6 @@ impl<K: Copy + Eq + Hash + Ord, V: Copy> Tree<K, V> {
         self.bound(node);
     }
 
-    // Where the points with `from <= offset < to` sit, in order: their leaf, their place in it, and
-    // where the leaf's offsets count from.
     fn slots(&self, node: NodeId, base: isize, from: isize, to: isize, out: &mut Vec<(NodeId, usize, isize)>) {
         let n = &self.nodes[node];
         let base = base + n.origin;
@@ -712,7 +660,6 @@ impl<K: Copy + Eq + Hash + Ord, V: Copy> Tree<K, V> {
         }
     }
 
-    // The points with `from <= offset < to`, in order, with their offsets.
     fn collect(&self, node: NodeId, base: isize, from: isize, to: isize, out: &mut Vec<(K, isize)>) {
         let n = &self.nodes[node];
         let base = base + n.origin;
@@ -739,7 +686,6 @@ impl<K: Copy + Eq + Hash + Ord, V: Copy> Tree<K, V> {
     }
 }
 
-// `list` cut into the fewest runs of at most three quarters of MAX, as even as they go.
 fn even<T>(list: &[T]) -> Vec<&[T]> {
     if list.is_empty() {
         return vec![list];

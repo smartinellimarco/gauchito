@@ -2,7 +2,6 @@ use super::{Kind, MAX, MIN, NodeId, Tree};
 use crate::pins::PinId;
 use crate::splice::Gravity;
 
-// Every node but the root holds MIN to MAX entries and every leaf sits at one depth; returns it.
 fn shape(t: &Tree<PinId, Gravity>, node: NodeId) -> usize {
     let size = t.size(node);
     if node != t.root {

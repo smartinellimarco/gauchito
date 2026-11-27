@@ -5,7 +5,6 @@ use crate::grapheme::{ceil_grapheme_boundary, floor_grapheme_boundary};
 use crate::marks::{MarkId, Namespace, Spec};
 use crate::splice::{Author, Gravity};
 
-// A range as it was at one moment: plain numbers, stale after the next edit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Span {
     pub anchor: usize,
@@ -22,8 +21,6 @@ impl Span {
     }
 }
 
-// The live ranges of one author over one buffer: marks of its own namespace, so they go with it,
-// each with whether its head is before its anchor.
 pub struct Selection {
     ns: Namespace,
     author: Author,
@@ -42,8 +39,6 @@ impl Selection {
         self.author
     }
 
-    // What a reader sees: whole graphemes, sorted, merged, and which range is the primary. The marks
-    // stay where the edits left them, so text that comes back finds them where they were.
     pub fn spans(&self, buf: &Buffer) -> (Vec<Span>, usize) {
         let text = buf.text().slice(..);
         let aligned: Vec<Span> = self
@@ -70,18 +65,13 @@ impl Selection {
     }
 }
 
-// A cursor goes to the start of the grapheme it is in, where it is drawn. A range grows to cover
-// every grapheme it touches.
 fn align(text: &RopeSlice, span: Span) -> Span {
-    // Move the low end back to the start of its grapheme.
     let lo = floor_grapheme_boundary(text, span.lo());
-    // A cursor is one point; a range moves its high end forward to the end of its grapheme.
     let hi = if span.anchor == span.head {
         lo
     } else {
         ceil_grapheme_boundary(text, span.hi())
     };
-    // Keep the direction the range had.
     if span.anchor <= span.head {
         Span {
             anchor: lo,
@@ -95,9 +85,6 @@ fn align(text: &RopeSlice, span: Span) -> Span {
     }
 }
 
-// Sorted, with ranges that overlap merged, as Helix does: two that only touch stay apart, so `s\d`
-// over `42` keeps two digits, and two that start at the same place are one. The primary ends on the
-// range it was, or on the one it merged into.
 fn normalize(spans: Vec<Span>, primary: usize) -> (Vec<Span>, usize) {
     let held = spans[primary];
     let mut sorted = spans;

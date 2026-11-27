@@ -4,7 +4,6 @@ use std::sync::atomic::AtomicBool;
 use super::dir;
 use crate::disk::{Filter, grep, walk};
 
-// What a project picker lists.
 fn project() -> Filter {
     Filter { ignore: true, exclude: vec![".git".into()], ..Filter::default() }
 }

@@ -5,8 +5,6 @@ use std::path::Path;
 use anyhow::bail;
 use ignore::{DirEntry, WalkBuilder};
 
-// What a walk leaves out; nothing by default. `ignore` applies .gitignore in a repo, .ignore
-// anywhere and git's global and exclude files, `exclude` drops entries by name.
 #[derive(Default)]
 pub struct Filter {
     pub depth: Option<usize>,
@@ -15,7 +13,6 @@ pub struct Filter {
     pub exclude: Vec<String>,
 }
 
-// Siblings come sorted by name, and an entry it can't read is left out, like rg does.
 pub(super) fn entries(dir: &Path, filter: Filter) -> impl Iterator<Item = DirEntry> {
     let exclude = filter.exclude;
     WalkBuilder::new(dir)
@@ -28,7 +25,6 @@ pub(super) fn entries(dir: &Path, filter: Filter) -> impl Iterator<Item = DirEnt
         .flatten()
 }
 
-// Paths relative to `dir`, a folder ending in `/`.
 pub fn walk(dir: &Path, filter: Filter) -> anyhow::Result<Vec<String>> {
     match fs::metadata(dir) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => bail!("missing"),

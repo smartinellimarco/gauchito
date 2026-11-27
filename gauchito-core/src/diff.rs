@@ -2,7 +2,6 @@ use similar::{DiffTag, TextDiff};
 
 use crate::splice::Splice;
 
-// Past this, a replaced block changes as a whole: a char diff of it costs more than it saves.
 const CHAR_DIFF_LIMIT: usize = 10_000;
 
 pub fn splices(old: &str, new: &str) -> Vec<Splice> {
@@ -46,12 +45,10 @@ fn chars(old: &str, new: &str, base: usize, splices: &mut Vec<Splice>) {
         let (p, q) = (old_starts[o.start], old_starts[o.end]);
         let (a, b) = (new_starts[n.start], new_starts[n.end]);
 
-        // Shift the offsets from the block to the whole text.
         splices.push(Splice::new(base + p, base + q, new[a..b].to_string()));
     }
 }
 
-// Byte offset where each token starts, plus the end of the last one.
 fn starts<'a>(tokens: impl Iterator<Item = &'a str>) -> Vec<usize> {
     let mut starts = vec![0];
 

@@ -4,7 +4,6 @@ use ropey::Rope;
 
 static NEXT_AUTHOR: AtomicUsize = AtomicUsize::new(1);
 
-// Who makes an edit. Only compared: a selection has one, and so does each batch made on its behalf.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Author(usize);
 
@@ -18,8 +17,6 @@ impl Author {
 pub enum Gravity {
     Left,
     Right,
-    // Right for that author's edits, Left for anyone else's: typing moves your cursor, someone
-    // else typing at it doesn't.
     Author(Author),
 }
 
@@ -69,7 +66,6 @@ impl Splice {
     }
 }
 
-// Where `r` lands after `s`, an edit made by `by`; None is an edit nobody here made, like a reload.
 pub fn phi(s: &Splice, by: Option<Author>, r: usize, gravity: Gravity) -> usize {
     let n = s.text.len();
     let o = s.q - s.p;

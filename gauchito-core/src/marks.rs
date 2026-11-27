@@ -5,7 +5,6 @@ use crate::log::{Placed, Swallowed};
 use crate::pins::{PinId, Pins};
 use crate::splice::{Author, Gravity, Splice};
 
-// Owns a namespace. Once no handle is left nobody can read its marks, so they go.
 #[derive(Debug, Default)]
 pub struct Namespace(Rc<()>);
 
@@ -19,12 +18,9 @@ impl Namespace {
     }
 }
 
-// The id of a mark's start pin.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct MarkId(pub usize);
 
-// What a config hangs on a mark: plain values only, copied in and out, so nothing it holds can
-// point back at the buffer and keep it alive.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Data {
     Boolean(bool),
@@ -54,13 +50,10 @@ struct Mark {
     data: Option<Data>,
 }
 
-// The ranges of one buffer that follow its text, each with data the host never looks at, over the
-// pins of that buffer.
 #[derive(Default)]
 pub struct Marks {
     pub(crate) pins: Pins,
     marks: HashMap<PinId, Mark>,
-    // The Weak keeps the namespace's allocation, so a new one can't take a dead one's address.
     by_ns: HashMap<usize, (Weak<()>, HashSet<PinId>)>,
 }
 
@@ -86,8 +79,6 @@ impl Marks {
         made
     }
 
-    // All or none: a mark of a live namespace only goes when its config says so, so an id that
-    // isn't one of them is a mistake, answered with the first such id.
     pub fn unmark(&mut self, ns: &Namespace, ids: &[MarkId]) -> Result<(), MarkId> {
         self.prune();
         self.check(ns, ids)?;
@@ -97,7 +88,6 @@ impl Marks {
         Ok(())
     }
 
-    // The marks with these ids, in their order; an id that isn't a live mark of `ns` is a mistake.
     pub fn marks(&mut self, ns: &Namespace, ids: &[MarkId]) -> Result<Vec<Read<'_>>, MarkId> {
         self.prune();
         self.check(ns, ids)?;
@@ -109,7 +99,6 @@ impl Marks {
         self.drop_ns(ns.key());
     }
 
-    // Every mark of `ns` that overlaps [from, to), and an empty one with from <= at < to, sorted.
     pub fn marks_in(&mut self, ns: &Namespace, from: usize, to: usize) -> Vec<Read<'_>> {
         self.prune();
         let mut found: Vec<Read<'_>> = self
@@ -124,13 +113,11 @@ impl Marks {
         found
     }
 
-    // Both ends as they are, crossed or not.
     pub fn ends(&self, id: MarkId) -> (usize, usize) {
         let start = PinId(id.0);
         (self.pins.offset(start), self.pins.offset(self.marks[&start].end))
     }
 
-    // Moves every pin over one splice of a batch, and answers the ones its cut swallowed.
     pub(crate) fn apply(&mut self, splice: &Splice, by: Option<Author>) -> Vec<Swallowed> {
         self.prune();
         self.pins
@@ -140,7 +127,6 @@ impl Marks {
             .collect()
     }
 
-    // The pins an undo brings back that are still here, with where each one is before the batch.
     pub(crate) fn placed(&self, back: &[(PinId, usize)]) -> Vec<Placed> {
         back.iter()
             .filter(|&&(pin, _)| self.pins.has(pin))
@@ -152,8 +138,6 @@ impl Marks {
         self.pins.place(&placed.iter().map(|p| (p.pin, p.to)).collect::<Vec<_>>());
     }
 
-    // Whether text put in at the pin's spot leaves it before. A cursor's pin moves only for its
-    // author, which an undo can't know in advance; it counts as staying.
     fn left(&self, pin: PinId) -> bool {
         self.pins.gravity(pin) != Gravity::Right
     }
@@ -165,7 +149,6 @@ impl Marks {
         }
     }
 
-    // A mark whose ends crossed is empty where its end is: it was asked not to grow.
     fn read(&self, start: PinId) -> Read<'_> {
         let mark = &self.marks[&start];
         let (from, to) = (self.pins.offset(start), self.pins.offset(mark.end));

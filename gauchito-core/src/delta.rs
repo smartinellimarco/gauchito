@@ -1,7 +1,5 @@
 use crate::pins::PinId;
 
-// A pin a change brings back, `at` bytes into the text of its insert. `version` is the batch whose
-// cut it came from. `left` is the side it takes of text put in at its spot, as its gravity says.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Carried {
     pub(crate) pin: PinId,
@@ -16,7 +14,6 @@ impl Carried {
     }
 }
 
-// A delete names the text it takes, so a change and its undo in a row cancel out.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Op {
     Retain(usize),
@@ -24,8 +21,6 @@ pub(crate) enum Op {
     Insert(String, Vec<Carried>),
 }
 
-// One splice of a change over the text it applies to: from `p`, `deleted` gives way to `inserted`,
-// which brings back `pins`.
 pub(crate) struct Part<'a> {
     pub(crate) p: usize,
     pub(crate) deleted: &'a str,
@@ -33,14 +28,10 @@ pub(crate) struct Part<'a> {
     pub(crate) pins: Vec<Carried>,
 }
 
-// A change over a whole text read left to right, the form in which two changes compose and one
-// moves past another. What follows the last op is kept. An insert of no text that carries pins puts
-// them at a point.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Delta(Vec<Op>);
 
 impl Delta {
-    // `parts` in the order of the text, none overlapping.
     pub(crate) fn from_parts<'a>(parts: impl IntoIterator<Item = Part<'a>>) -> Self {
         let mut d = Delta::default();
         let mut at = 0;
@@ -53,8 +44,6 @@ impl Delta {
         d.simplified()
     }
 
-    // As splices over the text it applies to, in its order: where each starts, how much it cuts, what
-    // it puts in, and the pins that brings back.
     pub(crate) fn splices(&self) -> Vec<(usize, usize, String, Vec<Carried>)> {
         let mut out = Vec::new();
         let mut at = 0;
@@ -81,8 +70,6 @@ impl Delta {
         out
     }
 
-    // Adjacent ops of one kind join, and an insert goes before a delete at the same spot, so two
-    // deltas that do the same have the same ops.
     fn push(&mut self, op: Op) {
         match op {
             Op::Retain(0) => {}
@@ -110,8 +97,6 @@ impl Delta {
         }
     }
 
-    // Pins put at `at`, a place in the text this delta makes: inside an insert there, or on a point
-    // of their own.
     pub(crate) fn mark(&mut self, at: usize, pins: Vec<Carried>) {
         let mut out = Delta::default();
         let mut made = 0;
@@ -149,8 +134,6 @@ impl Delta {
         *self = out;
     }
 
-    // What an insert and the delete after it share at both ends is text that stays, so it is kept
-    // instead; the pins on it stay at their place in it.
     fn simplified(self) -> Self {
         let mut out = Delta::default();
         let mut ops = self.0.into_iter().peekable();
@@ -196,11 +179,6 @@ impl Delta {
         self
     }
 
-    // `self`, then `then`, as one delta over the text `self` applies to. Text `self` inserts and
-    // `then` deletes never shows up, and the pins it carried stay at the point where it was.
-    //
-    // A pin of `self` that ends up on a point where `then` puts text in takes the side its gravity
-    // says, as a pin in the buffer would: `here` is where that point started, before `then`'s text.
     pub(crate) fn compose(&self, then: &Delta) -> Delta {
         let (mut a, mut b) = (Ops::new(&self.0), Ops::new(&then.0));
         let mut out = Composed { delta: Delta::default(), made: 0, here: 0 };
@@ -231,9 +209,6 @@ impl Delta {
         out.delta.simplified().chop()
     }
 
-    // `self` moved past `other`, both over the same text: what still applies once `other` has.
-    // `other`'s text stays, inside a range of `self` too, and what `other` already deleted is
-    // skipped. At one spot, what `self` inserts goes first.
     pub(crate) fn transform(&self, other: &Delta) -> Delta {
         let (mut a, mut b) = (Ops::new(&self.0), Ops::new(&other.0));
         let mut out = Delta::default();
@@ -256,8 +231,6 @@ impl Delta {
     }
 }
 
-// How many bytes `a` and `b` share at the start and, apart from those, at the end, on char
-// boundaries of both.
 fn affixes(a: &str, b: &str) -> (usize, usize) {
     let fits = |n: usize| a.is_char_boundary(n) && b.is_char_boundary(n);
     let mut pre = a.bytes().zip(b.bytes()).take_while(|(x, y)| x == y).count();
@@ -281,7 +254,6 @@ fn made_by(op: &Op) -> usize {
     }
 }
 
-// What `compose` builds, with how much text it makes so far and where the point at hand started.
 struct Composed {
     delta: Delta,
     made: usize,
@@ -294,7 +266,6 @@ impl Composed {
         self.delta.push(op);
     }
 
-    // Pins on the point at hand: a left one before what was put in there, a right one after.
     fn pins(&mut self, pins: Vec<Carried>) {
         let (left, right): (Vec<_>, Vec<_>) = pins.into_iter().map(|c| c.at(0)).partition(|c| c.left);
         if !left.is_empty() {
@@ -308,11 +279,9 @@ impl Composed {
     }
 }
 
-// Reads ops a piece at a time; past the last one, everything is kept.
 struct Ops<'a> {
     ops: &'a [Op],
     at: usize,
-    // How much of the op at `at` was already taken.
     used: usize,
 }
 
@@ -337,8 +306,6 @@ impl<'a> Ops<'a> {
         }
     }
 
-    // Up to `n` of the op at hand; text splits at a char boundary, since every length here comes
-    // from one. A pin between two pieces goes with the second, and one at the very end with the last.
     fn take(&mut self, n: usize) -> Op {
         let Some(op) = self.ops.get(self.at) else { return Op::Retain(n) };
         let n = n.min(self.len());

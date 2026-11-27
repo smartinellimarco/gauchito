@@ -2,7 +2,6 @@ use super::*;
 
 const BASE: &str = "hola mundo";
 
-// Splices over BASE, or over `over` when given.
 fn delta_on(over: &str, splices: &[(usize, usize, &str)]) -> Delta {
     Delta::from_parts(splices.iter().map(|&(p, q, t)| Part { p, deleted: &over[p..q], inserted: t, pins: Vec::new() }))
 }
@@ -19,7 +18,6 @@ fn apply(text: &str, d: &Delta) -> String {
     out
 }
 
-// Mine moved past theirs, on "hola mundo".
 fn moved(mine: &[(usize, usize, &str)], theirs: &[(usize, usize, &str)]) -> String {
     let base = "hola mundo";
     let (mine, theirs) = (delta(mine), delta(theirs));
@@ -90,7 +88,6 @@ fn what_they_deleted_is_skipped() {
 #[test]
 fn my_insert_inside_their_delete_lands_on_its_edge() {
     assert_eq!(moved(&[(7, 7, "XX")], &[(5, 10, "")]), "hola XX");
-    // Inside a replace of theirs, after their new text.
     assert_eq!(moved(&[(7, 7, "XX")], &[(5, 10, "!")]), "hola !XX");
 }
 

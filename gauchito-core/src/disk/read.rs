@@ -20,8 +20,6 @@ pub fn resolve(path: &Path) -> anyhow::Result<PathBuf> {
     }
 }
 
-// The stamp comes first: a write between the two leaves newer bytes under an older stamp, and the
-// next write expecting it is refused, which is wrong in the safe direction.
 pub fn read(path: &Path) -> anyhow::Result<(Vec<u8>, Stamp)> {
     let meta = match fs::metadata(path) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => bail!("missing"),

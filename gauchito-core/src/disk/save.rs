@@ -11,7 +11,6 @@ pub fn make_folder(path: &Path) -> anyhow::Result<()> {
     Ok(fs::create_dir_all(path.parent().unwrap_or(path))?)
 }
 
-// `chunks` go to the file one after the other, so a rope's text is written without gathering it.
 pub fn save(
     path: &Path,
     chunks: &[&[u8]],

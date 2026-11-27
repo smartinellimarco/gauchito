@@ -10,7 +10,6 @@ pub enum Indent {
 
 const MAX_INDENT: usize = 8;
 
-// The line ending of the first line that has one.
 pub fn line_ending(text: &RopeSlice) -> Option<&'static str> {
     let newline = text.bytes().position(|b| b == b'\n')?;
     if newline > 0 && text.byte(newline - 1) == b'\r' {
@@ -20,13 +19,9 @@ pub fn line_ending(text: &RopeSlice) -> Option<&'static str> {
     }
 }
 
-// A guess from how indentation grows from one line with text to the next, the way Helix guesses
-// it: every increase votes for tabs or for that many spaces. Tabs vote double, since they are
-// rarely there by accident; one-space steps vote half, since comments use them. None unless one
-// vote is clearly ahead of the rest.
 pub fn indent(text: &RopeSlice) -> Option<Indent> {
-    let mut votes = [0usize; MAX_INDENT + 1]; // [0] is tabs, [n] is n spaces
-    let mut previous = (false, 0); // (tabs, width) of the last line with text
+    let mut votes = [0usize; MAX_INDENT + 1];
+    let mut previous = (false, 0);
 
     for line in text.lines(LINES).take(1000) {
         let mut chars = line.chars().peekable();
@@ -66,7 +61,6 @@ pub fn indent(text: &RopeSlice) -> Option<Indent> {
         .map(|(_, v)| *v)
         .max()
         .unwrap_or(0);
-    // Clearly ahead: the runner-up has under two thirds of the votes.
     if most == 0 || runner_up * 3 >= most * 2 {
         return None;
     }

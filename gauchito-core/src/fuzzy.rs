@@ -6,14 +6,9 @@ use unicode_segmentation::UnicodeSegmentation;
 
 pub struct Hit {
     pub index: usize,
-    // Where each matched grapheme starts, in bytes of the item.
     pub positions: Vec<usize>,
 }
 
-// The best `n` items for `query`, the way Helix's picker ranks them: fzf's syntax (`'exact`,
-// `^prefix`, `suffix$`, `!not`), smart case, and with `paths` a bonus after each `/`. Ties keep the
-// order of the items. Also answers how many items match at all. Stops early, with what it has,
-// once `cancelled` is set.
 pub fn best(
     items: &[String],
     paths: bool,
@@ -46,7 +41,6 @@ pub fn best(
         .map(|(_, index)| {
             let item = &items[index];
             let haystack = Utf32Str::new(item, &mut buf);
-            // Ascii counts bytes; otherwise nucleo counts graphemes.
             let ascii = matches!(haystack, Utf32Str::Ascii(_));
             let mut indices = Vec::new();
             pattern.indices(haystack, &mut matcher, &mut indices);

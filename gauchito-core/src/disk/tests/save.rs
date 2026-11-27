@@ -89,7 +89,6 @@ fn a_directory_that_refuses_the_backup_refuses_the_save() {
     fs::write(&path, "keep\n").unwrap();
     let stamped = stamp(&path).unwrap();
 
-    // A read-only directory refuses the backup, so the save fails before touching the file.
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o555)).unwrap();
     let result = save(&path, &[b"new\n"], stamped, false);
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();

@@ -40,7 +40,6 @@ fn crlf_is_one_grapheme() {
     assert_eq!(prev_grapheme_boundary(&r.slice(..), 3), 1);
 }
 
-// xorshift: deterministic, so a failure reproduces.
 fn random(state: &mut u64, bound: usize) -> usize {
     *state ^= *state << 13;
     *state ^= *state >> 7;
@@ -50,7 +49,6 @@ fn random(state: &mut u64, bound: usize) -> usize {
 
 #[test]
 fn boundaries_agree_with_a_walk_over_the_whole_text() {
-    // One code point of every grapheme break class.
     const PALETTE: [&str; 24] = [
         "a", "\r", "\n", "\u{301}", "\u{200D}", "\u{200C}", "\u{FE0F}", "🇦", "🇷", "👩", "🏽", "❤",
         "🚀", "\u{915}", "\u{94D}", "\u{93F}", "\u{600}", "\u{1CF5}", "\u{1100}", "\u{1161}",
@@ -62,7 +60,6 @@ fn boundaries_agree_with_a_walk_over_the_whole_text() {
         let mut text = String::new();
         let mut r = Rope::new();
 
-        // Chunks hold up to 1024 bytes; inserting at random spots spreads the text over several.
         for _ in 0..random(&mut state, 1500) {
             let piece = PALETTE[random(&mut state, PALETTE.len())];
             let mut pos = random(&mut state, text.len() + 1);

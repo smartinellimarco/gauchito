@@ -4,7 +4,6 @@ use regex_cursor::engines::meta::Regex;
 use regex_cursor::{Cursor, Input};
 use ropey::{ChunkCursor, Rope};
 
-// Ropey's chunks are whole chars, so every regex feature works across them, word boundaries too.
 struct Chunks<'a> {
     cursor: ChunkCursor<'a>,
     len: usize,
@@ -32,8 +31,6 @@ impl Cursor for Chunks<'_> {
     }
 }
 
-// The matches of `pattern` between `from` and `to`, in order, without copying the text. Stops
-// early, with what it found, once `cancelled` is set.
 pub fn search(
     text: &Rope,
     pattern: &str,
