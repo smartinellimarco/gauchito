@@ -1,0 +1,131 @@
+use std::time::{Duration, Instant};
+
+use ropey::Rope;
+
+use crate::buffer::Buffer;
+use crate::marks::{Namespace, Spec};
+use crate::selection::{Selection, Span};
+use crate::splice::{Gravity, Splice};
+
+fn file(lines: usize) -> Buffer {
+    Buffer::from_rope(Rope::from_str(&"let x = some_call(a, b);\n".repeat(lines)))
+}
+
+fn each(count: usize, mut work: impl FnMut(usize)) -> Duration {
+    let start = Instant::now();
+
+    for i in 0..count {
+        work(i);
+    }
+
+    start.elapsed() / count as u32
+}
+
+fn report(what: &str, took: Duration, limit: Duration) {
+    eprintln!("{what}: {took:?} (limit {limit:?})");
+    assert!(took < limit, "{what} took {took:?}, over {limit:?}");
+}
+
+fn marks(buf: &mut Buffer, ns: &Namespace, count: usize) {
+    let len = buf.text().len();
+    let specs = (0..count).map(|i| i * (len / count)).map(|at| Spec { from: at, to: at + 4, gravity: (Gravity::Right, Gravity::Left), data: None }).collect();
+
+    buf.mark(ns, specs);
+}
+
+#[test]
+#[ignore]
+fn a_key_stays_cheap_with_a_long_history() {
+    let mut buf = file(10_000);
+
+    for i in 0..20_000 {
+        let at = (i * 7919) % buf.text().len();
+
+        buf.apply(&[Splice::new(at, at, "x".into())], None);
+    }
+
+    let took = each(1_000, |i| {
+        let at = (i * 104_729) % buf.text().len();
+
+        buf.apply(&[Splice::new(at, at, "y".into())], None);
+    });
+
+    report("a key after 20k edits", took, Duration::from_micros(50));
+}
+
+#[test]
+#[ignore]
+fn a_thousand_cursors_type_together() {
+    let mut buf = file(10_000);
+    let mut sel = Selection::new(&mut buf, 0);
+    let spans: Vec<Span> = (0..1_000).map(|i| Span { anchor: i * 250, head: i * 250 }).collect();
+
+    sel.set(&mut buf, &spans, 0);
+
+    let took = each(100, |_| {
+        let (spans, _) = sel.spans(&buf);
+        let batch: Vec<Splice> = spans.iter().map(|s| Splice::new(s.head, s.head, "x".into())).collect();
+
+        buf.apply(&batch, Some(sel.author()));
+    });
+
+    report("a key with 1000 cursors", took, Duration::from_millis(20));
+}
+
+#[test]
+#[ignore]
+fn fifty_thousand_marks() {
+    let mut buf = file(50_000);
+    let ns = Namespace::new();
+    let start = Instant::now();
+
+    marks(&mut buf, &ns, 50_000);
+    report("marking 50k", start.elapsed(), Duration::from_millis(200));
+
+    let took = each(1_000, |i| {
+        let at = (i * 7919) % buf.text().len();
+
+        buf.apply(&[Splice::new(at, at, "x".into())], None);
+    });
+
+    report("a key with 50k marks", took, Duration::from_micros(50));
+
+    let start = Instant::now();
+
+    buf.marks_in(&ns, 0, 5_000);
+    report("the first screen of 50k marks", start.elapsed(), Duration::from_millis(200));
+
+    let took = each(100, |i| {
+        let from = (i * 104_729) % buf.text().len();
+
+        buf.marks_in(&ns, from, from + 5_000);
+    });
+
+    report("a screen of 50k marks", took, Duration::from_micros(500));
+}
+
+#[test]
+#[ignore]
+fn undo_and_map_stay_cheap_with_a_long_history() {
+    let mut buf = file(10_000);
+    let first = buf.version();
+    let mut versions = Vec::new();
+
+    for i in 0..20_000 {
+        let at = (i * 7919) % buf.text().len();
+
+        versions.extend(buf.apply(&[Splice::new(at, at + 3, "xy".into())], None));
+    }
+
+    let took = each(100, |i| {
+        buf.undo(&[versions[versions.len() - 1 - i]]).unwrap();
+    });
+
+    report("an undo after 20k edits", took, Duration::from_millis(5));
+
+    let took = each(100, |i| {
+        buf.map(i * 1_000, first, Gravity::Left).unwrap();
+    });
+
+    report("a map across 20k edits", took, Duration::from_millis(5));
+}

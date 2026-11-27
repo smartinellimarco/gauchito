@@ -42,8 +42,8 @@ impl Fragment {
 }
 
 impl Width for Fragment {
-    fn width(&self) -> [usize; 2] {
-        if self.visible { [self.len, 0] } else { [0, self.len] }
+    fn width(&self) -> [usize; 3] {
+        if self.visible { [self.len, 0, 1] } else { [0, self.len, 1] }
     }
 }
 
@@ -125,6 +125,21 @@ impl Fragments {
         let anchor = self.anchor_then(pos, gravity, |f| shown_at(f, v, &out));
 
         Ok(self.place(anchor))
+    }
+
+    pub(crate) fn key(&self, anchor: Anchor) -> (usize, usize, bool) {
+        let (c, after) = match anchor {
+            Anchor::Start => return (0, 0, false),
+            Anchor::End => return (usize::MAX, 0, false),
+            Anchor::After(c) => (c, true),
+            Anchor::Before(c) => (c, false),
+        };
+
+        match self.holder(c) {
+            Some(id) => (self.seq.offset(id)[2] + 1, c.at, after),
+            None if after => (0, 0, false),
+            None => (usize::MAX, 0, false),
+        }
     }
 
     pub(crate) fn place(&self, anchor: Anchor) -> usize {

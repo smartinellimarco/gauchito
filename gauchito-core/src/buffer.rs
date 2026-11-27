@@ -163,7 +163,6 @@ impl Buffer {
         }
     }
 
-    // An author's end that a splice of its own lands on goes after what that splice put in.
     fn carry(&mut self, id: MarkId, to: bool, pos: usize, cuts: &[(Splice, String)]) {
         let first = cuts.partition_point(|(splice, _)| splice.p() > pos);
 

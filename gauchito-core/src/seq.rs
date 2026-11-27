@@ -5,7 +5,7 @@ pub(crate) type ItemId = usize;
 type NodeId = usize;
 
 pub(crate) trait Width {
-    fn width(&self) -> [usize; 2];
+    fn width(&self) -> [usize; 3];
 }
 
 enum Kind {
@@ -15,13 +15,13 @@ enum Kind {
 
 struct Node {
     parent: Option<NodeId>,
-    width: [usize; 2],
+    width: [usize; 3],
     kind: Kind,
 }
 
 impl Node {
     fn leaf() -> Self {
-        Node { parent: None, width: [0, 0], kind: Kind::Leaf(Vec::new()) }
+        Node { parent: None, width: [0, 0, 0], kind: Kind::Leaf(Vec::new()) }
     }
 }
 
@@ -41,7 +41,7 @@ impl<T: Width> Seq<T> {
         &self.items[id]
     }
 
-    pub(crate) fn width(&self) -> [usize; 2] {
+    pub(crate) fn width(&self) -> [usize; 3] {
         self.nodes[self.root].width
     }
 
@@ -112,9 +112,9 @@ impl<T: Width> Seq<T> {
         }
     }
 
-    pub(crate) fn offset(&self, id: ItemId) -> [usize; 2] {
+    pub(crate) fn offset(&self, id: ItemId) -> [usize; 3] {
         let leaf = self.leaf_of[id];
-        let mut at = [0, 0];
+        let mut at = [0, 0, 0];
 
         for &other in self.leaf_items(leaf) {
             if other == id {
@@ -186,7 +186,7 @@ impl<T: Width> Seq<T> {
 
         let full = items.len() > MAX;
 
-        self.grow(leaf, [0, 0], width);
+        self.grow(leaf, [0, 0, 0], width);
 
         if full {
             self.split(leaf);
@@ -195,13 +195,13 @@ impl<T: Width> Seq<T> {
         id
     }
 
-    fn grow(&mut self, node: NodeId, before: [usize; 2], after: [usize; 2]) {
+    fn grow(&mut self, node: NodeId, before: [usize; 3], after: [usize; 3]) {
         let mut at = Some(node);
 
         while let Some(node) = at {
             let width = &mut self.nodes[node].width;
 
-            for k in 0..2 {
+            for k in 0..3 {
                 width[k] = width[k] + after[k] - before[k];
             }
 
@@ -229,7 +229,7 @@ impl<T: Width> Seq<T> {
         };
 
         let sibling = self.nodes.len();
-        let mut width = [0, 0];
+        let mut width = [0, 0, 0];
 
         match &right_kind {
             Kind::Leaf(items) => {
@@ -248,7 +248,7 @@ impl<T: Width> Seq<T> {
 
         self.nodes.push(Node { parent: Some(parent), width, kind: right_kind });
 
-        for k in 0..2 {
+        for k in 0..3 {
             self.nodes[node].width[k] -= width[k];
         }
 
@@ -307,9 +307,10 @@ impl<T: Width> Seq<T> {
     }
 }
 
-fn add(sum: &mut [usize; 2], width: [usize; 2]) {
-    sum[0] += width[0];
-    sum[1] += width[1];
+fn add(sum: &mut [usize; 3], width: [usize; 3]) {
+    for k in 0..3 {
+        sum[k] += width[k];
+    }
 }
 
 #[cfg(test)]

@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
 
 use crate::fragments::{Anchor, Fragments};
+use crate::stab::Stab;
 use crate::splice::{Author, Gravity};
 
 #[derive(Debug, Default)]
@@ -49,6 +50,12 @@ struct End {
     gravity: Gravity,
 }
 
+struct Lane {
+    ns: Weak<()>,
+    ids: HashSet<MarkId>,
+    stab: Option<Stab<MarkId>>,
+}
+
 pub(crate) struct Mark {
     ns: usize,
     from: End,
@@ -60,7 +67,7 @@ pub(crate) struct Mark {
 pub struct Marks {
     next: usize,
     pub(crate) marks: HashMap<MarkId, Mark>,
-    by_ns: HashMap<usize, (Weak<()>, HashSet<MarkId>)>,
+    by_ns: HashMap<usize, Lane>,
     by_author: HashMap<Author, HashSet<MarkId>>,
 }
 
@@ -69,7 +76,7 @@ impl Marks {
         self.prune();
 
         let weak = Rc::downgrade(&ns.0);
-        let (_, in_ns) = self.by_ns.entry(ns.key()).or_insert((weak, HashSet::new()));
+        let lane = self.by_ns.entry(ns.key()).or_insert(Lane { ns: weak, ids: HashSet::new(), stab: None });
         let mut made = Vec::new();
 
         for spec in specs {
@@ -86,9 +93,11 @@ impl Marks {
             }
 
             self.marks.insert(id, Mark { ns: ns.key(), from, to, data: spec.data });
-            in_ns.insert(id);
+            lane.ids.insert(id);
             made.push(id);
         }
+
+        lane.stab = None;
 
         made
     }
@@ -119,10 +128,14 @@ impl Marks {
     pub(crate) fn marks_in(&mut self, text: &Fragments, ns: &Namespace, from: usize, to: usize) -> Vec<Read<'_>> {
         self.prune();
 
-        let ids: Vec<MarkId> = match self.by_ns.get(&ns.key()) {
-            Some((_, ids)) => ids.iter().copied().collect(),
-            None => Vec::new(),
-        };
+        let Some(lane) = self.by_ns.get_mut(&ns.key()) else { return Vec::new() };
+        let marks = &self.marks;
+        let stab = lane.stab.get_or_insert_with(|| {
+            let ids: Vec<MarkId> = lane.ids.iter().copied().collect();
+
+            Stab::new(ids, |id| text.key(marks[&id].from.anchor), |id| text.key(marks[&id].to.anchor))
+        });
+        let ids = stab.find(|id| text.place(marks[&id].from.anchor) < to, |id| text.place(marks[&id].to.anchor) >= from);
         let mut found: Vec<Read<'_>> = Vec::new();
 
         for read in self.read(text, &ids) {
@@ -195,8 +208,9 @@ impl Marks {
     fn remove(&mut self, id: MarkId) {
         let mark = self.marks.remove(&id).expect("a mark is kept until removed");
 
-        if let Some((_, ids)) = self.by_ns.get_mut(&mark.ns) {
-            ids.remove(&id);
+        if let Some(lane) = self.by_ns.get_mut(&mark.ns) {
+            lane.ids.remove(&id);
+            lane.stab = None;
         }
 
         for gravity in [mark.from.gravity, mark.to.gravity] {
@@ -209,15 +223,15 @@ impl Marks {
     }
 
     fn drop_ns(&mut self, ns: usize) {
-        let Some((_, ids)) = self.by_ns.remove(&ns) else { return };
+        let Some(lane) = self.by_ns.remove(&ns) else { return };
 
-        for id in ids {
+        for id in lane.ids {
             self.remove(id);
         }
     }
 
     fn prune(&mut self) {
-        let dead: Vec<usize> = self.by_ns.iter().filter(|(_, (ns, _))| ns.strong_count() == 0).map(|(&ns, _)| ns).collect();
+        let dead: Vec<usize> = self.by_ns.iter().filter(|(_, lane)| lane.ns.strong_count() == 0).map(|(&ns, _)| ns).collect();
 
         for ns in dead {
             self.drop_ns(ns);

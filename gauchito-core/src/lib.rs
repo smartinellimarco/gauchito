@@ -11,6 +11,7 @@ pub mod search;
 mod seq;
 pub mod selection;
 pub mod splice;
+mod stab;
 pub mod style;
 
 pub use buffer::{Buffer, BufferId, is_batch, text_from_utf8};
@@ -18,3 +19,7 @@ pub use fragments::Missing;
 pub use selection::{Selection, Span};
 pub use splice::{Author, Gravity, Splice};
 pub use style::Indent;
+
+#[cfg(test)]
+#[path = "tests/perf.rs"]
+mod perf;

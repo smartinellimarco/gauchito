@@ -3,8 +3,8 @@ use super::{Seq, Width};
 struct Item(usize, usize);
 
 impl Width for Item {
-    fn width(&self) -> [usize; 2] {
-        [self.0, self.1]
+    fn width(&self) -> [usize; 3] {
+        [self.0, self.1, 1]
     }
 }
 
@@ -19,10 +19,10 @@ fn the_tree_agrees_with_a_list() {
         (seed % n as u64) as usize
     };
     let mut seq: Seq<Item> = Seq::new();
-    let mut list: Vec<(usize, [usize; 2])> = Vec::new();
+    let mut list: Vec<(usize, [usize; 3])> = Vec::new();
 
     for step in 0..5_000 {
-        let width = [next(4), next(3)];
+        let width = [next(4), next(3), 1];
 
         match next(4) {
             0 if !list.is_empty() => {
@@ -51,13 +51,14 @@ fn the_tree_agrees_with_a_list() {
 
         assert_eq!(seq.ids(), ids, "order after step {step}");
 
-        let mut at = [0, 0];
+        let mut at = [0, 0, 0];
 
         for (k, &(id, w)) in list.iter().enumerate() {
             assert_eq!(seq.offset(id), at, "offset after step {step}");
             assert_eq!(seq.next(id), list.get(k + 1).map(|&(id, _)| id), "next after step {step}");
             at[0] += w[0];
             at[1] += w[1];
+            at[2] += w[2];
         }
 
         assert_eq!(seq.width(), at, "width after step {step}");
