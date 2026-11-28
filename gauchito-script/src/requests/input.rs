@@ -4,7 +4,7 @@ use mlua::prelude::*;
 
 use gauchito_ui::{Input, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 
-use super::{Answer, nothing};
+use super::Answer;
 use crate::{Event, Host, Reader, ScriptRuntime};
 
 // The next event, of kind `only` when given; nothing once `timeout` ms pass first.
@@ -21,7 +21,7 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
         let timer = tokio::task::spawn_local(async move {
             tokio::time::sleep(Duration::from_millis(ms)).await;
             if let Some(reader) = host.take_reader() {
-                host.answer(reader.co, nothing());
+                host.answer(reader.co, Answer::Nothing);
             }
         });
         timer.abort_handle()
@@ -51,7 +51,7 @@ impl Host {
             Some(at) => {
                 let event = self.queue.borrow_mut().remove(at);
                 if let (Some(reader), Some(event)) = (self.take_reader(), event) {
-                    self.answer(reader.co, Box::new(move |lua| event_table(lua, event)?.into_lua_multi(lua)));
+                    self.answer(reader.co, Answer::Event(event));
                 }
             }
             None if self.closed.get() => {
@@ -84,7 +84,7 @@ impl Event {
     }
 }
 
-fn event_table(lua: &Lua, event: Event) -> LuaResult<LuaTable> {
+pub(super) fn event_table(lua: &Lua, event: Event) -> LuaResult<LuaTable> {
     match event {
         Event::Input(Input::Key(key)) => key_table(lua, key),
         Event::Input(Input::Mouse(mouse)) => mouse_table(lua, mouse),

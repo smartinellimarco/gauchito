@@ -60,7 +60,7 @@ impl ScriptRuntime {
         let mut answer = answer;
 
         loop {
-            let args = answer(&self.lua)?;
+            let args = answer.into_lua(&self.lua)?;
             let request: LuaValue = co.resume(args)?;
 
             if co.status() == LuaThreadStatus::Finished {

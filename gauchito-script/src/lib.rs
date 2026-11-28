@@ -18,7 +18,7 @@ use gauchito_ui::{Input, Screen};
 
 use gauchito_core::disk;
 
-use requests::{Answer, nothing};
+use requests::Answer;
 
 enum Event {
     Input(Input),
@@ -113,7 +113,7 @@ impl ScriptRuntime {
         };
         let main = self.lua.create_thread(main)?;
         *self.host.main.borrow_mut() = Some(main.clone());
-        self.step(main, nothing());
+        self.step(main, Answer::Nothing);
         Ok(())
     }
 

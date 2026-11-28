@@ -1,12 +1,12 @@
 use std::path::Path;
 
 use mlua::prelude::*;
+use tokio::task::spawn_blocking;
 
-use gauchito_core::disk;
+use gauchito_core::disk::{self, Stamp};
 
-use super::stamp::{stamp_answer, stamp_of};
-use super::worker::worker;
-use super::{Answer, failed, flag};
+use super::Answer;
+use super::stamp::stamp_of;
 use crate::ScriptRuntime;
 use crate::objects::Text;
 
@@ -14,36 +14,55 @@ use crate::objects::Text;
 pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
     let path: String = request.get(2)?;
     let text = Text::read(request.get(3)?, "write")?;
-    let force = flag(request, "force")?;
-    let parents = flag(request, "parents")?;
-    let expected = match request.get::<LuaValue>("expected")? {
-        LuaNil if force => None,
-        LuaNil => return Err(LuaError::runtime("write: needs expected, or force = true")),
-        value => stamp_of(value, "write: expected")?,
-    };
+    let force: Option<bool> = request.get("force")?;
+    let force = force == Some(true);
+    let parents: Option<bool> = request.get("parents")?;
+    let parents = parents == Some(true);
+
+    let expected: LuaValue = request.get("expected")?;
+
+    if expected.is_nil() && !force {
+        return Err(LuaError::runtime("write: needs expected, or force = true"));
+    }
+
+    let mut known = None;
+
+    if !expected.is_nil() {
+        known = stamp_of(expected, "write: expected")?;
+    }
+
     let host = rt.host.clone();
 
     host.writing.set(host.writing.get() + 1);
+
     tokio::task::spawn_local(async move {
-        let written = worker(move || {
-            let real = disk::resolve(Path::new(&path))?;
-            if parents {
-                disk::make_folder(&real)?;
-            }
-            disk::locked(&real, || disk::save(&real, &text.chunks(), expected, force))
-        })
-        .await;
+        let written = spawn_blocking(move || write(&path, &text, known, force, parents)).await;
+
         host.writing.set(host.writing.get() - 1);
+
         let answer = match written {
-            Ok(stamp) => stamp_answer(Some(stamp)),
-            Err(e) => failed(e),
+            Ok(Ok(stamp)) => Answer::Stamp(Some(stamp)),
+            Ok(Err(e)) => Answer::Failed(e.to_string()),
+            Err(e) => Answer::Failed(e.to_string()),
         };
+
         // The answer first: its coroutine knows the new stamp before a watcher hears of it.
         host.answer(co, answer);
         host.recheck();
     });
 
     Ok(None)
+}
+
+// Runs on a blocking thread.
+fn write(path: &str, text: &Text, expected: Option<Stamp>, force: bool, parents: bool) -> anyhow::Result<Stamp> {
+    let real = disk::resolve(Path::new(path))?;
+
+    if parents {
+        disk::make_folder(&real)?;
+    }
+
+    disk::locked(&real, || disk::save(&real, &text.chunks(), expected, force))
 }
 
 impl ScriptRuntime {

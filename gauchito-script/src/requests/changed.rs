@@ -3,12 +3,12 @@ use std::rc::Rc;
 
 use mlua::prelude::*;
 use tokio::sync::mpsc;
+use tokio::task::spawn_blocking;
 
 use gauchito_core::disk::{self, Stamp};
 
-use super::stamp::{stamp_answer, stamp_of};
-use super::worker::worker;
-use super::{Answer, failed};
+use super::Answer;
+use super::stamp::stamp_of;
 use crate::{Host, ScriptRuntime};
 
 // Answers once the file's stamp differs from `since`, right away if it already does.
@@ -37,13 +37,16 @@ impl Host {
 // change during it is never missed. A write's own answer goes out before anyone hears of it: while
 // one is in flight this waits, and its end wakes it. A path it can't stat keeps waiting.
 async fn changed(host: &Rc<Host>, path: String, since: Option<Stamp>) -> Answer {
-    let real = match worker(move || disk::resolve(Path::new(&path))).await {
-        Ok(real) => real,
-        Err(e) => return failed(e),
+    let resolved = spawn_blocking(move || disk::resolve(Path::new(&path))).await;
+
+    let real = match resolved {
+        Ok(Ok(real)) => real,
+        Ok(Err(e)) => return Answer::Failed(e.to_string()),
+        Err(e) => return Answer::Failed(e.to_string()),
     };
     let _watching = match Watching::new(host, &real) {
         Ok(watching) => watching,
-        Err(e) => return failed(e.to_string()),
+        Err(e) => return Answer::Failed(e.to_string()),
     };
 
     loop {
@@ -51,13 +54,13 @@ async fn changed(host: &Rc<Host>, path: String, since: Option<Stamp>) -> Answer 
         change.as_mut().enable();
 
         let looked = real.clone();
-        let now = worker(move || disk::locked(&looked, || disk::stamp(&looked))).await;
+        let stamp = spawn_blocking(move || disk::locked(&looked, || disk::stamp(&looked))).await;
 
-        if let Ok(now) = now
+        if let Ok(Ok(now)) = stamp
             && now != since
             && host.writing.get() == 0
         {
-            return stamp_answer(now);
+            return Answer::Stamp(now);
         }
 
         change.await;

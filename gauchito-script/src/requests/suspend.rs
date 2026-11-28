@@ -1,11 +1,13 @@
 use mlua::prelude::*;
 
-use super::{Answer, nothing};
+use super::Answer;
 use crate::ScriptRuntime;
 
 // Nothing else runs while the process is stopped, so this answers in place.
-pub(super) fn ask(rt: &ScriptRuntime, _co: LuaThread, _request: &LuaTable) -> LuaResult<Option<Answer>> {
-    rt.host.screen("suspend")?.suspend().map_err(LuaError::external)?;
+pub(super) fn ask(rt: &ScriptRuntime) -> LuaResult<Option<Answer>> {
+    let mut screen = rt.host.screen("suspend")?;
 
-    Ok(Some(nothing()))
+    screen.suspend().map_err(LuaError::external)?;
+
+    Ok(Some(Answer::Nothing))
 }

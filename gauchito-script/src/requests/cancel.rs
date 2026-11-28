@@ -1,6 +1,6 @@
 use mlua::prelude::*;
 
-use super::{Answer, nothing};
+use super::Answer;
 use crate::ScriptRuntime;
 
 // Stops what the target waits on and closes it. An answer already queued for it is dropped when its
@@ -22,5 +22,5 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
         rt.host.done.set(true);
     }
 
-    Ok(Some(nothing()))
+    Ok(Some(Answer::Nothing))
 }

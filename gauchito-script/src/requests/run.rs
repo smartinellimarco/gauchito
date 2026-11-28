@@ -1,9 +1,9 @@
-use std::process::Stdio;
+use std::process::{Output, Stdio};
 
 use mlua::prelude::*;
 use tokio::io::AsyncWriteExt;
 
-use super::{Answer, failed};
+use super::Answer;
 use crate::ScriptRuntime;
 use crate::objects::Text;
 
@@ -34,7 +34,7 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
     let mut child = match command.spawn() {
         Ok(child) => child,
         Err(e) => {
-            rt.host.answer(co, failed(format!("{program}: {e}")));
+            rt.host.answer(co, Answer::Failed(format!("{program}: {e}")));
             return Ok(None);
         }
     };
@@ -55,18 +55,22 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
             }
         };
         let (_, output) = tokio::join!(feed, child.wait_with_output());
-        let answer: Answer = match output {
-            Ok(output) => Box::new(move |lua| {
-                let t = lua.create_table()?;
-                t.set("code", output.status.code())?;
-                t.set("stdout", lua.create_string(&output.stdout)?)?;
-                t.set("stderr", lua.create_string(&output.stderr)?)?;
-                t.into_lua_multi(lua)
-            }),
-            Err(e) => failed(e.to_string()),
+        let answer = match output {
+            Ok(output) => Answer::Ran(output),
+            Err(e) => Answer::Failed(e.to_string()),
         };
         host.answer(co, answer);
     });
 
     Ok(None)
+}
+
+pub(super) fn output_table(lua: &Lua, output: Output) -> LuaResult<LuaTable> {
+    let t = lua.create_table()?;
+
+    t.set("code", output.status.code())?;
+    t.set("stdout", lua.create_string(&output.stdout)?)?;
+    t.set("stderr", lua.create_string(&output.stderr)?)?;
+
+    Ok(t)
 }

@@ -1,4 +1,5 @@
 mod cancel;
+mod cancel_on_drop;
 mod changed;
 mod editorconfig;
 mod grep;
@@ -13,77 +14,96 @@ mod stamp;
 mod stat;
 mod suspend;
 mod walk;
-mod worker;
 mod write;
 
-use mlua::prelude::*;
+use std::process::Output;
 
-use crate::ScriptRuntime;
+use mlua::prelude::*;
+use ropey::Rope;
+
+use gauchito_core::disk::{self, Stamp};
+use gauchito_core::{Buffer, fuzzy};
+
+use crate::objects::LuaBuffer;
+use crate::{Event, ScriptRuntime};
+
+use stamp::LuaStamp;
 
 #[cfg(test)]
 pub(crate) use stamp::stamp_of;
 
-// What a coroutine resumes with, made on the Lua thread once the work is done by the request that
-// knows its shape.
-pub(crate) type Answer = Box<dyn FnOnce(&Lua) -> LuaResult<LuaMultiValue>>;
-
-pub(crate) fn nothing() -> Answer {
-    Box::new(|_| Ok(LuaMultiValue::new()))
+// What a request answers, before it crosses into Lua.
+pub(crate) enum Answer {
+    Nothing,
+    Failed(String),
+    Event(Event),
+    Read(Vec<u8>, Stamp),
+    Opened(Rope, Stamp),
+    // None: the file isn't there.
+    Stamp(Option<Stamp>),
+    Ran(Output),
+    Paths(Vec<String>),
+    Spans(Vec<(usize, usize)>),
+    Matches(Vec<fuzzy::Hit>, usize),
+    Lines(Vec<disk::Hit>),
+    Properties(Vec<(String, String)>),
 }
-
-// A request that fails answers nil and the message.
-fn failed(message: String) -> Answer {
-    Box::new(move |lua| (LuaNil, message).into_lua_multi(lua))
-}
-
-// A request reads its table and starts its work. None: `co` parks until its answer comes; an answer:
-// it goes on at once.
-type Ask = fn(&ScriptRuntime, LuaThread, &LuaTable) -> LuaResult<Option<Answer>>;
-
-// What touches the world, in the order `gauchito.lua` lists it.
-const CATALOG: [(&str, Ask); 15] = [
-    ("input", input::ask),
-    ("post", post::ask),
-    ("cancel", cancel::ask),
-    ("suspend", suspend::ask),
-    ("sleep", sleep::ask),
-    ("read", read::ask),
-    ("write", write::ask),
-    ("stat", stat::ask),
-    ("editorconfig", editorconfig::ask),
-    ("changed", changed::ask),
-    ("run", run::ask),
-    ("walk", walk::ask),
-    ("search", search::ask),
-    ("match", r#match::ask),
-    ("grep", grep::ask),
-];
 
 impl ScriptRuntime {
-    // A coroutine yielded starts in the background, and the one that yielded it goes on.
+    // What touches the world, in the order `gauchito.lua` lists it. None: `co` waits for its answer.
+    // Some: it goes on at once. A coroutine yielded starts in the background.
     pub(crate) fn ask(&self, co: LuaThread, request: LuaValue) -> LuaResult<Option<Answer>> {
-        let request = match request {
-            LuaValue::Table(request) => request,
-            LuaValue::Thread(other) => {
-                self.host.ready.borrow_mut().push_back((other, nothing()));
-                return Ok(Some(nothing()));
-            }
-            other => return Err(LuaError::runtime(format!("unknown request: {}", other.to_string()?))),
+        if let LuaValue::Thread(other) = request {
+            self.host.ready.borrow_mut().push_back((other, Answer::Nothing));
+            return Ok(Some(Answer::Nothing));
+        }
+
+        let LuaValue::Table(request) = request else {
+            return Err(LuaError::runtime(format!("unknown request: {}", request.to_string()?)));
         };
         let name: Option<String> = request.get(1)?;
-        let found = CATALOG.iter().find(|(known, _)| Some(*known) == name.as_deref());
+        let name = name.unwrap_or_default();
 
-        match found {
-            Some((_, ask)) => ask(self, co, &request),
-            None => Err(LuaError::runtime(format!(
-                "unknown request: {}",
-                name.as_deref().unwrap_or("a table without a name")
-            ))),
+        match name.as_str() {
+            "input" => input::ask(self, co, &request),
+            "post" => post::ask(self, &request),
+            "cancel" => cancel::ask(self, co, &request),
+            "suspend" => suspend::ask(self),
+            "sleep" => sleep::ask(self, co, &request),
+            "read" => read::ask(self, co, &request),
+            "write" => write::ask(self, co, &request),
+            "stat" => stat::ask(self, co, &request),
+            "editorconfig" => editorconfig::ask(self, co, &request),
+            "changed" => changed::ask(self, co, &request),
+            "run" => run::ask(self, co, &request),
+            "walk" => walk::ask(self, co, &request),
+            "search" => search::ask(self, co, &request),
+            "match" => r#match::ask(self, co, &request),
+            "grep" => grep::ask(self, co, &request),
+            "" => Err(LuaError::runtime("unknown request: a table without a name")),
+            _ => Err(LuaError::runtime(format!("unknown request: {name}"))),
         }
     }
 }
 
-// A field left out is false.
-fn flag(request: &LuaTable, name: &str) -> LuaResult<bool> {
-    Ok(request.get::<Option<bool>>(name)?.unwrap_or(false))
+impl Answer {
+    pub(crate) fn into_lua(self, lua: &Lua) -> LuaResult<LuaMultiValue> {
+        match self {
+            Answer::Nothing => Ok(LuaMultiValue::new()),
+            Answer::Failed(message) => (LuaNil, message).into_lua_multi(lua),
+            Answer::Event(event) => input::event_table(lua, event)?.into_lua_multi(lua),
+            Answer::Read(bytes, stamp) => (lua.create_string(&bytes)?, LuaStamp(stamp)).into_lua_multi(lua),
+            Answer::Opened(text, stamp) => {
+                let buf = LuaBuffer::new(Buffer::from_rope(text));
+                (buf, LuaStamp(stamp)).into_lua_multi(lua)
+            }
+            Answer::Stamp(stamp) => stamp::value(lua, stamp)?.into_lua_multi(lua),
+            Answer::Ran(output) => run::output_table(lua, output)?.into_lua_multi(lua),
+            Answer::Paths(paths) => paths.into_lua_multi(lua),
+            Answer::Spans(spans) => search::spans_table(lua, spans)?.into_lua_multi(lua),
+            Answer::Matches(hits, total) => (r#match::hits_table(lua, hits)?, total).into_lua_multi(lua),
+            Answer::Lines(hits) => grep::lines_table(lua, hits)?.into_lua_multi(lua),
+            Answer::Properties(properties) => editorconfig::properties_table(lua, properties)?.into_lua_multi(lua),
+        }
+    }
 }

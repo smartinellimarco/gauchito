@@ -2,8 +2,6 @@ use mlua::prelude::*;
 
 use gauchito_core::disk::Stamp;
 
-use super::Answer;
-
 // Opaque like the version: Lua compares it and nothing else. A file that isn't there is false.
 pub(super) struct LuaStamp(pub(super) Stamp);
 
@@ -13,11 +11,11 @@ impl LuaUserData for LuaStamp {
     }
 }
 
-pub(super) fn stamp_answer(stamp: Option<Stamp>) -> Answer {
-    Box::new(move |lua| match stamp {
-        Some(stamp) => LuaStamp(stamp).into_lua_multi(lua),
-        None => false.into_lua_multi(lua),
-    })
+pub(super) fn value(lua: &Lua, stamp: Option<Stamp>) -> LuaResult<LuaValue> {
+    match stamp {
+        Some(stamp) => LuaStamp(stamp).into_lua(lua),
+        None => Ok(LuaValue::Boolean(false)),
+    }
 }
 
 pub(crate) fn stamp_of(value: LuaValue, what: &str) -> LuaResult<Option<Stamp>> {
