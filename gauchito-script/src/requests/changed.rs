@@ -16,20 +16,10 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
     let path: String = request.get(2)?;
     let since = stamp_of(request.get("since")?, "changed: since")?;
     let host = rt.host.clone();
-    let waiting = co.clone();
 
-    rt.host.work(&waiting, async move {
-        let answer = changed(&host, path, since).await;
-        host.answer(co, answer);
-    });
+    rt.host.wait(co, async move { changed(&host, path, since).await });
 
     Ok(None)
-}
-
-impl Host {
-    pub(crate) fn recheck(&self) {
-        self.changes.notify_waiters();
-    }
 }
 
 // Waits until the stamp differs from `since`, looking again on every change. The look is under the
@@ -37,11 +27,12 @@ impl Host {
 // change during it is never missed. A write's own answer goes out before anyone hears of it: while
 // one is in flight this waits, and its end wakes it. A path it can't stat keeps waiting.
 async fn changed(host: &Rc<Host>, path: String, since: Option<Stamp>) -> Answer {
-    let resolved = spawn_blocking(move || disk::resolve(Path::new(&path))).await;
+    let resolved = spawn_blocking(move || disk::resolve(Path::new(&path)))
+        .await
+        .expect("the work on a blocking thread never panics");
 
     let real = match resolved {
-        Ok(Ok(real)) => real,
-        Ok(Err(e)) => return Answer::Failed(e.to_string()),
+        Ok(real) => real,
         Err(e) => return Answer::Failed(e.to_string()),
     };
     let _watching = match Watching::new(host, &real) {
@@ -54,12 +45,19 @@ async fn changed(host: &Rc<Host>, path: String, since: Option<Stamp>) -> Answer 
         change.as_mut().enable();
 
         let looked = real.clone();
-        let stamp = spawn_blocking(move || disk::locked(&looked, || disk::stamp(&looked))).await;
+        let stamp = spawn_blocking(move || disk::locked(&looked, || disk::stamp(&looked)))
+            .await
+            .expect("the work on a blocking thread never panics");
 
-        if let Ok(Ok(now)) = stamp
-            && now != since
-            && host.writing.get() == 0
-        {
+        let now = match stamp {
+            Ok(now) => now,
+            Err(_) => {
+                change.await;
+                continue;
+            }
+        };
+
+        if now != since && host.writing.get() == 0 {
             return Answer::Stamp(now);
         }
 

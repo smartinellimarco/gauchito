@@ -35,22 +35,18 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
         (buf.text().clone(), from, to)
     };
 
-    let host = rt.host.clone();
-    let waiting = co.clone();
-
-    rt.host.work(&waiting, async move {
+    rt.host.wait(co, async move {
         let stop = Arc::new(AtomicBool::new(false));
         let _cancel = CancelOnDrop(stop.clone());
 
-        let found = spawn_blocking(move || search::search(&rope, &pattern, from, to, &stop)).await;
+        let found = spawn_blocking(move || search::search(&rope, &pattern, from, to, &stop))
+            .await
+            .expect("the work on a blocking thread never panics");
 
-        let answer = match found {
-            Ok(Ok(spans)) => Answer::Spans(spans),
-            Ok(Err(e)) => Answer::Failed(e.to_string()),
+        match found {
+            Ok(spans) => Answer::Spans(spans),
             Err(e) => Answer::Failed(e.to_string()),
-        };
-
-        host.answer(co, answer);
+        }
     });
 
     Ok(None)

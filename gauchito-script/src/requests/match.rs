@@ -19,21 +19,15 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
     let items = matcher.items.clone();
     let paths = matcher.paths;
 
-    let host = rt.host.clone();
-    let waiting = co.clone();
-
-    rt.host.work(&waiting, async move {
+    rt.host.wait(co, async move {
         let stop = Arc::new(AtomicBool::new(false));
         let _cancel = CancelOnDrop(stop.clone());
 
-        let best = spawn_blocking(move || fuzzy::best(&items, paths, &query, n, &stop)).await;
+        let (hits, total) = spawn_blocking(move || fuzzy::best(&items, paths, &query, n, &stop))
+            .await
+            .expect("the work on a blocking thread never panics");
 
-        let answer = match best {
-            Ok((hits, total)) => Answer::Matches(hits, total),
-            Err(e) => Answer::Failed(e.to_string()),
-        };
-
-        host.answer(co, answer);
+        Answer::Matches(hits, total)
     });
 
     Ok(None)

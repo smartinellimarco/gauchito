@@ -39,10 +39,9 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
         }
     };
 
-    let host = rt.host.clone();
     let stdin = child.stdin.take();
-    let waiting = co.clone();
-    rt.host.work(&waiting, async move {
+
+    rt.host.wait(co, async move {
         // Written while the output is read, so a program that writes before it has read all of its
         // input can't stall on full pipes.
         let feed = async move {
@@ -55,11 +54,11 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
             }
         };
         let (_, output) = tokio::join!(feed, child.wait_with_output());
-        let answer = match output {
+
+        match output {
             Ok(output) => Answer::Ran(output),
             Err(e) => Answer::Failed(e.to_string()),
-        };
-        host.answer(co, answer);
+        }
     });
 
     Ok(None)

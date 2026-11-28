@@ -19,22 +19,18 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
     let skip_binary: Option<bool> = request.get("skip_binary")?;
     let skip_binary = skip_binary == Some(true);
 
-    let host = rt.host.clone();
-    let waiting = co.clone();
-
-    rt.host.work(&waiting, async move {
+    rt.host.wait(co, async move {
         let stop = Arc::new(AtomicBool::new(false));
         let _cancel = CancelOnDrop(stop.clone());
 
-        let found = spawn_blocking(move || disk::grep(Path::new(&dir), &pattern, filter, skip_binary, &stop)).await;
+        let found = spawn_blocking(move || disk::grep(Path::new(&dir), &pattern, filter, skip_binary, &stop))
+            .await
+            .expect("the work on a blocking thread never panics");
 
-        let answer = match found {
-            Ok(Ok(hits)) => Answer::Lines(hits),
-            Ok(Err(e)) => Answer::Failed(e.to_string()),
+        match found {
+            Ok(hits) => Answer::Lines(hits),
             Err(e) => Answer::Failed(e.to_string()),
-        };
-
-        host.answer(co, answer);
+        }
     });
 
     Ok(None)

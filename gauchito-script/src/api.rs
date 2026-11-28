@@ -180,23 +180,6 @@ pub(crate) fn env(lua: &Lua, argv: Vec<String>, host: Rc<Host>) -> LuaResult<Lua
     Ok(env)
 }
 
-// One clipboard for the whole run: on X11 and Wayland whoever copies keeps serving the text, and
-// dropping it loses what was copied. It is made the first time it is asked for.
-impl Host {
-    fn take_clipboard(&self) -> Result<arboard::Clipboard, String> {
-        let kept = self.clipboard.borrow_mut().take();
-
-        match kept {
-            Some(clipboard) => Ok(clipboard),
-            None => arboard::Clipboard::new().map_err(|e| e.to_string()),
-        }
-    }
-
-    fn keep_clipboard(&self, clipboard: arboard::Clipboard) {
-        *self.clipboard.borrow_mut() = Some(clipboard);
-    }
-}
-
 // Whether the terminal draws a grapheme in one cell group, as the screen said when the run started.
 pub(crate) struct Clusters(pub(crate) bool);
 

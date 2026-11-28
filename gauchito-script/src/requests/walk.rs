@@ -12,19 +12,15 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
     let dir: String = request.get(2)?;
     let filter = filter_of(request)?;
 
-    let host = rt.host.clone();
-    let waiting = co.clone();
+    rt.host.wait(co, async move {
+        let walked = spawn_blocking(move || disk::walk(Path::new(&dir), filter))
+            .await
+            .expect("the work on a blocking thread never panics");
 
-    rt.host.work(&waiting, async move {
-        let walked = spawn_blocking(move || disk::walk(Path::new(&dir), filter)).await;
-
-        let answer = match walked {
-            Ok(Ok(paths)) => Answer::Paths(paths),
-            Ok(Err(e)) => Answer::Failed(e.to_string()),
+        match walked {
+            Ok(paths) => Answer::Paths(paths),
             Err(e) => Answer::Failed(e.to_string()),
-        };
-
-        host.answer(co, answer);
+        }
     });
 
     Ok(None)

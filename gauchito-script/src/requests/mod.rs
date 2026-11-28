@@ -62,7 +62,9 @@ impl ScriptRuntime {
             return Err(LuaError::runtime(format!("unknown request: {}", request.to_string()?)));
         };
         let name: Option<String> = request.get(1)?;
-        let name = name.unwrap_or_default();
+        let Some(name) = name else {
+            return Err(LuaError::runtime("unknown request: a table without a name"));
+        };
 
         match name.as_str() {
             "input" => input::ask(self, co, &request),
@@ -80,7 +82,6 @@ impl ScriptRuntime {
             "search" => search::ask(self, co, &request),
             "match" => r#match::ask(self, co, &request),
             "grep" => grep::ask(self, co, &request),
-            "" => Err(LuaError::runtime("unknown request: a table without a name")),
             _ => Err(LuaError::runtime(format!("unknown request: {name}"))),
         }
     }

@@ -5,7 +5,7 @@ use mlua::prelude::*;
 use gauchito_ui::{Input, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 
 use super::Answer;
-use crate::{Event, Host, Reader, ScriptRuntime};
+use crate::{Event, Reader, ScriptRuntime};
 
 // The next event, of kind `only` when given; nothing once `timeout` ms pass first.
 pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
@@ -31,57 +31,6 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
     rt.host.deliver();
 
     Ok(None)
-}
-
-impl Host {
-    // Hands the reader the first event it accepts; the others stay queued, in order.
-    pub(crate) fn deliver(&self) {
-        let found = {
-            let reader = self.reader.borrow();
-            let Some(reader) = reader.as_ref() else {
-                return;
-            };
-            let accepted = |event: &Event| match &reader.only {
-                Some(only) => event.kind().as_ref() == Some(only),
-                None => true,
-            };
-            self.queue.borrow().iter().position(accepted)
-        };
-        match found {
-            Some(at) => {
-                let event = self.queue.borrow_mut().remove(at);
-                if let (Some(reader), Some(event)) = (self.take_reader(), event) {
-                    self.answer(reader.co, Answer::Event(event));
-                }
-            }
-            None if self.closed.get() => {
-                *self.error.borrow_mut() = Some("no input left".into());
-                self.wake.notify_one();
-            }
-            None => {}
-        }
-    }
-
-    pub(crate) fn take_reader(&self) -> Option<Reader> {
-        let reader = self.reader.borrow_mut().take()?;
-        if let Some(timer) = &reader.timer {
-            timer.abort();
-        }
-        Some(reader)
-    }
-}
-
-impl Event {
-    fn kind(&self) -> Option<String> {
-        match self {
-            Event::Input(Input::Key(_)) => Some("key".into()),
-            Event::Input(Input::Mouse(_)) => Some("mouse".into()),
-            Event::Input(Input::Resize(..)) => Some("resize".into()),
-            Event::Input(Input::Signal(_)) => Some("signal".into()),
-            Event::Posted(table) => table.get("kind").ok(),
-            Event::Failure(_) => Some("error".into()),
-        }
-    }
 }
 
 pub(super) fn event_table(lua: &Lua, event: Event) -> LuaResult<LuaTable> {

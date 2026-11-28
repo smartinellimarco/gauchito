@@ -16,29 +16,22 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
     let buffer: Option<bool> = request.get("buffer")?;
     let buffer = buffer == Some(true);
 
-    let host = rt.host.clone();
-    let waiting = co.clone();
+    rt.host.wait(co, async move {
+        if buffer {
+            let opened = spawn_blocking(move || open(&path)).await.expect("the work on a blocking thread never panics");
 
-    rt.host.work(&waiting, async move {
-        let answer = if buffer {
-            let opened = spawn_blocking(move || open(&path)).await;
-
-            match opened {
-                Ok(Ok((text, stamp))) => Answer::Opened(text, stamp),
-                Ok(Err(e)) => Answer::Failed(e.to_string()),
+            return match opened {
+                Ok((text, stamp)) => Answer::Opened(text, stamp),
                 Err(e) => Answer::Failed(e.to_string()),
-            }
-        } else {
-            let read = spawn_blocking(move || read(&path)).await;
+            };
+        }
 
-            match read {
-                Ok(Ok((bytes, stamp))) => Answer::Read(bytes, stamp),
-                Ok(Err(e)) => Answer::Failed(e.to_string()),
-                Err(e) => Answer::Failed(e.to_string()),
-            }
-        };
+        let read = spawn_blocking(move || read(&path)).await.expect("the work on a blocking thread never panics");
 
-        host.answer(co, answer);
+        match read {
+            Ok((bytes, stamp)) => Answer::Read(bytes, stamp),
+            Err(e) => Answer::Failed(e.to_string()),
+        }
     });
 
     Ok(None)

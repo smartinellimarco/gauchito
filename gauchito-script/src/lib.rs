@@ -1,65 +1,23 @@
 mod api;
+mod host;
 mod objects;
 mod requests;
 mod scheduler;
 
-use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, VecDeque};
-use std::ffi::c_void;
+use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
 
 use anyhow::Context;
 use mlua::prelude::*;
-use tokio::sync::{Notify, mpsc};
-use tokio::task::AbortHandle;
+use tokio::sync::mpsc;
 
 use gauchito_ui::{Input, Screen};
 
-use gauchito_core::disk;
-
+use host::Host;
 use requests::Answer;
 
-enum Event {
-    Input(Input),
-    Posted(LuaTable),
-    // A background coroutine ended with this error.
-    Failure(String),
-}
-
-// The one coroutine waiting on 'input'.
-struct Reader {
-    co: LuaThread,
-    only: Option<String>,
-    timer: Option<AbortHandle>,
-}
-
-// What the host loop and the coroutines it resumes share; `wake` tells the host loop to look again.
-#[derive(Default)]
-pub(crate) struct Host {
-    queue: RefCell<VecDeque<Event>>,
-    reader: RefCell<Option<Reader>>,
-    // Nothing else can reach the queue from outside once the input channel closes.
-    closed: Cell<bool>,
-    // What each coroutine waits on, so 'cancel' can stop it. A save stays out: it always finishes.
-    tasks: RefCell<HashMap<*const c_void, AbortHandle>>,
-    // Empty while the config loads, before the terminal starts.
-    screen: RefCell<Option<Box<dyn Screen>>>,
-    // Coroutines whose request was answered, waiting for the host loop to resume them with it.
-    ready: RefCell<VecDeque<(LuaThread, Answer)>>,
-    // The function the config returned; the run is done once it returns.
-    main: RefCell<Option<LuaThread>>,
-    done: Cell<bool>,
-    error: RefCell<Option<String>>,
-    // Writes still going: a reported change waits for them to answer first, and gau for them to end.
-    writing: Cell<usize>,
-    // Wakes every 'changed' to look again: a watcher event, or the end of a write.
-    changes: Notify,
-    // Started the first time a 'changed' watches a folder.
-    watcher: RefCell<Option<disk::Watcher>>,
-    clipboard: RefCell<Option<arboard::Clipboard>>,
-    wake: Notify,
-}
+pub(crate) use host::{Event, Reader};
 
 pub struct ScriptRuntime {
     lua: Lua,

@@ -12,19 +12,13 @@ use crate::ScriptRuntime;
 pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
     let path: String = request.get(2)?;
 
-    let host = rt.host.clone();
-    let waiting = co.clone();
+    rt.host.wait(co, async move {
+        let stamp = spawn_blocking(move || stat(&path)).await.expect("the work on a blocking thread never panics");
 
-    rt.host.work(&waiting, async move {
-        let stamp = spawn_blocking(move || stat(&path)).await;
-
-        let answer = match stamp {
-            Ok(Ok(stamp)) => Answer::Stamp(stamp),
-            Ok(Err(e)) => Answer::Failed(e.to_string()),
+        match stamp {
+            Ok(stamp) => Answer::Stamp(stamp),
             Err(e) => Answer::Failed(e.to_string()),
-        };
-
-        host.answer(co, answer);
+        }
     });
 
     Ok(None)
