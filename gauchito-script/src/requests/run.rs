@@ -5,7 +5,7 @@ use tokio::io::AsyncWriteExt;
 
 use super::{Answer, failed};
 use crate::ScriptRuntime;
-use crate::api::Text;
+use crate::objects::Text;
 
 // The program and its arguments go as they are, no shell in between. A program that exits with an
 // error still answers, with its code; only one that can't start fails.

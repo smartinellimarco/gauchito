@@ -10,7 +10,7 @@ use super::stamp::LuaStamp;
 use super::worker::worker;
 use super::{Answer, failed, flag};
 use crate::ScriptRuntime;
-use crate::api::LuaBuffer;
+use crate::objects::LuaBuffer;
 
 // With `buffer`, the text comes back as a buffer made on the worker, and never crosses into Lua.
 pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {

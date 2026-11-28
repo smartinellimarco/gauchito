@@ -1,0 +1,180 @@
+use std::rc::Rc;
+
+use mlua::prelude::*;
+
+use gauchito_ui::{Color, CursorShape, Frame, Modifier, Style};
+
+use super::LuaBuffer;
+use crate::Host;
+
+// A frame of the screen, or a region of one. Lua passes plain values, this reads them, and the
+// canvas draws.
+pub(crate) struct LuaFrame {
+    host: Rc<Host>,
+    frame: Frame,
+}
+
+impl LuaFrame {
+    pub(crate) fn new(host: Rc<Host>) -> LuaResult<LuaFrame> {
+        let frame = {
+            let screen = host.screen("frame")?;
+            let (width, height) = screen.size().map_err(LuaError::external)?;
+
+            Frame::new(width, height, screen.clusters())
+        };
+
+        Ok(LuaFrame { host, frame })
+    }
+
+    fn read_shape(name: &str) -> LuaResult<CursorShape> {
+        match name {
+            "block" => Ok(CursorShape::Block),
+            "bar" => Ok(CursorShape::Bar),
+            "underline" => Ok(CursorShape::Underline),
+            _ => Err(LuaError::runtime(format!("unknown cursor shape: {name}"))),
+        }
+    }
+
+    // A color is a name, '#rrggbb' or 0 to 255, and 'reset' is the terminal's.
+    fn read_color(table: &LuaTable, name: &str) -> LuaResult<Option<Color>> {
+        let value: LuaValue = table.get(name)?;
+
+        if value.is_nil() {
+            return Ok(None);
+        }
+
+        if let LuaValue::Integer(n) = value {
+            return match u8::try_from(n) {
+                Ok(index) => Ok(Some(Color::Indexed(index))),
+                Err(_) => Err(LuaError::runtime(format!("{name}: a color index is 0 to 255"))),
+            };
+        }
+
+        let text = value.to_string()?;
+
+        match text.parse() {
+            Ok(color) => Ok(Some(color)),
+            Err(_) => Err(LuaError::runtime(format!("{name}: unknown color {text}"))),
+        }
+    }
+
+    // True adds the modifier, false takes it off, nil leaves the style as it was.
+    fn read_modifier(table: &LuaTable, name: &str, modifier: Modifier, style: Style) -> LuaResult<Style> {
+        let on: Option<bool> = table.get(name)?;
+
+        match on {
+            Some(true) => Ok(style.add_modifier(modifier)),
+            Some(false) => Ok(style.remove_modifier(modifier)),
+            None => Ok(style),
+        }
+    }
+
+    fn read_style(table: &LuaTable) -> LuaResult<Style> {
+        let mut style = Style::new();
+
+        if let Some(fg) = LuaFrame::read_color(table, "fg")? {
+            style = style.fg(fg);
+        }
+
+        if let Some(bg) = LuaFrame::read_color(table, "bg")? {
+            style = style.bg(bg);
+        }
+
+        style = LuaFrame::read_modifier(table, "bold", Modifier::BOLD, style)?;
+        style = LuaFrame::read_modifier(table, "dim", Modifier::DIM, style)?;
+        style = LuaFrame::read_modifier(table, "italic", Modifier::ITALIC, style)?;
+        style = LuaFrame::read_modifier(table, "underline", Modifier::UNDERLINED, style)?;
+        style = LuaFrame::read_modifier(table, "reverse", Modifier::REVERSED, style)?;
+
+        Ok(style)
+    }
+
+    fn read_spans(table: Option<LuaTable>) -> LuaResult<Vec<(usize, usize, Style)>> {
+        let mut spans = Vec::new();
+
+        let Some(table) = table else {
+            return Ok(spans);
+        };
+
+        for span in table.sequence_values::<LuaTable>() {
+            let span = span?;
+            let from: usize = span.get("from")?;
+            let to: usize = span.get("to")?;
+            let style = LuaFrame::read_style(&span.get("style")?)?;
+
+            spans.push((from, to, style));
+        }
+
+        Ok(spans)
+    }
+}
+
+// What `f:line(x, y, buf, n, col, tw, spans, at)` takes, in that order.
+type LineArguments = (u16, u16, LuaUserDataRef<LuaBuffer>, usize, usize, usize, Option<LuaTable>, Option<usize>);
+
+impl LuaUserData for LuaFrame {
+    fn add_fields<F: LuaUserDataFields<Self>>(fields: &mut F) {
+        fields.add_field_method_get("w", |_, this| Ok(this.frame.width()));
+        fields.add_field_method_get("h", |_, this| Ok(this.frame.height()));
+    }
+
+    fn add_methods<M: LuaUserDataMethods<Self>>(methods: &mut M) {
+        methods.add_method_mut("text", |_, this, (x, y, text, style): (u16, u16, String, Option<LuaTable>)| {
+            let mut drawn = Style::default();
+
+            if let Some(style) = style {
+                drawn = LuaFrame::read_style(&style)?;
+            }
+
+            this.frame.text(x, y, &text, drawn);
+
+            Ok(())
+        });
+
+        methods.add_method_mut("line", |_, this, (x, y, buf, n, col, tw, spans, at): LineArguments| {
+            let tw = LuaBuffer::tab_width(tw)?;
+            let spans = LuaFrame::read_spans(spans)?;
+            let buf = buf.0.borrow();
+            let text = buf.text().slice(..);
+
+            let landed = this.frame.line(x, y, &text, n, col, tw, &spans, at);
+
+            Ok(landed)
+        });
+
+        methods.add_method("region", |_, this, (x, y, w, h): (u16, u16, u16, u16)| {
+            let region = this.frame.region(x, y, w, h);
+
+            Ok(LuaFrame { host: this.host.clone(), frame: region })
+        });
+
+        methods.add_method_mut("style", |_, this, style: LuaTable| {
+            let style = LuaFrame::read_style(&style)?;
+
+            this.frame.style(style);
+
+            Ok(())
+        });
+
+        methods.add_method_mut("clear", |_, this, ()| {
+            this.frame.clear();
+
+            Ok(())
+        });
+
+        methods.add_method_mut("cursor", |_, this, (x, y, name): (u16, u16, String)| {
+            let shape = LuaFrame::read_shape(&name)?;
+
+            this.frame.cursor(x, y, shape);
+
+            Ok(())
+        });
+
+        methods.add_method("draw", |_, this, ()| {
+            let mut screen = this.host.screen.borrow_mut();
+            let screen = screen.as_mut().expect("a frame is made only once there is a screen");
+
+            this.frame.draw(screen.as_mut()).map_err(LuaError::external)
+        });
+    }
+}

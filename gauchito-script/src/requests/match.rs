@@ -5,7 +5,7 @@ use gauchito_core::fuzzy;
 use super::worker::{answer_later, cancellable};
 use super::{Answer, failed};
 use crate::ScriptRuntime;
-use crate::api::LuaMatcher;
+use crate::objects::LuaMatcher;
 
 pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
     let matcher: LuaUserDataRef<LuaMatcher> = request.get(2)?;

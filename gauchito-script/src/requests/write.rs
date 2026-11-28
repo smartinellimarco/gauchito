@@ -8,7 +8,7 @@ use super::stamp::{stamp_answer, stamp_of};
 use super::worker::worker;
 use super::{Answer, failed, flag};
 use crate::ScriptRuntime;
-use crate::api::Text;
+use crate::objects::Text;
 
 // Never cancelled: stopping halfway is the half-written file this exists to prevent.
 pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
