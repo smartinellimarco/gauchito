@@ -52,3 +52,29 @@ fn read_tells_a_missing_file_and_a_directory_apart() {
 
     assert_eq!(folder.to_string(), "is not a file");
 }
+
+#[test]
+fn a_chain_of_symlinks_resolves_to_the_file_at_its_end() {
+    let dir = dir("chain-resolve");
+    let file = dir.join("file.txt");
+    let near = dir.join("near.txt");
+    let far = dir.join("far.txt");
+
+    fs::write(&file, "x").unwrap();
+    std::os::unix::fs::symlink("file.txt", &near).unwrap();
+    std::os::unix::fs::symlink(&near, &far).unwrap();
+
+    assert_eq!(resolve(&far).unwrap(), fs::canonicalize(&file).unwrap());
+}
+
+#[test]
+fn a_symlink_that_loops_is_an_error() {
+    let dir = dir("loop-resolve");
+    let a = dir.join("a.txt");
+    let b = dir.join("b.txt");
+
+    std::os::unix::fs::symlink(&b, &a).unwrap();
+    std::os::unix::fs::symlink(&a, &b).unwrap();
+
+    assert!(resolve(&a).is_err());
+}
