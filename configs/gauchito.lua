@@ -1441,11 +1441,21 @@ local function matches(regex, from_pos, to_pos)
     return spans or {}, err
 end
 
--- A mark keeps from and to; `data` says the range faced backward.
+-- A mark keeps from and to; `data` says whether the range faced backward and the column of its
+-- cursor. A jump whose text was deleted lands on that column of the line where the text was, as
+-- Vim keeps a jump in deleted lines on the first line after them.
 function jumplist.ranges(j)
+    local buf = j.doc.buf
     local rs = {}
-    for i, m in ipairs(j.doc.buf:marks(JUMPS, j.ids)) do
-        rs[i] = m.data and range(m.to, m.from) or range(m.from, m.to)
+    for i, m in ipairs(buf:marks(JUMPS, j.ids)) do
+        if m.from == m.to and m.data.wide then
+            local pos = buf:byte_of(buf:line_at(m.from), m.data.col, j.doc.tw)
+            rs[i] = range(pos, pos)
+        elseif m.data.backward then
+            rs[i] = range(m.to, m.from)
+        else
+            rs[i] = range(m.from, m.to)
+        end
     end
     return rs
 end
@@ -1475,9 +1485,15 @@ function jumplist.push()
         old.doc.buf:unmark(JUMPS, old.ids)
         fell = fell + 1
     end
+    local buf = doc.buf
     local marks = {}
     for i, r in ipairs(doc.sel.ranges) do
-        marks[i] = { from = from(r), to = to(r), data = r.anchor > r.head }
+        local data = {
+            backward = r.anchor > r.head,
+            wide = to(r) > from(r),
+            col = buf:col_of(cursor(buf, r), doc.tw),
+        }
+        marks[i] = { from = from(r), to = to(r), data = data }
     end
     table.insert(list, { doc = doc, ids = doc.buf:mark(JUMPS, marks), primary = doc.sel.primary })
     jumplist.current = #list
