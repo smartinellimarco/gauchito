@@ -565,16 +565,6 @@ do
         return spans
     end
 
-    -- A batch made outside `edit`, like a reload, as a node of its own; `before` and `primary` are the
-    -- selection from before it.
-    function History:take(version, before, primary)
-        self:commit()
-        local r = self.sel.ranges[self.sel.primary]
-        local at = self.buf:mark(self.ns, { { from = r.head, to = r.head, gravity = { 'left', 'right' } } })[1]
-        self.open = { before = before, primary = primary, versions = { version }, at = at }
-        self:commit()
-    end
-
     -- Where the last edit of the node you stand on ended, or nil at the root.
     function History:last_edit()
         local node = self.nodes[self.at]
@@ -1143,7 +1133,7 @@ end
 -- The file a buffer came from: its path, its stamp when it was last read or written (false for a
 -- file that isn't there yet), and the buffer's version then. With these the four states of the
 -- book's Files chapter fall out: modified is the version moving, and a change on disk is the stamp.
--- Opening, saving and reloading never copy the text into Lua.
+-- Opening and saving never copy the text into Lua.
 local File = {}
 do
     File.__index = File
@@ -1177,16 +1167,6 @@ do
         local stamp, err = coroutine.yield(request)
         if not stamp then return nil, err end
         self.path, self.stamp, self.saved = path, stamp, version
-        return true
-    end
-
-    -- Takes in what is on disk through the edits that differ, so positions on text that didn't
-    -- change stay on it.
-    function File:reload()
-        local new, stamp = coroutine.yield({ 'read', self.path, buffer = true })
-        if not new then return nil, stamp end
-        self.buf:replace(new)
-        self.stamp, self.saved = stamp, self.buf.version
         return true
     end
 end
@@ -1469,18 +1449,6 @@ local function unsaved()
     return names
 end
 
-local function close(d)
-    for i, other in ipairs(docs) do
-        if other == d then table.remove(docs, i) end
-    end
-    jumplist.forget(d)
-    if #docs == 0 then new_doc(File.new(gauchito.buf.new('\n'))) end
-    if doc == d then
-        doc = nil
-        focus(docs[#docs])
-    end
-end
-
 -- Helix trims on write when trim-trailing-whitespace and trim-final-newlines are on.
 local function trim(d)
     local buf, changes = d.buf, {}
@@ -1527,19 +1495,6 @@ local function write(d, path, force)
     end
     local shown = unit == 1 and tostring(size) or string.format('%.1f', size)
     return string.format("'%s' written, %dL %s%s", d.name, buf:line_count(), shown, units[unit])
-end
-
--- A reload that changes the text is a step of its own, as Document::reload appends it to the
--- history, and what it reads is what is on disk.
-local function reload(d)
-    if not d.file.path then return nil, 'cannot reload scratch buffer' end
-    d.history:commit()
-    local version, ranges, primary = d.buf.version, d.sel.ranges, d.sel.primary
-    local ok, err = d.file:reload()
-    if not ok then return nil, err end
-    if d.buf.version ~= version then d.history:take(d.buf.version, ranges, primary) end
-    d.history:mark_saved()
-    return true
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -4522,11 +4477,10 @@ local function quit_all(force)
     quit = true
 end
 
-local function write_cmd(args, force, then_close)
+local function write_cmd(args, force)
     local message, err = write(doc, args[1], force)
     if not message then return fail(err) end
     notify(message)
-    if then_close then close(doc) end
     return true
 end
 
@@ -4543,53 +4497,8 @@ local function write_all(force)
     return true
 end
 
-typable('exit', {}, 'Close the current view.', function() quit_all(false) end)
-typable('exit!', {}, 'Force close the current view, ignoring unsaved changes.', function() quit_all(true) end)
 typable('quit', { 'q' }, 'Close the current view.', function() quit_all(false) end)
 typable('quit!', { 'q!' }, 'Force close the current view, ignoring unsaved changes.', function() quit_all(true) end)
-typable('open', { 'o', 'edit', 'e' }, 'Open a file from disk into the current view.', function(args)
-    if #args == 0 then return file_picker('.') end
-    for _, path in ipairs(args) do
-        open_at(path)
-    end
-end)
-typable('buffer-close', { 'bc', 'bclose' }, 'Close the current buffer.', function()
-    if modified(doc) then return fail('cannot close buffer: unsaved changes') end
-    close(doc)
-end)
-typable(
-    'buffer-close!',
-    { 'bc!', 'bclose!' },
-    'Close the current buffer forcefully, ignoring unsaved changes.',
-    function() close(doc) end
-)
-typable('buffer-close-others', { 'bco', 'bcloseother' }, 'Close all buffers but the currently focused one.', function()
-    for i = #docs, 1, -1 do
-        if docs[i] ~= doc and not modified(docs[i]) then jumplist.forget(table.remove(docs, i)) end
-    end
-end)
-typable('buffer-close-all', { 'bca', 'bcloseall' }, 'Close all buffers without quitting.', function()
-    if #unsaved() > 0 then return fail('cannot close buffers: unsaved changes') end
-    local all = {}
-    for _, d in ipairs(docs) do
-        table.insert(all, d)
-    end
-    for _, d in ipairs(all) do
-        close(d)
-    end
-end)
-typable(
-    'buffer-next',
-    { 'bn', 'bnext' },
-    'Goto next buffer.',
-    function() commands.goto_next_buffer.fn({ count = 1 }) end
-)
-typable(
-    'buffer-previous',
-    { 'bp', 'bprev' },
-    'Goto previous buffer.',
-    function() commands.goto_previous_buffer.fn({ count = 1 }) end
-)
 typable(
     'write',
     { 'w' },
@@ -4601,42 +4510,6 @@ typable(
     { 'w!' },
     'Force write changes to disk creating necessary subdirectories. Accepts an optional path (:write! some/path.txt)',
     function(args) write_cmd(args, true) end
-)
-typable(
-    'write-buffer-close',
-    { 'wbc' },
-    'Write changes to disk and closes the buffer. Accepts an optional path (:write-buffer-close some/path.txt)',
-    function(args) write_cmd(args, false, true) end
-)
-typable('new', { 'n' }, 'Create a new scratch buffer.', function() focus(new_doc(File.new(gauchito.buf.new('\n')))) end)
-typable(
-    'indent-style',
-    {},
-    "Set the indentation style for editing. ('t' for tabs or 1-16 for number of spaces.)",
-    function(args)
-        local arg = args[1]
-        if not arg then return notify(doc.unit == '\t' and 'tabs' or (#doc.unit .. ' spaces')) end
-        local spaces = math.tointeger(tonumber(arg))
-        if arg == 't' or arg == 'tabs' then
-            doc.unit = '\t'
-        elseif spaces then
-            doc.unit = string.rep(' ', spaces)
-        else
-            fail('invalid indent style')
-        end
-    end
-)
-typable(
-    'earlier',
-    { 'ear' },
-    'Jump back to an earlier point in edit history. Accepts a number of steps or a time span.',
-    function(args) jump_history(History.earlier, tonumber(args[1]) or 1, 'Already at oldest change') end
-)
-typable(
-    'later',
-    { 'lat' },
-    'Jump to a later point in edit history. Accepts a number of steps or a time span.',
-    function(args) jump_history(History.later, tonumber(args[1]) or 1, 'Already at newest change') end
 )
 typable(
     'write-quit',
@@ -4675,168 +4548,6 @@ typable(
 )
 typable('quit-all', { 'qa' }, 'Close all views.', function() quit_all(false) end)
 typable('quit-all!', { 'qa!' }, 'Force close all views ignoring unsaved changes.', function() quit_all(true) end)
-typable(
-    'yank-join',
-    {},
-    'Yank joined selections. A separator can be provided as first argument. Default value is newline.',
-    function(args) write_register('"', { table.concat(fragments(), args[1] or doc.newline) }) end
-)
-typable(
-    'clipboard-yank',
-    {},
-    'Yank main selection into system clipboard.',
-    function() write_register('+', { fragment(doc.sel.ranges[doc.sel.primary]) }) end
-)
-typable(
-    'clipboard-yank-join',
-    {},
-    'Yank joined selections into system clipboard. A separator can be provided as first argument. Default value is newline.',
-    function(args) write_register('+', { table.concat(fragments(), args[1] or doc.newline) }) end
-)
-typable(
-    'clipboard-paste-after',
-    {},
-    'Paste system clipboard after selections.',
-    function() paste({ count = 1 }, false, read_register('+')) end
-)
-typable(
-    'clipboard-paste-before',
-    {},
-    'Paste system clipboard before selections.',
-    function() paste({ count = 1 }, true, read_register('+')) end
-)
-typable(
-    'clipboard-paste-replace',
-    {},
-    'Replace selections with content of system clipboard.',
-    function() replace_with(read_register('+'), 1) end
-)
-typable('change-current-directory', { 'cd' }, 'Change the current working directory.', function(args)
-    local dir = args[1] or '~'
-    local out = coroutine.yield({ 'run', 'sh', '-c', 'cd ' .. dir .. ' && pwd', cwd = cwd })
-    if not out or out.code ~= 0 then return fail('cd: ' .. dir .. ': No such file or directory') end
-    cwd = out.stdout:gsub('\n$', '')
-    cwd_name = cwd:match('[^/]+$') or cwd
-    notify('Current working directory is now ' .. cwd)
-end)
-typable('show-directory', { 'pwd' }, 'Show the current working directory.', function() notify(cwd) end)
-typable('character-info', { 'char' }, 'Get info about the character under the primary cursor.', function()
-    local buf = doc.buf
-    local c = cursor(buf, doc.sel.ranges[doc.sel.primary])
-    local g = buf:slice(c, buf:right(c))
-    local codes = {}
-    for _, code in utf8.codes(g) do
-        table.insert(codes, string.format('U+%04x', code))
-    end
-    local bytes = {}
-    for i = 1, #g do
-        table.insert(bytes, string.format('%02x', g:byte(i)))
-    end
-    local printable = g == '\n' and '\\n' or g == '\t' and '\\t' or g
-    if #g == 1 then
-        notify(string.format('"%s" (%s) Dec %d Hex %s', printable, codes[1], g:byte(), bytes[1]))
-    else
-        notify(string.format('"%s" (%s) Hex %s', printable, table.concat(codes, ' '), table.concat(bytes, ' ')))
-    end
-end)
-typable('reload', { 'rl' }, 'Discard changes and reload from the source file.', function()
-    local ok, err = reload(doc)
-    if not ok then fail(err) end
-end)
-typable('reload-all', { 'rla' }, 'Discard changes and reload all documents from the source files.', function()
-    for _, d in ipairs(docs) do
-        if d.file.path then reload(d) end
-    end
-end)
-typable('update', { 'u' }, 'Write changes only if the file has been modified.', function()
-    if modified(doc) then write_cmd({}, false) end
-end)
-typable('goto', { 'g' }, 'Goto line number.', function(args)
-    local n = tonumber(args[1])
-    if n then goto_line({ count = n, has_count = true }, false) end
-end)
-typable('sort', {}, 'Sort ranges in selection.', function(args)
-    if #doc.sel.ranges == 1 then
-        return fail("'sort': Sorting requires multiple selections. Hint: split selection first")
-    end
-    local values = fragments()
-    table.sort(values)
-    if args[1] == '-r' or args[1] == '--reverse' then
-        local reversed = {}
-        for i = #values, 1, -1 do
-            table.insert(reversed, values[i])
-        end
-        values = reversed
-    end
-    replace_each(function(_, i) return values[i] end)
-end)
-typable('insert-output', {}, 'Run shell command, inserting output before each selection.', function(args)
-    queue, replaying = {}, {}
-    local output, err = shell(table.concat(args, ' '))
-    if not output then return fail(err) end
-    local changes = {}
-    for i, r in ipairs(doc.sel.ranges) do
-        changes[i] = { from(r), from(r), output }
-    end
-    edit(changes)
-end)
-typable('append-output', {}, 'Run shell command, appending output after each selection.', function(args)
-    local output, err = shell(table.concat(args, ' '))
-    if not output then return fail(err) end
-    local changes = {}
-    for i, r in ipairs(doc.sel.ranges) do
-        changes[i] = { to(r), to(r), output }
-    end
-    edit(changes)
-end)
-typable('pipe', { '|' }, 'Pipe each selection to the shell command.', function(args)
-    local cmd = table.concat(args, ' ')
-    local outputs = {}
-    for i, r in ipairs(doc.sel.ranges) do
-        local output, err = shell(cmd, fragment(r))
-        if not output then return fail(err) end
-        outputs[i] = output
-    end
-    replace_each(function(_, i) return outputs[i] end)
-end)
-typable('pipe-to', {}, 'Pipe each selection to the shell command, ignoring output.', function(args)
-    for _, r in ipairs(doc.sel.ranges) do
-        shell(table.concat(args, ' '), fragment(r))
-    end
-end)
-typable('run-shell-command', { 'sh', '!' }, 'Run a shell command', function(args)
-    local output, err = shell(table.concat(args, ' '))
-    if not output then return fail(err) end
-    notify(output:gsub('\n$', ''):gsub('\n', ' '))
-end)
-typable('clear-register', {}, 'Clear given register. If no argument is provided, clear all registers.', function(args)
-    if args[1] then
-        registers[args[1]] = nil
-    else
-        registers = {}
-    end
-end)
-typable('redraw', {}, 'Clear and re-render the whole UI', function() end)
-typable('move', { 'mv' }, 'Move the current buffer and its corresponding file to a different path', function(args)
-    local target = args[1]
-    if not target or not doc.file.path then return fail('move needs a path') end
-    local out = coroutine.yield({ 'run', 'mv', doc.file.path, target, cwd = cwd })
-    if not out or out.code ~= 0 then return fail(out and out.stderr or 'mv failed') end
-    doc.file.path, doc.name = relative(target), relative(target)
-    doc.file.stamp = coroutine.yield({ 'stat', doc.file.path })
-end)
-typable('read', { 'r' }, 'Load a file into buffer', function(args)
-    if not args[1] then return fail('read needs a path') end
-    local bytes, err = coroutine.yield({ 'read', args[1] })
-    if not bytes then return fail(err) end
-    local changes = {}
-    for i, r in ipairs(doc.sel.ranges) do
-        changes[i] = { from(r), from(r), bytes }
-    end
-    edit(changes)
-end)
-typable('echo', {}, 'Prints the given arguments to the statusline.', function(args) notify(table.concat(args, ' ')) end)
-typable('noop', {}, 'Does nothing.', function() end)
 
 local function run_typed(line)
     local args = {}
@@ -4845,7 +4556,6 @@ local function run_typed(line)
     end
     local name = table.remove(args, 1)
     if not name then return end
-    if tonumber(name) then return goto_line({ count = tonumber(name), has_count = true }, mode == 'select') end
     local t = typed[name]
     if not t then return fail("no such command: '" .. name .. "'") end
     t.fn(args)
