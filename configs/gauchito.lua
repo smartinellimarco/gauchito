@@ -174,12 +174,11 @@ do
     end
 end
 
--- A line of text edited with readline's keys, after a `label`. It is fed one key at a time and says
--- when the line is accepted or cancelled.
+-- A line of text after a `label`, edited with insert mode's keys. It is fed one key at a time and
+-- says when the line is accepted or cancelled.
 --
--- `history` is a list the prompt reads with up and down and adds an accepted line to.
--- `complete(text)` gives what tab cycles through, put in place of the last word, and
--- `change(text)` runs on every edit.
+-- `complete(text)` gives what the menu offers for the last word, chosen and taken with the keys of
+-- the completion menu, and `change(text)` runs on every edit.
 local Prompt = {}
 do
     Prompt.__index = Prompt
@@ -190,112 +189,79 @@ do
             label = opts.label or '',
             text = text,
             pos = #text,
-            history = opts.history or {},
             complete = opts.complete,
             change = opts.change,
         }, Prompt)
-        p.hist = #p.history + 1
-        p.completions = p.complete and p.complete(p.text) or nil
+        p:offer()
         return p
     end
 
     local function back(text, pos) return utf8.offset(text, -1, pos + 1) - 1 end
-    local function forward(text, pos) return utf8.offset(text, 2, pos + 1) - 1 end
+
+    local function last_word(text) return text:match('(%S*)$') end
+
+    -- The menu for the text as it is: nothing on an empty line, and never the word already typed.
+    function Prompt:offer()
+        self.completions, self.choice, self.offset = {}, 1, 0
+        if not self.complete or self.text == '' then return end
+
+        local word = last_word(self.text)
+        for _, item in ipairs(self.complete(self.text)) do
+            if item ~= word then table.insert(self.completions, item) end
+        end
+    end
 
     function Prompt:edit(text, pos)
-        self.text, self.pos, self.choice = text, pos, nil
+        self.text, self.pos = text, pos
         if self.change then self.change(text) end
+        self:offer()
     end
 
-    function Prompt:browse(dir)
-        local at = self.hist + dir
-        if self.history[at] or at == #self.history + 1 then
-            self.hist = at
-            local text = self.history[at] or ''
-            self:edit(text, #text)
-        end
-    end
-
-    function Prompt:cycle(dir)
-        local list = self.completions or {}
-        if #list == 0 then return end
-        local choice = ((self.choice or 0) + dir - 1) % #list + 1
-        local text = (self.text:match('^(.*%s)') or '') .. list[choice]
-        self.text, self.pos, self.choice = text, #text, choice
+    -- The chosen item in place of the last word.
+    function Prompt:take()
+        local item = self.completions[self.choice]
+        local text = self.text:sub(1, #self.text - #last_word(self.text)) .. item
+        self.text, self.pos = text, #text
         if self.change then self.change(text) end
+        self.completions = {}
     end
-
-    local KEYS = {
-        ['C-c'] = 'cancel',
-        ret = 'accept',
-        backspace = 'delete_back',
-        ['C-h'] = 'delete_back',
-        ['C-w'] = 'delete_word',
-        ['A-backspace'] = 'delete_word',
-        ['C-u'] = 'delete_start',
-        ['C-k'] = 'delete_end',
-        left = 'left',
-        ['C-b'] = 'left',
-        right = 'right',
-        ['C-f'] = 'right',
-        home = 'start',
-        ['C-a'] = 'start',
-        ['end'] = 'end',
-        ['C-e'] = 'end',
-        up = 'older',
-        ['C-p'] = 'older',
-        down = 'newer',
-        ['C-n'] = 'newer',
-        tab = 'next',
-        ['S-tab'] = 'previous',
-    }
-
-    local ACTIONS = {
-        delete_back = function(p)
-            if p.pos > 0 then
-                local start = back(p.text, p.pos)
-                p:edit(p.text:sub(1, start) .. p.text:sub(p.pos + 1), start)
-            end
-        end,
-        delete_word = function(p)
-            local start = p.text:sub(1, p.pos):find('[^%s]*%s*$') - 1
-            p:edit(p.text:sub(1, start) .. p.text:sub(p.pos + 1), start)
-        end,
-        delete_start = function(p) p:edit(p.text:sub(p.pos + 1), 0) end,
-        delete_end = function(p) p:edit(p.text:sub(1, p.pos), p.pos) end,
-        left = function(p)
-            if p.pos > 0 then p.pos = back(p.text, p.pos) end
-        end,
-        right = function(p)
-            if p.pos < #p.text then p.pos = forward(p.text, p.pos) end
-        end,
-        start = function(p) p.pos = 0 end,
-        ['end'] = function(p) p.pos = #p.text end,
-        older = function(p) p:browse(-1) end,
-        newer = function(p) p:browse(1) end,
-        next = function(p) p:cycle(1) end,
-        previous = function(p) p:cycle(-1) end,
-    }
 
     function Prompt:feed(key)
-        local action = KEYS[keymap.name(key)]
-        if action == 'cancel' then return 'cancel' end
-        if action == 'accept' then
-            if self.text ~= '' then table.insert(self.history, self.text) end
-            return 'accept'
-        end
-        if action then
-            ACTIONS[action](self)
+        local name = keymap.name(key)
+        local count = #self.completions
+
+        if name == 'C-c' then return 'cancel' end
+        if name == 'ret' then return 'accept' end
+
+        if count > 0 and name == 'C-n' then
+            self.choice = self.choice % count + 1
+        elseif count > 0 and name == 'C-p' then
+            self.choice = (self.choice - 2) % count + 1
+        elseif count > 0 and name == 'C-f' then
+            self:take()
+        elseif count > 0 and name == 'C-e' then
+            self.completions = {}
+        elseif name == 'backspace' and self.pos > 0 then
+            local start = back(self.text, self.pos)
+            self:edit(self.text:sub(1, start) .. self.text:sub(self.pos + 1), start)
+        elseif name == 'C-w' then
+            local start = self.text:sub(1, self.pos):find('[^%s]*%s*$') - 1
+            self:edit(self.text:sub(1, start) .. self.text:sub(self.pos + 1), start)
         elseif key.ch and not key.ctrl and not key.alt then
             self:edit(self.text:sub(1, self.pos) .. key.ch .. self.text:sub(self.pos + 1), self.pos + #key.ch)
         end
-        self.completions = self.complete and self.complete(self.text) or nil
     end
 
     -- Into row 0 of `f`, across it, in `style`. Answers the cell of the cursor.
     function Prompt:draw(f, style)
         ui.bar(f, 0, self.label .. self.text, nil, style)
         return gauchito.width(self.label) + gauchito.width(self.text:sub(1, self.pos)), 0
+    end
+
+    -- Where the last word starts on screen, for the menu to sit under it.
+    function Prompt:word_x()
+        local before = self.text:sub(1, #self.text - #last_word(self.text))
+        return gauchito.width(self.label) + gauchito.width(before)
     end
 end
 
@@ -1144,7 +1110,6 @@ local cwd, cwd_name = '.', '.'
 local jumplist = { list = {}, current = 0, capacity = 30 }
 -- Jumps are marks, so they stay on their text through any edit.
 local JUMPS = gauchito.ns()
-local histories = {}
 local screen = { width = 80, height = 22 }
 -- Where the text starts on screen, past the gutter, for the mouse.
 local text_left = 0
@@ -1570,16 +1535,16 @@ local function put(f, x, y, text, marked)
     f:text(x, y, text, marked and SELECTED or nil)
 end
 
--- Bottom right, above the statusline when it fits, like helix-term/src/ui/info.rs.
-local function infobox(f, title, items, text_width)
+-- Bottom right, above row `bottom` when it fits, like helix-term/src/ui/info.rs.
+local function infobox(f, title, items, text_width, bottom)
     local kw, tw = 0, 0
     for _, item in ipairs(items) do
         kw = math.max(kw, width(item[1]))
         tw = math.max(tw, width(item[2]))
     end
     local w = math.min((text_width or kw + 2 + tw) + 4, f.w)
-    local y = math.max(f.h - #items - 4, 0)
-    local inner = ui.box(f:region(f.w - w, y, w, math.min(#items + 2, f.h - y)), title)
+    local y = math.max(bottom - #items - 2, 0)
+    local inner = ui.box(f:region(f.w - w, y, w, math.min(#items + 2, bottom - y)), title)
     for i = 1, inner.h do
         inner:text(1, i - 1, pad(items[i][1], kw) .. '  ' .. items[i][2])
     end
@@ -1587,47 +1552,61 @@ end
 
 local function cursor_shape() return mode == 'insert' and INSERT_CURSOR or 'block' end
 
--- Completion as blink.cmp was set up in the old ~/.config/nvim: the words of every open buffer and
--- the paths of a folder, in a rounded menu under the cursor with each item's kind.
-local completion = { open = false, items = {}, hits = {}, choice = 1, offset = 0 }
-
+-- A menu as blink.cmp draws it in the old ~/.config/nvim: rounded, its left edge on cell `x`, under
+-- row `y` or over it when there is no room, ten rows at most. An item is { label, kind, positions },
+-- the kind with its icon after the labels and `positions` the bytes of the label that matched.
+-- Answers the offset, for the next draw to keep.
+local draw_menu
 do
     -- blink.cmp's default kind_icons.
     local ICONS = { Text = '󰉿', File = '󰈔', Folder = '󰉋' }
     -- blink.cmp's menu.max_height.
     local MAX_HEIGHT = 10
 
-    local function draw_item(r, item, hit, chosen, label_width)
+    local function kind_of(item) return ICONS[item.kind] .. ' ' .. item.kind end
+
+    local function draw_item(r, item, chosen, label_width)
         local style = chosen and SELECTED or nil
         r:text(0, 0, string.rep(' ', r.w), style)
         r:text(1, 0, item.label, style)
-        for _, p in ipairs(hit.positions) do
+        for _, p in ipairs(item.positions or {}) do
             local x = 1 + width(item.label:sub(1, p))
             r:text(x, 0, item.label:match(utf8.charpattern, p + 1), { bold = true })
         end
-        r:text(2 + label_width, 0, ICONS[item.kind] .. ' ' .. item.kind, style)
+        if item.kind then r:text(2 + label_width, 0, kind_of(item), style) end
     end
 
-    -- The menu with its left edge on the cursor, as blink's align_to = 'cursor'.
-    function completion.draw(f, cx, cy)
-        local hits = completion.hits
-        if not completion.open then return end
-
+    function draw_menu(f, x, y, items, choice, offset)
         local label_width, kind_width = 0, 0
-        for _, hit in ipairs(hits) do
-            local item = completion.items[hit.index]
+        for _, item in ipairs(items) do
             label_width = math.max(label_width, width(item.label))
-            kind_width = math.max(kind_width, width(ICONS[item.kind] .. ' ' .. item.kind))
+            if item.kind then kind_width = math.max(kind_width, width(kind_of(item)) + 1) end
         end
 
-        local inner = 1 + label_width + 1 + kind_width + 1
-        local h = math.min(#hits, MAX_HEIGHT)
-        local menu = ui.box(ui.popup(f, cx - 1, cy, inner + 2, h + 2))
+        local inner = 1 + label_width + 1 + kind_width
+        local h = math.min(#items, MAX_HEIGHT)
+        local box = ui.box(ui.popup(f, x - 1, y, inner + 2, h + 2))
 
-        completion.offset = ui.list(menu, #hits, completion.choice, completion.offset, function(r, i, chosen)
-            draw_item(r, completion.items[hits[i].index], hits[i], chosen, label_width)
-        end)
+        local function row(r, i, chosen) draw_item(r, items[i], chosen, label_width) end
+
+        return ui.list(box, #items, choice, offset, row)
     end
+end
+
+-- Completion as blink.cmp was set up in the old ~/.config/nvim: the words of every open buffer and
+-- the paths of a folder, with the menu's left edge on the cursor, as blink's align_to = 'cursor'.
+local completion = { open = false, items = {}, hits = {}, choice = 1, offset = 0 }
+
+function completion.draw(f, cx, cy)
+    if not completion.open then return end
+
+    local shown = {}
+    for i, hit in ipairs(completion.hits) do
+        local item = completion.items[hit.index]
+        shown[i] = { label = item.label, kind = item.kind, positions = hit.positions }
+    end
+
+    completion.offset = draw_menu(f, cx, cy, shown, completion.choice, completion.offset)
 end
 
 -- What a range paints: a cursor on a line break covers it, so `f:line` paints the cell after the
@@ -1709,7 +1688,7 @@ local function draw_text(f, d, gutter, primary_cursor)
     })
 end
 
-local function statusline(f, d, primary_cursor)
+local function statusline(f, d, primary_cursor, y)
     local buf = d.buf
     local line = buf:line_at(primary_cursor)
     local col = graphemes(buf, buf:bol(line), primary_cursor) + 1
@@ -1724,7 +1703,9 @@ local function statusline(f, d, primary_cursor)
         .. ' '
         .. (modified(d) and '[+]' or '   ')
     local right = string.format(' %d%% %d:%d ', (line + 1) * 100 // buf:line_count(), line + 1, col)
-    ui.bar(f, f.h - 2, left, right)
+    if recording then right = ' [@]' .. right end
+    if pending then right = ' ' .. pending.keys .. right end
+    ui.bar(f, y, left, right)
 end
 
 local function draw_preview(f, shown)
@@ -1744,9 +1725,8 @@ local function draw_preview(f, shown)
     end
 end
 
-local function draw_picker(f)
+local function draw_picker(f, h)
     local p = picking
-    local h = f.h - 2
     local preview = f.w >= 72 and p.preview
     local lw = preview and f.w // 2 or f.w
     local cx, cy = p:draw(ui.box(f:region(0, 0, lw, h)), SELECTED)
@@ -1759,60 +1739,51 @@ local function draw_picker(f)
     return cx + 1, cy + 1
 end
 
+-- On the last row, with its menu over it under the word being completed.
 local function draw_prompt(f)
     local p = prompting
-    local list = p.completions or {}
     local y = f.h - 1
-    -- Columns at least 30 wide and a doc box 90 wide, like helix-term/src/ui/prompt.rs.
-    if #list > 0 then
-        local widest = 30
-        for _, item in ipairs(list) do
-            widest = math.max(widest, width(item))
+    local cx = p:draw(f:region(0, y, f.w, 1))
+
+    if #p.completions > 0 then
+        local items = {}
+        for i, name in ipairs(p.completions) do
+            items[i] = { label = name }
         end
-        local cols = math.max(f.w // widest, 1)
-        local cw = (f.w - cols) // cols
-        local lines = math.min(math.ceil(#list / cols), 10, f.h - 1)
-        f:region(0, y - lines, f.w, lines):clear()
-        for i, item in ipairs(list) do
-            local col, row = (i - 1) // lines, (i - 1) % lines
-            if col >= cols then break end
-            put(f, col * (cw + 1), y - lines + row, item, i == p.choice)
-        end
-        y = y - lines
+        p.offset = draw_menu(f, p:word_x(), y, items, p.choice, p.offset)
     end
-    if p.doc and #p.doc > 0 and y - #p.doc - 2 >= 0 then
-        local inner = ui.box(f:region(0, y - #p.doc - 2, math.min(90, f.w), #p.doc + 2))
-        for i, line in ipairs(p.doc) do
-            inner:text(1, i - 1, line)
-        end
-    end
-    local cx = p:draw(f:region(0, f.h - 1, f.w, 1))
-    return cx, f.h - 1
+
+    return cx, y
 end
 
+-- The last row is there only while the command line or a message needs it, as nvim's
+-- cmdheight = 0; the statusline sits on the row above it, or on the last one.
 local function render()
     local f = gauchito.frame()
     local d = doc
     local gutter = 3 + digits(d.buf)
+
+    local bar = f.h - 1
+    if prompting or status then bar = f.h - 2 end
+
     text_left = gutter
-    screen.width, screen.height = math.max(f.w - gutter, 1), math.max(f.h - 2, 1)
+    screen.width, screen.height = math.max(f.w - gutter, 1), math.max(bar, 1)
     follow_cursor()
+
     local primary = cursor(d.buf, d.sel.ranges[d.sel.primary])
     local cx, cy
     if not picking then
         cx, cy = draw_text(f:region(0, 0, f.w, screen.height), d, gutter, primary)
     end
-    statusline(f, d, primary)
+
+    statusline(f, d, primary, bar)
     if mode == 'insert' and cx then completion.draw(f, cx, cy) end
-    if status then put(f, 0, f.h - 1, status.text) end
-    if recording then put(f, f.w - 3, f.h - 1, '[@]') end
-    if pending then
-        if pending.info then infobox(f, pending.info.title, pending.info.items, pending.info.width) end
-        put(f, f.w - 15, f.h - 1, pending.keys)
-    end
+    if status and not prompting then put(f, 0, f.h - 1, status.text) end
+    if pending and pending.info then infobox(f, pending.info.title, pending.info.items, pending.info.width, bar) end
+
     local shape = cursor_shape()
     if picking then
-        cx, cy = draw_picker(f)
+        cx, cy = draw_picker(f, bar)
         shape = 'bar'
     end
     if prompting then
@@ -1878,17 +1849,14 @@ end
 
 local function prompt(label, opts)
     opts = opts or {}
-    histories[label] = histories[label] or {}
     local p = Prompt.new({
         label = label,
         text = opts.text,
-        history = histories[label],
         complete = opts.complete,
         change = opts.change,
     })
     prompting = p
     while true do
-        p.doc = opts.doc and opts.doc(p.text) or nil
         local done = p:feed(next_key())
         if done == 'cancel' or quit then
             prompting = nil
@@ -3713,17 +3681,7 @@ local function command_names(text)
 end
 
 command('command_mode', 'Enter command mode', function()
-    local line = prompt(':', {
-        complete = command_names,
-        doc = function(text)
-            local name = text:match('^(%S+)')
-            local t = name and typed[name]
-            if not t then return nil end
-            local lines = { t.doc }
-            if #t.aliases > 0 then table.insert(lines, 'Aliases: ' .. table.concat(t.aliases, ', ')) end
-            return lines
-        end,
-    })
+    local line = prompt(':', { complete = command_names })
     if line then run_typed(line) end
 end)
 
