@@ -200,15 +200,11 @@ do
 
     local function last_word(text) return text:match('(%S*)$') end
 
-    -- The menu for the text as it is: nothing on an empty line, and never the word already typed.
+    -- The menu for the text as it is, nothing on an empty line.
     function Prompt:offer()
         self.completions, self.choice, self.offset = {}, 1, 0
         if not self.complete or self.text == '' then return end
-
-        local word = last_word(self.text)
-        for _, item in ipairs(self.complete(self.text)) do
-            if item ~= word then table.insert(self.completions, item) end
-        end
+        self.completions = self.complete(self.text)
     end
 
     function Prompt:edit(text, pos)
@@ -3197,14 +3193,9 @@ do
         local query = doc.buf:slice(ctx.from, ctx.cursor)
         local hits = coroutine.yield({ 'match', completion.matcher, query, MAX_ITEMS })
 
-        local shown = {}
-        for _, hit in ipairs(hits) do
-            if completion.items[hit.index].label ~= query then table.insert(shown, hit) end
-        end
-
-        completion.hits = shown
+        completion.hits = hits
         completion.choice, completion.offset = 1, 0
-        completion.open = #shown > 0
+        completion.open = #hits > 0
     end
 
     local function step(buf, pos, count, forward)
