@@ -237,7 +237,7 @@ do
             self.choice = self.choice % count + 1
         elseif count > 0 and name == 'C-p' then
             self.choice = (self.choice - 2) % count + 1
-        elseif count > 0 and name == 'C-f' then
+        elseif count > 0 and name == 'C-y' then
             self:take()
         elseif count > 0 and name == 'C-e' then
             self.completions = {}
@@ -3244,7 +3244,7 @@ do
             completion.choice = completion.choice % count + 1
         elseif name == 'C-p' then
             completion.choice = (completion.choice - 2) % count + 1
-        elseif name == 'C-f' then
+        elseif name == 'C-y' then
             accept()
         elseif name == 'C-e' then
             completion.close()
