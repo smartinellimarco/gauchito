@@ -2015,7 +2015,7 @@ local function next_char()
     local key = next_key()
     if key.code == 'enter' then return doc.newline end
     if key.code == 'tab' then return '\t' end
-    if key.code == 'esc' then return nil end
+    if key.code == 'esc' or keymap.name(key) == 'C-c' then return nil end
     return key.ch
 end
 
@@ -4345,12 +4345,11 @@ local normal = menu('Normal mode', {
     { 'A-(', 'rotate_selection_contents_backward' },
     { 'A-)', 'rotate_selection_contents_forward' },
     { 'A-:', 'ensure_selections_forward' },
-    { 'esc', 'normal_mode' },
+    { 'C-c', 'normal_mode' },
     { 'C-b pageup', 'page_up' },
     { 'C-f pagedown', 'page_down' },
     { 'C-u', 'page_cursor_half_up' },
     { 'C-d', 'page_cursor_half_down' },
-    { 'C-c', 'toggle_comments' },
     { 'C-i tab', 'jump_forward' },
     { 'C-o', 'jump_backward' },
     { 'C-s', 'save_selection' },
@@ -4410,7 +4409,7 @@ local select = merge(
         { 'F', 'extend_prev_char' },
         { 'home', 'extend_to_line_start' },
         { 'end', 'extend_to_line_end' },
-        { 'esc', 'exit_select_mode' },
+        { 'C-c', 'exit_select_mode' },
         { 'v', 'normal_mode' },
         {
             'g',
@@ -4427,7 +4426,7 @@ local select = merge(
 )
 
 local insert = menu('Insert mode', {
-    { 'esc', 'normal_mode' },
+    { 'C-c', 'normal_mode' },
     { 'C-s', 'commit_undo_checkpoint' },
     { 'C-r', 'insert_register' },
     { 'C-w A-backspace', 'delete_word_backward' },
