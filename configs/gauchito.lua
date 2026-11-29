@@ -3303,6 +3303,23 @@ command('insert_newline', 'Insert newline char', function()
     set(out, primary)
 end)
 
+local function step_insert(forward)
+    return function()
+        local buf = doc.buf
+        each(function(r)
+            local c = cursor(buf, r)
+            if forward then
+                c = buf:right(c)
+            else
+                c = buf:left(c)
+            end
+            return range(c, c)
+        end)
+    end
+end
+command('move_char_back', 'Move back a char', step_insert(false))
+command('move_char_forward', 'Move forward a char', step_insert(true))
+
 command('insert_tab', 'Insert tab char', function()
     insert_text(function() return doc.unit end)
 end)
@@ -3715,6 +3732,8 @@ local operator_maps = {
 local insert = menu('Insert mode', {
     { 'C-c', 'normal_mode' },
     { 'C-w', 'delete_word_backward' },
+    { 'C-b', 'move_char_back' },
+    { 'C-f', 'move_char_forward' },
     { 'backspace', 'delete_char_backward' },
     { 'ret', 'insert_newline' },
     { 'tab', 'insert_tab' },
