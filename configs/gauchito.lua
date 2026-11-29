@@ -1733,6 +1733,49 @@ end
 
 local function cursor_shape() return mode == 'insert' and INSERT_CURSOR or 'block' end
 
+-- Completion as blink.cmp was set up in the old ~/.config/nvim: the words of every open buffer and
+-- the paths of a folder, in a rounded menu under the cursor with each item's kind.
+local completion = { open = false, items = {}, hits = {}, choice = 1, offset = 0 }
+
+do
+    -- blink.cmp's default kind_icons.
+    local ICONS = { Text = '󰉿', File = '󰈔', Folder = '󰉋' }
+    -- blink.cmp's menu.max_height.
+    local MAX_HEIGHT = 10
+
+    local function draw_item(r, item, hit, chosen, label_width)
+        local style = chosen and SELECTED or nil
+        r:text(0, 0, string.rep(' ', r.w), style)
+        r:text(1, 0, item.label, style)
+        for _, p in ipairs(hit.positions) do
+            local x = 1 + width(item.label:sub(1, p))
+            r:text(x, 0, item.label:match(utf8.charpattern, p + 1), { bold = true })
+        end
+        r:text(2 + label_width, 0, ICONS[item.kind] .. ' ' .. item.kind, style)
+    end
+
+    -- The menu with its left edge on the cursor, as blink's align_to = 'cursor'.
+    function completion.draw(f, cx, cy)
+        local hits = completion.hits
+        if not completion.open then return end
+
+        local label_width, kind_width = 0, 0
+        for _, hit in ipairs(hits) do
+            local item = completion.items[hit.index]
+            label_width = math.max(label_width, width(item.label))
+            kind_width = math.max(kind_width, width(ICONS[item.kind] .. ' ' .. item.kind))
+        end
+
+        local inner = 1 + label_width + 1 + kind_width + 1
+        local h = math.min(#hits, MAX_HEIGHT)
+        local menu = ui.box(ui.popup(f, cx - 1, cy, inner + 2, h + 2))
+
+        completion.offset = ui.list(menu, #hits, completion.choice, completion.offset, function(r, i, chosen)
+            draw_item(r, completion.items[hits[i].index], hits[i], chosen, label_width)
+        end)
+    end
+end
+
 -- What a range paints: a cursor on a line break covers it, so `f:line` paints the cell after the
 -- line. Any shape but a block is the terminal's cursor, so Helix leaves the primary's cell out, like
 -- `render_selection` in helix-term/src/ui/editor.rs.
@@ -1906,6 +1949,7 @@ local function render()
         cx, cy = draw_text(f:region(0, 0, f.w, screen.height), d, gutter, primary)
     end
     statusline(f, d, primary)
+    if mode == 'insert' and cx then completion.draw(f, cx, cy) end
     if status then put(f, 0, f.h - 1, status.text) end
     if recording then put(f, f.w - 3, f.h - 1, '[' .. recording.register .. ']') end
     if pending then
@@ -1958,6 +2002,7 @@ local function next_key()
         elseif event.kind == 'resize' then
             render()
         elseif event.kind == 'mouse' and idle and event.action ~= 'move' then
+            completion.close()
             on_mouse(event)
             if mode ~= 'insert' then commit() end
             render()
@@ -3652,6 +3697,203 @@ local function insert_char(ch)
     insert_text(function() return ch end)
 end
 
+do
+    -- What blink's buffer source keeps: words of 3 chars or more.
+    local WORDS = '[\\p{L}\\p{N}_]{3,}'
+    local WORD_CHARS = '_'
+    local NAME_CHARS = '_.-'
+    -- blink's list.max_items is 200; 50 is more than a menu of 10 rows can scroll through.
+    local MAX_ITEMS = 50
+
+    local function word_start(buf, pos)
+        while pos > 0 and buf:char_class(buf:left(pos), WORD_CHARS) == 'word' do
+            pos = buf:left(pos)
+        end
+        return pos
+    end
+
+    local function word_end(buf, pos, chars)
+        while buf:char_class(pos, chars) == 'word' do
+            pos = buf:right(pos)
+        end
+        return pos
+    end
+
+    -- The folder named before `c` on its line, up to its last `/`, and where the name after it starts.
+    local function typed_path(buf, c)
+        local before = buf:slice(buf:line_start_of(c), c)
+        local token = before:match('[^%s\'"`()%[%]{}<>,;=]*$')
+        local dir = token:match('^(.*/)')
+        if not dir then return nil end
+        return dir, c - (#token - #dir)
+    end
+
+    local function folder_of(d)
+        local path = d.file.path
+        if not path then return cwd end
+        return path:match('^(.*)/') or '.'
+    end
+
+    -- keyword.range = 'full': the whole word around the cursor goes, the part after it too.
+    local function context()
+        local buf = doc.buf
+        local c = cursor(buf, doc.sel.ranges[doc.sel.primary])
+        local dir, name_at = typed_path(buf, c)
+
+        if dir then
+            return {
+                key = 'path ' .. doc.id .. ' ' .. name_at .. ' ' .. dir,
+                dir = dir,
+                from = name_at,
+                cursor = c,
+                to = word_end(buf, c, NAME_CHARS),
+            }
+        end
+
+        local s = word_start(buf, c)
+        return {
+            key = 'word ' .. doc.id .. ' ' .. s,
+            from = s,
+            cursor = c,
+            to = word_end(buf, c, WORD_CHARS),
+        }
+    end
+
+    -- Every distinct word of every open buffer, but the one being typed.
+    local function words(typing_at)
+        local items, seen = {}, {}
+
+        for _, d in ipairs(docs) do
+            local buf = d.buf
+            local v = buf.version
+            local spans = coroutine.yield({ 'search', buf, WORDS })
+
+            if buf.version == v then
+                for _, span in ipairs(spans) do
+                    local word = buf:slice(span.from, span.to)
+                    local typing = d == doc and span.from == typing_at
+                    if not seen[word] and not typing then
+                        seen[word] = true
+                        table.insert(items, { label = word, kind = 'Text' })
+                    end
+                end
+            end
+        end
+
+        return items
+    end
+
+    -- What is in `dir`, from the doc's folder when it is relative. Hidden ones stay out, as blink's
+    -- show_hidden_files_by_default = false.
+    local function paths(dir)
+        local full = dir
+        if dir:sub(1, 1) ~= '/' then full = folder_of(doc) .. '/' .. dir end
+
+        local found = coroutine.yield({ 'walk', full, depth = 1, skip_hidden = true })
+
+        local items = {}
+        for _, path in ipairs(found or {}) do
+            local kind = 'File'
+            if path:sub(-1) == '/' then kind = 'Folder' end
+            table.insert(items, { label = path, kind = kind })
+        end
+
+        return items
+    end
+
+    function completion.close()
+        completion.open = false
+        completion.ctx = nil
+    end
+
+    -- After every key in insert mode, as blink's trigger: a typed char opens the menu, a move that
+    -- stays in the word filters it again, anything else closes it. `forced` is C-x, which opens it
+    -- on nothing typed too.
+    function completion.update(typed, forced)
+        if mode ~= 'insert' then return completion.close() end
+
+        local ctx = context()
+        local same = completion.ctx ~= nil and completion.ctx.key == ctx.key
+
+        if not same and not typed and not forced then return completion.close() end
+        if ctx.cursor == ctx.from and not ctx.dir and not forced then return completion.close() end
+
+        if not same then
+            local items
+            if ctx.dir then
+                items = paths(ctx.dir)
+            else
+                items = words(ctx.from)
+            end
+
+            local labels = {}
+            for i, item in ipairs(items) do
+                labels[i] = item.label
+            end
+
+            completion.items = items
+            completion.matcher = gauchito.matcher.new(labels)
+        end
+
+        completion.ctx = ctx
+
+        local query = doc.buf:slice(ctx.from, ctx.cursor)
+        local hits = coroutine.yield({ 'match', completion.matcher, query, MAX_ITEMS })
+
+        local shown = {}
+        for _, hit in ipairs(hits) do
+            if completion.items[hit.index].label ~= query then table.insert(shown, hit) end
+        end
+
+        completion.hits = shown
+        completion.choice, completion.offset = 1, 0
+        completion.open = #shown > 0
+    end
+
+    -- Only at the primary cursor, as blink in Neovim, which has one.
+    local function accept()
+        local ctx = completion.ctx
+        local item = completion.items[completion.hits[completion.choice].index]
+
+        edit({ { ctx.from, ctx.to, item.label } })
+
+        local rs, primary = ranges()
+        local pos = ctx.from + #item.label
+        rs[primary] = range(pos, pos)
+        set(rs, primary)
+
+        completion.close()
+    end
+
+    -- The keymap of the old blink setup. Answers whether the menu took the key.
+    function completion.key(key)
+        local name = keymap.name(key)
+
+        if name == 'C-x' then
+            completion.update(false, true)
+            return true
+        end
+
+        if not completion.open then return false end
+
+        local count = #completion.hits
+
+        if name == 'C-n' then
+            completion.choice = completion.choice % count + 1
+        elseif name == 'C-p' then
+            completion.choice = (completion.choice - 2) % count + 1
+        elseif name == 'C-f' then
+            accept()
+        elseif name == 'C-e' then
+            completion.close()
+        else
+            return false
+        end
+
+        return true
+    end
+end
+
 command('insert_newline', 'Insert newline char', function()
     local buf = doc.buf
     local rs, primary = ranges()
@@ -4187,7 +4429,6 @@ local select = merge(
 local insert = menu('Insert mode', {
     { 'esc', 'normal_mode' },
     { 'C-s', 'commit_undo_checkpoint' },
-    { 'C-x', 'completion' },
     { 'C-r', 'insert_register' },
     { 'C-w A-backspace', 'delete_word_backward' },
     { 'A-d A-del', 'delete_word_forward' },
@@ -4760,8 +5001,10 @@ end
 local function handle_insert(key)
     status = nil
     if capture then table.insert(capture, key) end
+    if completion.key(key) then return end
     local name = keymap.name(key)
     local entry = insert.map[name]
+    local typed = false
     if entry then
         if entry[2] ~= 'insert_newline' and entry[2] ~= 'normal_mode' then doc.indented = false end
         run(entry[2], { count = 1 })
@@ -4769,7 +5012,9 @@ local function handle_insert(key)
         doc.indented = false
         local ok, err = pcall(insert_char, key.ch)
         if not ok then fail(tostring(err)) end
+        typed = true
     end
+    completion.update(typed)
 end
 
 -- The text on screen cell x, y, or nil off it.
