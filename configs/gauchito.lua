@@ -1832,6 +1832,7 @@ local function next_key()
         elseif event.kind == 'mouse' and idle and event.action ~= 'move' then
             completion.close()
             on_mouse(event)
+            if mode == 'normal' then collapse() end
             if mode ~= 'insert' then commit() end
             render()
         end
@@ -1905,106 +1906,81 @@ local function file_preview(path, line)
 end
 
 ---------------------------------------------------------------------------------------------------
--- Word motions, ported from helix-core/src/movement.rs. Positions step by grapheme and the class
--- of a grapheme is the class of its first char. A word is a run of one class; a subword also ends
--- at `_` and where a lowercase letter meets an uppercase one, so `fooBar_baz` is three.
+-- Word motions, as Vim's. A word is a run of one class of chars, letters and digits or punctuation,
+-- and a subword also ends at `_` and where a lowercase letter meets an uppercase one, so
+-- `fooBar_baz` is three; between them, blanks, where a subword counts `_` too. An empty line is a
+-- word of its own, as in Vim. Case is ASCII only: Lua has no Unicode case.
 
-local function is_space(class) return class == 'whitespace' or class == 'eol' end
+local Word = {}
+do
+    function Word.is_space(class) return class == 'whitespace' or class == 'eol' end
 
--- Helix's is_sub_word_boundary. Case is ASCII only: Lua has no Unicode case.
-local function sub_boundary(a, b, ca, cb, forward)
-    if a ~= b then return true end
-    if a ~= 'word' then return false end
-    if (ca == '_') ~= (cb == '_') then return true end
-    if forward then return ca:match('^%l$') ~= nil and cb:match('^%u$') ~= nil end
-    return ca:match('^%u$') ~= nil and cb:match('^%l$') ~= nil
-end
-
--- Helix's reached_target: `a` is the grapheme left behind and `b` the one ahead.
-local function reached(rule, sub, forward, a, b, ca, cb)
-    if sub then
-        if not sub_boundary(a, b, ca, cb, forward) then return false end
-        if rule == 'start' then return b == 'eol' or not (is_space(b) or cb == '_') end
-        return not (is_space(a) or ca == '_') or b == 'eol'
-    end
-    if a == b then return false end
-    if rule == 'start' then return b == 'eol' or not is_space(b) end
-    return not is_space(a) or b == 'eol'
-end
-
-local function to_target(buf, forward, rule, sub, anchor, head)
-    local size = buf:len()
-
-    local function ahead(pos)
-        if forward then
-            if pos >= size then return nil end
-            return buf:char_class(pos, WORD), buf:char(pos)
-        end
-        if pos <= 0 then return nil end
-        local at = buf:left(pos)
-        return buf:char_class(at, WORD), buf:char(at)
+    local function is_blank(buf, pos, sub)
+        if Word.is_space(buf:char_class(pos, WORD)) then return true end
+        return sub and buf:char(pos) == '_'
     end
 
-    local function advance(pos)
-        if forward then return buf:right(pos) end
-        return buf:left(pos)
+    function Word.empty_line(buf, pos) return buf:char_class(pos) == 'eol' and pos == buf:line_start_of(pos) end
+
+    -- Whether `a` and the grapheme after it, `b`, are of the same word or subword.
+    local function joined(buf, a, b, sub)
+        local class = buf:char_class(a, WORD)
+        if class ~= buf:char_class(b, WORD) then return false end
+        if not sub or class ~= 'word' then return true end
+        local lower_then_upper = buf:char(a):match('^%l$') and buf:char(b):match('^%u$')
+        return not lower_then_upper
     end
 
-    local prev, prev_ch
-    if forward and head > 0 then
-        prev, prev_ch = buf:char_class(buf:left(head), WORD), buf:char(buf:left(head))
-    elseif not forward and head < size then
-        prev, prev_ch = buf:char_class(head, WORD), buf:char(head)
-    end
+    -- The start of the word after `pos`: out of the one it is in, then past the blanks.
+    function Word.next_start(buf, pos, sub)
+        local size = buf:len()
+        local start = pos
 
-    while ahead(head) == 'eol' do
-        prev, prev_ch = 'eol', '\n'
-        head = advance(head)
-    end
-    if prev == 'eol' then anchor = head end
-
-    local start = head
-    while true do
-        local nxt, nxt_ch = ahead(head)
-        if not nxt then break end
-
-        if prev == nil or reached(rule, sub, forward, prev, nxt, prev_ch, nxt_ch) then
-            if head ~= start then break end
-            anchor = head
+        if pos < size and not is_blank(buf, pos, sub) then
+            while buf:right(pos) < size and joined(buf, pos, buf:right(pos), sub) do
+                pos = buf:right(pos)
+            end
+            pos = buf:right(pos)
         end
 
-        prev, prev_ch = nxt, nxt_ch
-        head = advance(head)
-    end
-
-    return anchor, head
-end
-
-local function word_move(buf, r, count, forward, rule, sub)
-    if (not forward and r.head == 0) or (forward and r.head == buf:len()) then return r end
-
-    local a, h
-    if forward then
-        if r.anchor < r.head then
-            a, h = buf:left(r.head), r.head
-        else
-            a, h = r.head, buf:right(r.head)
+        while pos < size and is_blank(buf, pos, sub) do
+            if pos ~= start and Word.empty_line(buf, pos) then return pos end
+            pos = buf:right(pos)
         end
-    else
-        if r.anchor < r.head then
-            a, h = r.head, buf:left(r.head)
-        else
-            a, h = buf:right(r.head), r.head
+
+        return pos
+    end
+
+    -- The start of the word before `pos`: back past the blanks, then to where the word begins.
+    function Word.prev_start(buf, pos, sub)
+        if pos == 0 then return 0 end
+        pos = buf:left(pos)
+
+        while pos > 0 and is_blank(buf, pos, sub) and not Word.empty_line(buf, pos) do
+            pos = buf:left(pos)
         end
+        while pos > 0 and not is_blank(buf, pos, sub) and joined(buf, buf:left(pos), pos, sub) do
+            pos = buf:left(pos)
+        end
+
+        return pos
     end
 
-    for _ = 1, count do
-        local na, nh = to_target(buf, forward, rule, sub, a, h)
-        if na == a and nh == h then break end
-        a, h = na, nh
-    end
+    -- The end of the word after `pos`: past the blanks, then to the word's last char.
+    function Word.next_end(buf, pos, sub)
+        local size = buf:len()
+        if pos >= size then return pos end
+        pos = buf:right(pos)
 
-    return range(a, h)
+        while pos < size and is_blank(buf, pos, sub) do
+            pos = buf:right(pos)
+        end
+        while buf:right(pos) < size and not is_blank(buf, pos, sub) and joined(buf, pos, buf:right(pos), sub) do
+            pos = buf:right(pos)
+        end
+
+        return pos
+    end
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -2034,15 +2010,21 @@ local function motion(name, doc_text, kind, fn, opts)
     }
 end
 
+-- `h` and `l` stay on their line. `l` reaches the line break, so `dl` takes the last char; a cursor
+-- never stays there.
 motion('left', 'Move left', 'exclusive', function(buf, c, cx)
+    local start = buf:line_start_of(c)
     for _ = 1, cx.count do
+        if c <= start then break end
         c = buf:left(c)
     end
     return c
 end)
 
 motion('right', 'Move right', 'exclusive', function(buf, c, cx)
+    local stop = buf:line_end_of(c)
     for _ = 1, cx.count do
+        if c >= stop then break end
         c = buf:right(c)
     end
     return c
@@ -2067,24 +2049,21 @@ vertical('up', 'Move up', -1, false)
 vertical('line_down', 'Move down a line', 1, true)
 vertical('line_up', 'Move up a line', -1, true)
 
--- Where a word motion leaves the cursor: on the start it reaches, or on the last char of the end.
-local function word_motion(name, doc_text, forward, rule, sub)
-    local kind = 'exclusive'
-    if rule == 'end' and forward then kind = 'inclusive' end
-
+local function word_motion(name, doc_text, kind, step, sub)
     motion(name, doc_text, kind, function(buf, c, cx)
-        local moved = word_move(buf, range(c, buf:right(c)), cx.count, forward, rule, sub)
-        if forward and rule == 'end' then return buf:left(moved.head) end
-        return moved.head
+        for _ = 1, cx.count do
+            c = step(buf, c, sub)
+        end
+        return c
     end)
 end
 
-word_motion('next_subword_start', 'Move to start of next subword', true, 'start', true)
-word_motion('prev_subword_start', 'Move to start of previous subword', false, 'end', true)
-word_motion('next_subword_end', 'Move to end of next subword', true, 'end', true)
-word_motion('next_word_start', 'Move to start of next word', true, 'start', false)
-word_motion('prev_word_start', 'Move to start of previous word', false, 'end', false)
-word_motion('next_word_end', 'Move to end of next word', true, 'end', false)
+word_motion('next_subword_start', 'Move to start of next subword', 'exclusive', Word.next_start, true)
+word_motion('prev_subword_start', 'Move to start of previous subword', 'exclusive', Word.prev_start, true)
+word_motion('next_subword_end', 'Move to end of next subword', 'inclusive', Word.next_end, true)
+word_motion('next_word_start', 'Move to start of next word', 'exclusive', Word.next_start, false)
+word_motion('prev_word_start', 'Move to start of previous word', 'exclusive', Word.prev_start, false)
+word_motion('next_word_end', 'Move to end of next word', 'inclusive', Word.next_end, false)
 
 motion('file_start', 'Goto line number <n> else file start', 'linewise', function(buf, _, cx)
     if not cx.has_count then return 0 end
@@ -2267,11 +2246,17 @@ end)
 
 local function enter_insert() mode = 'insert' end
 
+-- A cursor sits on a char of its line, never on the line break unless the line is empty, as in Vim.
+local function on_text(buf, pos)
+    if buf:char_class(pos) == 'eol' and pos > buf:line_start_of(pos) then return buf:left(pos) end
+    return pos
+end
+
 -- Each selection down to its cursor, a grapheme wide, which is all normal mode keeps.
 local function collapse()
     local buf = doc.buf
     each(function(r)
-        local c = cursor(buf, r)
+        local c = on_text(buf, cursor(buf, r))
         return range(c, c)
     end)
 end
@@ -2288,15 +2273,14 @@ local function leave_insert()
         edit(changes)
     end
 
-    if doc.restore_cursor then
-        each(function(r)
-            local head = to(r)
-            if r.head > r.anchor then head = buf:left(head) end
-            return range(from(r), head)
-        end)
-    end
+    -- Each cursor steps back onto the char before it, unless it is at the start of its line.
+    each(function(r)
+        local c = cursor(buf, r)
+        if c > buf:line_start_of(c) then c = buf:left(c) end
+        return range(c, c)
+    end)
 
-    doc.indented, doc.restore_cursor = false, false
+    doc.indented = false
     commit()
 end
 
@@ -2323,10 +2307,10 @@ command('insert_mode', 'Insert before selection', function()
     enter_insert()
     each(function(r) return range(to(r), from(r)) end)
 end)
+-- After the selection's last char; a cursor on an empty line has none, and inserts on that line.
 command('append_mode', 'Append after selection', function()
     enter_insert()
     local buf = doc.buf
-    doc.restore_cursor = true
     local rs = doc.sel.ranges
     local last = rs[#rs]
     if last.anchor ~= last.head and to(last) == buf:len() then
@@ -2334,7 +2318,10 @@ command('append_mode', 'Append after selection', function()
         edit({ { buf:len(), buf:len(), doc.newline } })
         set(rs, primary)
     end
-    each(function(r) return range(from(r), buf:right(to(r))) end)
+    each(function(r)
+        if Word.empty_line(buf, from(r)) then return range(from(r), from(r)) end
+        return range(from(r), buf:right(to(r)))
+    end)
 end)
 
 local function insert_with_indent(at_end)
@@ -2439,22 +2426,26 @@ local function delete(change)
     end
 end
 
--- In normal mode a count grows each selection that many graphemes, so `3x` takes three.
-local function widen(count)
-    if mode ~= 'normal' then return end
+-- In normal mode `x` and `~` take the char under each cursor and as many after it as the count
+-- says, never past the line, as Vim's `dl`; on an empty line there is nothing to take. Answers
+-- whether anything is left to act on.
+local function chars_ahead(cx)
+    if mode ~= 'normal' then return true end
     local buf = doc.buf
-    each(function(r)
-        local e = to(r)
-        for _ = 2, count do
-            e = buf:right(e)
-        end
-        return range(from(r), e)
-    end)
+    local rs, primary = ranges()
+    local out = {}
+    for _, r in ipairs(rs) do
+        local c = cursor(buf, r)
+        local e = motions.right.fn(buf, c, cx)
+        if e > c then table.insert(out, range(c, e)) end
+    end
+    if #out == 0 then return false end
+    set(out, math.min(primary, #out))
+    return true
 end
 
 command('delete_selection', 'Delete selection', function(cx)
-    widen(cx.count)
-    delete(false)
+    if chars_ahead(cx) then delete(false) end
 end)
 
 local function paste(cx, before, values)
@@ -2495,8 +2486,10 @@ command('replace_with_yanked', 'Replace selections with yanked text', function(c
     replace_each(function(_, i) return (values[i] or values[#values]):rep(cx.count) end)
 end)
 
+-- In normal mode the cursor ends after what it toggled, as Vim's `~`.
 command('switch_case', 'Switch (toggle) case', function(cx)
-    widen(cx.count)
+    if not chars_ahead(cx) then return end
+    local toggling = mode == 'normal'
     replace_each(function(r)
         return (
             fragment(r):gsub('%a', function(c)
@@ -2505,6 +2498,7 @@ command('switch_case', 'Switch (toggle) case', function(cx)
             end)
         )
     end)
+    if toggling then each(function(r) return range(to(r), to(r)) end) end
 end)
 
 local function touched_lines()
@@ -3338,8 +3332,7 @@ command('delete_word_backward', 'Delete previous word', function()
     local changes = {}
     for i, r in ipairs(doc.sel.ranges) do
         local c = cursor(buf, r)
-        local moved = word_move(buf, range(c, c), 1, false, 'end', false)
-        changes[i] = { math.min(from(moved), c), c, '' }
+        changes[i] = { Word.prev_start(buf, c, false), c, '' }
     end
     edit(changes)
 end)
@@ -3976,6 +3969,7 @@ local function move(name, cx)
     for i, r in ipairs(rs) do
         local pos, goal = m.fn(buf, cursor(buf, r), cx, i)
         kept[i] = goal
+        if pos then pos = on_text(buf, pos) end
         if pos and mode == 'visual' then
             rs[i] = put_cursor(buf, r, pos, true)
         elseif pos then
@@ -4085,7 +4079,7 @@ local function operate(name, cx, keys)
     for i, r in ipairs(rs) do
         local c = cursor(buf, r)
         local t = target
-        local on_word = not is_space(buf:char_class(c, WORD))
+        local on_word = not Word.is_space(buf:char_class(c, WORD))
         if name == 'change' and target.motion and CHANGE_WORD[target.motion] and on_word then
             t = M(CHANGE_WORD[target.motion])
         end
