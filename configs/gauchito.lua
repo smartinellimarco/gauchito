@@ -2690,6 +2690,87 @@ command('select_regex', 'Select all regex matches inside selections', function()
 end)
 
 ---------------------------------------------------------------------------------------------------
+-- Surround, as nvim-surround's defaults: an opening bracket puts a space inside each side and a
+-- closing one doesn't, a quote or any other char goes on both sides, and `a b B r` name `> ) } ]`.
+-- To find a pair, `q` is the nearest quote and `s` the nearest of all of them.
+
+local Surround = {}
+do
+    local ALIASES = { a = '>', b = ')', B = '}', r = ']' }
+    local NEAREST = { q = { '"', "'", '`' }, s = { '}', ']', ')', '>', '"', "'", '`' } }
+    local SPACED = { ['('] = true, ['{'] = true, ['<'] = true, ['['] = true }
+
+    function Surround.delimiters(ch)
+        ch = ALIASES[ch] or ch
+        local opener, closer = TextObject.pair_of(ch)
+        if SPACED[ch] then return opener .. ' ', ' ' .. closer end
+        return opener, closer
+    end
+
+    -- The pair `ch` names around `pos`, the nearest one when it names several, as where its opener
+    -- starts and ends and where its closer starts and ends. An opening bracket takes a space inside
+    -- each side too, as nvim-surround deletes it.
+    local function find(buf, pos, ch)
+        ch = ALIASES[ch] or ch
+        local best, best_ch
+
+        for _, candidate in ipairs(NEAREST[ch] or { ch }) do
+            local opener, closer = TextObject.pair_of(candidate)
+            local l, r = TextObject.surrounding(buf, pos, opener, closer)
+            if l and (not best or l > best[1]) then
+                best, best_ch = { l, r }, candidate
+            end
+        end
+
+        if not best then return nil end
+
+        local opener, closer = TextObject.pair_of(best_ch)
+        local open_end, close_start = best[1] + #opener, best[2]
+
+        if SPACED[ch] then
+            if buf:char(open_end) == ' ' then open_end = open_end + 1 end
+            if close_start > open_end and buf:char(buf:left(close_start)) == ' ' then close_start = close_start - 1 end
+        end
+
+        return best[1], open_end, close_start, best[2] + #closer
+    end
+
+    -- The pair around every cursor, each once, replaced with the opener and closer `make()` gives.
+    function Surround.edit(ch, make)
+        local buf = doc.buf
+        local changes, seen = {}, {}
+
+        for _, r in ipairs(doc.sel.ranges) do
+            local open_from, open_to, close_from, close_to = find(buf, cursor(buf, r), ch)
+            if not open_from then return fail('no surrounding pair') end
+
+            if not seen[open_from] then
+                seen[open_from] = true
+                local opener, closer = make()
+                table.insert(changes, { open_from, open_to, opener })
+                table.insert(changes, { close_from, close_to, closer })
+            end
+        end
+
+        edit(changes)
+    end
+end
+
+command('surround_delete', 'Delete the surrounding pair', function()
+    local ch = next_char()
+    if not ch then return end
+    Surround.edit(ch, function() return '', '' end)
+end)
+
+command('surround_change', 'Change the surrounding pair', function()
+    local old = next_char()
+    if not old then return end
+    local new = next_char()
+    if not new then return end
+    Surround.edit(old, function() return Surround.delimiters(new) end)
+end)
+
+---------------------------------------------------------------------------------------------------
 -- History, macros, jumps
 
 command('undo', 'Undo change', function(cx) undo(cx.count) end)
@@ -3306,6 +3387,16 @@ local operators = {}
 
 operators.delete = { doc = 'Delete', fn = function() delete(false) end }
 operators.change = { doc = 'Change', fn = function() delete(true) end }
+operators.surround = {
+    doc = 'Surround',
+    fn = function()
+        local ch = next_char()
+        if not ch then return end
+        local opener, closer = Surround.delimiters(ch)
+        replace_each(function(r) return opener .. fragment(r) .. closer end)
+        each(function(r) return range(from(r), from(r)) end)
+    end,
+}
 operators.yank = {
     doc = 'Yank',
     fn = function()
@@ -3455,24 +3546,23 @@ local visual = menu(
         { 'A', 'append_mode' },
         { 'o', 'flip_selections' },
         { 's', 'select_regex' },
+        { 'S', O('surround') },
         { '&', 'align_selections' },
         { 'v', 'normal_mode' },
     })
 )
 
--- What an operator waits for: a motion, an object, or its own key again for the line.
-local function pending_map(key)
-    local entries = concat(MOTION_KEYS, OBJECTS, {
-        { 'g', menu('Goto', GOTO_MOTIONS) },
-        { key, { line = true } },
-    })
-    return menu('Operator', entries)
+-- What an operator waits for: a motion, an object, or what `extra` adds, like its own key again
+-- for the line. After `ys` the line is its text, from the first non-blank to the line break.
+local function pending_map(extra)
+    return menu('Operator', concat(MOTION_KEYS, OBJECTS, { { 'g', menu('Goto', GOTO_MOTIONS) } }, extra))
 end
 
 local operator_maps = {
-    delete = pending_map('d'),
-    change = pending_map('c'),
-    yank = pending_map('y'),
+    delete = pending_map({ { 'd', { line = true } }, { 's', 'surround_delete' } }),
+    change = pending_map({ { 'c', { line = true } }, { 's', 'surround_change' } }),
+    yank = pending_map({ { 'y', { line = true } }, { 's', O('surround') } }),
+    surround = pending_map({ { 's', { line = 'text' } } }),
 }
 
 local insert = menu('Insert mode', {
@@ -3790,6 +3880,11 @@ local CHANGE_WORD = { next_subword_start = 'next_subword_end', next_word_start =
 
 -- The text a target covers from cursor `c`, as a forward range, or nil when it covers nothing.
 local function covered(buf, c, target, cx, i)
+    if target.line == 'text' then
+        local n = buf:line_at(c)
+        return range(buf:first_non_ws(buf:bol(n)), buf:eol(n))
+    end
+
     if target.line then
         local first = buf:line_at(c)
         local last = math.min(first + cx.count - 1, last_line(buf))
@@ -3845,6 +3940,9 @@ local function operate(name, cx, keys)
     local target = hit.command
     local total = { count = cx.count * hit.count, has_count = cx.has_count or hit.has_count }
     previous_goals, goals = nil, nil
+
+    if type(target) == 'string' then return run(target, total) end
+    if target.operator then return operate(target.operator, total, keys .. 's') end
 
     if target.object then
         total.object = next_char()
