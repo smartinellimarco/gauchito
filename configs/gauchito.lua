@@ -4028,8 +4028,9 @@ local function select_object(inside)
     end)
 end
 
--- `cw` changes to the end of the word under the cursor and leaves the blanks after it, as in Vim.
-local CHANGE_WORD = { next_subword_start = 'next_subword_end', next_word_start = 'next_word_end' }
+-- Under an operator a word motion takes the word under the cursor and never the blanks after it,
+-- so `dw`, `cw` and `yw` agree, as Vim's `cw` does; from a blank it takes the blanks.
+local TO_WORD_END = { next_subword_start = 'next_subword_end', next_word_start = 'next_word_end' }
 
 -- The text a target covers from cursor `c`, as a forward range, or nil when it covers nothing.
 local function covered(buf, c, target, cx, i)
@@ -4115,8 +4116,8 @@ local function operate(name, cx, keys)
         local c = cursor(buf, r)
         local t = target
         local on_word = not Word.is_space(buf:char_class(c, WORD))
-        if name == 'change' and target.motion and CHANGE_WORD[target.motion] and on_word then
-            t = M(CHANGE_WORD[target.motion])
+        if target.motion and TO_WORD_END[target.motion] and on_word then
+            t = M(TO_WORD_END[target.motion])
         end
 
         local span = covered(buf, c, t, total, i)
