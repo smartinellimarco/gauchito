@@ -21,16 +21,16 @@ do
         f:text(0, y, left, style)
     end
 
-    -- A line border around `f` with `title` on its top edge. Answers the region inside it.
+    -- A rounded line border around `f` with `title` on its top edge. Answers the region inside it.
     function ui.box(f, title)
         title = title or ''
         local inner = math.max(f.w - 2, 0)
         f:clear()
-        f:text(0, 0, '┌' .. title .. string.rep('─', inner - width(title)) .. '┐')
+        f:text(0, 0, '╭' .. title .. string.rep('─', inner - width(title)) .. '╮')
         for y = 1, f.h - 2 do
             f:text(0, y, '│' .. string.rep(' ', inner) .. '│')
         end
-        if f.h > 1 then f:text(0, f.h - 1, '└' .. string.rep('─', inner) .. '┘') end
+        if f.h > 1 then f:text(0, f.h - 1, '╰' .. string.rep('─', inner) .. '╯') end
         return f:region(1, 1, inner, math.max(f.h - 2, 0))
     end
 
