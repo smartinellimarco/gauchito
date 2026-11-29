@@ -2773,9 +2773,9 @@ end)
 ---------------------------------------------------------------------------------------------------
 -- Leap, as leap.nvim's defaults: two chars find every pair on screen, nearest first. When the rest
 -- fit in the safe labels the cursor jumps to the nearest at once, and a key that is no label goes on
--- as a key; otherwise every match gets a label and nothing moves until one is typed. A label sits
--- right after its pair. Case is smart, and the chars of each of leap's equivalence classes match
--- each other.
+-- as a key; otherwise every match gets a label and nothing moves until one is typed. A label covers
+-- the first char of its pair. Case is smart, and the chars of each of leap's equivalence classes
+-- match each other.
 
 local Leap = {}
 do
@@ -2794,6 +2794,15 @@ do
     end
 
     local function grapheme(buf, pos) return buf:slice(pos, buf:right(pos)) end
+
+    -- leap's rank: the distance on screen, columns counted at 0.3 of a row, and the cursor's line
+    -- first, ahead of the cursor before behind it.
+    local function rank(rows, cols, ahead)
+        local distance = math.sqrt((cols * 0.3) ^ 2 + rows ^ 2)
+        if rows ~= 0 then return distance end
+        if ahead then return distance - 1998 end
+        return distance - 999
+    end
 
     -- Every position on screen where the pair starts, nearest to `c` first.
     local function targets(d, c, first, second)
@@ -2815,15 +2824,12 @@ do
             if matches_pair and pos ~= c then
                 local rows = math.abs(buf:line_at(pos) - line)
                 local cols = math.abs(buf:col_of(pos, d.tw) - col)
-                table.insert(found, { pos = pos, label_at = buf:right(nxt), rows = rows, cols = cols })
+                table.insert(found, { pos = pos, rank = rank(rows, cols, pos > c) })
             end
             pos = nxt
         end
 
-        table.sort(found, function(a, b)
-            if a.rows ~= b.rows then return a.rows < b.rows end
-            return a.cols < b.cols
-        end)
+        table.sort(found, function(a, b) return a.rank < b.rank end)
 
         return found
     end
@@ -2865,7 +2871,7 @@ do
             if i > #alphabet then break end
             local label = alphabet:sub(i, i)
             by_label[label] = t.pos
-            table.insert(labels, { pos = t.label_at, text = label, typed = '', style = STYLE })
+            table.insert(labels, { pos = t.pos, text = label, typed = '', style = STYLE })
         end
 
         local key = next_key()
