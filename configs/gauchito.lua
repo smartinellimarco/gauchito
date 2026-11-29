@@ -3191,16 +3191,42 @@ do
         completion.open = #shown > 0
     end
 
-    -- Only at the primary cursor, as blink in Neovim, which has one.
+    local function step(buf, pos, count, forward)
+        for _ = 1, count do
+            if forward then
+                pos = buf:right(pos)
+            else
+                pos = buf:left(pos)
+            end
+        end
+        return pos
+    end
+
+    -- At every cursor with the same text around it as the primary's, as Helix completes; the
+    -- others are left as they are.
     local function accept()
         local ctx = completion.ctx
         local item = completion.items[completion.hits[completion.choice].index]
-
-        edit({ { ctx.from, ctx.to, item.label } })
+        local buf = doc.buf
+        local before, after = buf:slice(ctx.from, ctx.cursor), buf:slice(ctx.cursor, ctx.to)
+        local back, ahead = graphemes(buf, ctx.from, ctx.cursor), graphemes(buf, ctx.cursor, ctx.to)
 
         local rs, primary = ranges()
-        local pos = ctx.from + #item.label
-        rs[primary] = range(pos, pos)
+        local changes, which = {}, {}
+
+        for i, r in ipairs(rs) do
+            local c = cursor(buf, r)
+            local s, e = step(buf, c, back, false), step(buf, c, ahead, true)
+            if buf:slice(s, c) == before and buf:slice(c, e) == after then
+                table.insert(changes, { s, e, item.label })
+                table.insert(which, i)
+            end
+        end
+
+        local spans = edit(changes)
+        for j, span in ipairs(spans) do
+            rs[which[j]] = range(span[2], span[2])
+        end
         set(rs, primary)
 
         completion.close()
@@ -3549,8 +3575,15 @@ local MOTION_KEYS = {
     { '?', M('rsearch') },
     { 'n', M('search_next') },
     { 'N', M('search_prev') },
-    { 'm', menu('Match', { { 'm', M('matching_bracket') } }) },
 }
+
+-- Helix's match mode: the bracket that pairs with the cursor's, and the objects to select, which
+-- an operator takes with `i` and `a` straight away.
+local MATCH = menu('Match', {
+    { 'm', M('matching_bracket') },
+    { 'i', { object = 'inside' } },
+    { 'a', { object = 'around' } },
+})
 
 local GOTO_MOTIONS = {
     { 'g', M('file_start') },
@@ -3609,8 +3642,15 @@ local SPACE = menu('Space', {
     { '?', 'command_palette' },
 })
 
+-- i and a insert before and after each selection, and I and A at the start and end of its line, so
+-- in normal mode, where a selection is one char, they are Vim's.
 local EVERYWHERE = {
     { 'g', GOTO },
+    { 'm', MATCH },
+    { 'i', 'insert_mode' },
+    { 'a', 'append_mode' },
+    { 'I', 'insert_at_line_start' },
+    { 'A', 'insert_at_line_end' },
     { 'z', VIEW },
     { 'space', SPACE },
     { ':', 'command_mode' },
@@ -3634,10 +3674,6 @@ local normal = menu(
         { 'U', 'redo' },
         { 'Q', 'record_macro' },
         { 'q', 'replay_macro' },
-        { 'i', 'insert_mode' },
-        { 'a', 'append_mode' },
-        { 'I', 'insert_at_line_start' },
-        { 'A', 'insert_at_line_end' },
         { 'o', 'open_below' },
         { 'O', 'open_above' },
         { 'v', 'visual_mode' },
@@ -3650,10 +3686,8 @@ local normal = menu(
 
 local visual = menu(
     'Visual mode',
-    concat(MOTION_KEYS, OBJECTS, OPERATORS, EVERYWHERE, {
+    concat(MOTION_KEYS, OPERATORS, EVERYWHERE, {
         { 'p', 'replace_with_yanked' },
-        { 'I', 'insert_mode' },
-        { 'A', 'append_mode' },
         { 'o', 'flip_selections' },
         { 's', 'select_regex' },
         { 'S', O('surround') },
@@ -3665,7 +3699,11 @@ local visual = menu(
 -- What an operator waits for: a motion, an object, or what `extra` adds, like its own key again
 -- for the line. After `ys` the line is its text, from the first non-blank to the line break.
 local function pending_map(extra)
-    return menu('Operator', concat(MOTION_KEYS, OBJECTS, { { 'g', menu('Goto', GOTO_MOTIONS) } }, extra))
+    local entries = concat(MOTION_KEYS, OBJECTS, {
+        { 'g', menu('Goto', GOTO_MOTIONS) },
+        { 'm', menu('Match', { { 'm', M('matching_bracket') } }) },
+    }, extra)
+    return menu('Operator', entries)
 end
 
 local operator_maps = {
@@ -4099,7 +4137,11 @@ function dispatch(target, cx, keys)
     end
 
     if target.motion then return move(target.motion, cx) end
-    if target.object then return select_object(target.object == 'inside') end
+    if target.object then
+        select_object(target.object == 'inside')
+        mode = 'visual'
+        return
+    end
 
     if mode == 'visual' then
         operators[target.operator].fn(cx)
