@@ -1674,7 +1674,7 @@ local function draw_text(f, d, gutter, primary_cursor)
             if buf:line_at(label.pos) == n then
                 local col = buf:col_of(label.pos, d.tw)
                 if col >= row.from and col < row.from + w then
-                    text:text(row.x + col - row.from, y, label.text:sub(#label.typed + 1))
+                    text:text(row.x + col - row.from, y, label.text:sub(#label.typed + 1), label.style)
                 end
             end
         end
@@ -2771,7 +2771,116 @@ command('surround_change', 'Change the surrounding pair', function()
 end)
 
 ---------------------------------------------------------------------------------------------------
+-- Leap, as leap.nvim's defaults: two chars find every pair on screen, nearest first. When the rest
+-- fit in the safe labels the cursor jumps to the nearest at once, and a key that is no label goes on
+-- as a key; otherwise every match gets a label and nothing moves until one is typed. A label sits
+-- right after its pair. Case is smart, and the chars of each of leap's equivalence classes match
+-- each other.
+
+local Leap = {}
+do
+    local SAFE_LABELS = 'sfnut/SFNLHMUGTZ?'
+    local LABELS = 'sfnjklhodweimbuyvrgtaqpcxz/SFNJKLHODWEIMBUYVRGTAQPCXZ?'
+    local CLASSES = { ' \t\r\n', '([{', ')]}', '\'"`' }
+    -- LeapLabel in the old ~/.config/nvim.
+    local STYLE = { fg = '#ECD8AE', bold = true }
+
+    local function key_of(ch, exact)
+        for _, class in ipairs(CLASSES) do
+            if class:find(ch, 1, true) then return class end
+        end
+        if exact then return ch end
+        return ch:lower()
+    end
+
+    local function grapheme(buf, pos) return buf:slice(pos, buf:right(pos)) end
+
+    -- Every position on screen where the pair starts, nearest to `c` first.
+    local function targets(d, c, first, second)
+        local buf = d.buf
+        local exact = (first .. second):find('%u') ~= nil
+        local want = { key_of(first, exact), key_of(second, exact) }
+
+        local start = buf:bol((d.view:top()))
+        local stop = line_start(buf, d.view:from_top(screen.height - 1) + 1)
+        local line, col = buf:line_at(c), buf:col_of(c, d.tw)
+        local found = {}
+
+        local pos = start
+        while pos < stop do
+            local nxt = buf:right(pos)
+            local matches_pair = key_of(grapheme(buf, pos), exact) == want[1]
+                and nxt < buf:len()
+                and key_of(grapheme(buf, nxt), exact) == want[2]
+            if matches_pair and pos ~= c then
+                local rows = math.abs(buf:line_at(pos) - line)
+                local cols = math.abs(buf:col_of(pos, d.tw) - col)
+                table.insert(found, { pos = pos, label_at = buf:right(nxt), rows = rows, cols = cols })
+            end
+            pos = nxt
+        end
+
+        table.sort(found, function(a, b)
+            if a.rows ~= b.rows then return a.rows < b.rows end
+            return a.cols < b.cols
+        end)
+
+        return found
+    end
+
+    local function go(pos)
+        jumplist.push()
+        set({ range(pos, pos) }, 1)
+    end
+
+    function Leap.run()
+        pending = { keys = 's' }
+        local first = next_char()
+        if not first then
+            pending = nil
+            return
+        end
+
+        pending = { keys = 's' .. first }
+        local second = next_char()
+        pending = nil
+        if not second then return end
+
+        local d = doc
+        local found = targets(d, cursor(d.buf, d.sel.ranges[d.sel.primary]), first, second)
+        if #found == 0 then return notify('not found') end
+        if #found == 1 then return go(found[1].pos) end
+
+        local auto = #found - 1 <= #SAFE_LABELS
+        local alphabet, labeled = LABELS, found
+        if auto then
+            go(found[1].pos)
+            alphabet = SAFE_LABELS
+            labeled = { table.unpack(found, 2) }
+        end
+
+        labels = {}
+        local by_label = {}
+        for i, t in ipairs(labeled) do
+            if i > #alphabet then break end
+            local label = alphabet:sub(i, i)
+            by_label[label] = t.pos
+            table.insert(labels, { pos = t.label_at, text = label, typed = '', style = STYLE })
+        end
+
+        local key = next_key()
+        labels = nil
+
+        local pos = key.ch and not key.ctrl and not key.alt and by_label[key.ch]
+        if pos then return go(pos) end
+        if auto then table.insert(queue, 1, key) end
+    end
+end
+
+---------------------------------------------------------------------------------------------------
 -- History, macros, jumps
+
+command('leap', 'Jump to a pair of chars on screen', function() Leap.run() end)
 
 command('undo', 'Undo change', function(cx) undo(cx.count) end)
 command('redo', 'Redo change', function(cx) redo(cx.count) end)
@@ -3532,6 +3641,7 @@ local normal = menu(
         { 'o', 'open_below' },
         { 'O', 'open_above' },
         { 'v', 'visual_mode' },
+        { 's', 'leap' },
         { 'C-o', 'jump_backward' },
         { 'C-i tab', 'jump_forward' },
         { 'C-z', 'suspend' },
