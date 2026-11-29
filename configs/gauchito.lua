@@ -109,7 +109,7 @@ do
 
     local function is_menu(target) return type(target) == 'table' and target.map ~= nil end
 
-    -- A sticky menu stays open after a command, until esc or a key it doesn't have.
+    -- A sticky menu stays open after a command, until C-c or a key it doesn't have.
     function keymap.menu(title, entries, sticky)
         local node = { title = title, entries = entries, map = {}, sticky = sticky }
         for _, entry in ipairs(entries) do
@@ -200,8 +200,8 @@ do
         local entry = node.map[name]
         if not entry then
             self:reset()
-            -- Out of a sticky menu a key starts over from the root, and esc only closes it.
-            if node.sticky and name ~= 'esc' then return self:feed(root, key) end
+            -- Out of a sticky menu a key starts over from the root, and C-c only closes it.
+            if node.sticky and name ~= 'C-c' then return self:feed(root, key) end
             return false
         end
         if is_menu(entry[2]) then
@@ -271,7 +271,6 @@ do
     end
 
     local KEYS = {
-        esc = 'cancel',
         ['C-c'] = 'cancel',
         ret = 'accept',
         backspace = 'delete_back',
@@ -411,7 +410,7 @@ do
 
     function Picker:feed(key)
         local name, n = keymap.name(key), #self.matches
-        if name == 'esc' or name == 'C-c' then
+        if name == 'C-c' then
             return 'cancel'
         elseif name == 'ret' then
             return 'accept', self.matches[self.cursor]
@@ -1980,13 +1979,16 @@ end
 -- The mouse acts only while the main loop waits, never in the middle of a command that reads keys.
 local on_mouse, idle
 
+-- What every reader of keys takes as giving up, sent to them all when gau has to quit.
+local CANCEL = { kind = 'key', code = 'char', ch = 'c', ctrl = true, alt = false, shift = false }
+
 local function next_key()
     while #queue > 0 do
         local key = table.remove(queue, 1)
         if key.kind ~= 'replayed' then return key end
         replaying[key.register] = nil
     end
-    if quit then return { kind = 'key', code = 'esc', ctrl = false, alt = false, shift = false } end
+    if quit then return CANCEL end
     render()
     while true do
         local event = coroutine.yield({ 'input' })
@@ -1995,7 +1997,7 @@ local function next_key()
             return event
         elseif event.kind == 'signal' then
             quit = true
-            return { kind = 'key', code = 'esc', ctrl = false, alt = false, shift = false }
+            return CANCEL
         elseif event.kind == 'error' then
             fail(event.message)
             render()
@@ -2015,7 +2017,7 @@ local function next_char()
     local key = next_key()
     if key.code == 'enter' then return doc.newline end
     if key.code == 'tab' then return '\t' end
-    if key.code == 'esc' or keymap.name(key) == 'C-c' then return nil end
+    if keymap.name(key) == 'C-c' then return nil end
     return key.ch
 end
 
@@ -4464,7 +4466,6 @@ local KEY_ORDER = {
     tab = 11,
     del = 12,
     insert = 13,
-    esc = 1000,
 }
 
 local function key_rank(name)
