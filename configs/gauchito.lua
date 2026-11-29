@@ -109,48 +109,14 @@ do
 
     local function is_menu(target) return type(target) == 'table' and target.map ~= nil end
 
-    -- A sticky menu stays open after a command, until C-c or a key it doesn't have.
-    function keymap.menu(title, entries, sticky)
-        local node = { title = title, entries = entries, map = {}, sticky = sticky }
+    function keymap.menu(title, entries)
+        local node = { title = title, entries = entries, map = {} }
         for _, entry in ipairs(entries) do
             for name in entry[1]:gmatch('%S+') do
                 node.map[name] = entry
             end
         end
         return node
-    end
-
-    -- `over` wins key by key; where both have a menu on the same key, the two menus merge.
-    function keymap.merge(base, over)
-        local entries = {}
-        local replaced = {}
-        for _, entry in ipairs(over.entries) do
-            for name in entry[1]:gmatch('%S+') do
-                replaced[name] = entry
-            end
-        end
-        for _, entry in ipairs(base.entries) do
-            local first = entry[1]:match('%S+')
-            local o = replaced[first]
-            if o and is_menu(o[2]) and is_menu(entry[2]) then
-                table.insert(entries, { entry[1], keymap.merge(entry[2], o[2]) })
-            elseif not o then
-                local kept = {}
-                for name in entry[1]:gmatch('%S+') do
-                    if not replaced[name] then table.insert(kept, name) end
-                end
-                if #kept > 0 then table.insert(entries, { table.concat(kept, ' '), entry[2] }) end
-            end
-        end
-        for _, entry in ipairs(over.entries) do
-            local first = entry[1]:match('%S+')
-            local exists = false
-            for _, e in ipairs(entries) do
-                if e[1]:match('%S+') == first then exists = true end
-            end
-            if not exists then table.insert(entries, entry) end
-        end
-        return keymap.menu(base.title, entries, base.sticky)
     end
 
     -- What an infobox lists for a menu: `label(names)` spells the keys of an entry, and
@@ -169,52 +135,41 @@ do
         return { title = node.title, items = items }
     end
 
-    -- A reader walks menus as keys arrive. With `count`, digits before the first key say how many
-    -- times, as in Helix and Vim.
+    -- A reader walks menus as keys arrive. Digits before the first key say how many times, as in
+    -- Helix and Vim.
     --
     -- `feed(root, key)` answers nil while it waits for more keys, false for a key nothing is bound
-    -- to, and otherwise { command, count, has_count, keys }, with every key it took. While it
-    -- waits, `typed` has the names so far and `node` the menu it is in.
+    -- to, and otherwise { command, count, has_count }. While it waits, `node` is the menu it is in.
     local Reader = {}
     Reader.__index = Reader
 
-    function keymap.reader(opts) return setmetatable({ count_keys = opts and opts.count }, Reader) end
+    function keymap.reader() return setmetatable({}, Reader) end
 
     function Reader:reset()
-        self.typed, self.keys, self.node, self.count, self.counting = nil, nil, nil, nil, nil
+        self.node, self.count, self.counting = nil, nil, nil
     end
 
     function Reader:feed(root, key)
         local name = keymap.name(key)
-        if not self.typed then
-            self.typed, self.keys, self.node, self.counting = {}, {}, root, self.count_keys
+        if not self.node then
+            self.node, self.counting = root, true
         end
-        table.insert(self.keys, key)
         if self.counting and name:match(self.count and '^%d$' or '^[1-9]$') then
             self.count = (self.count or 0) * 10 + tonumber(name)
-            self.typed = { tostring(self.count) }
             return nil
         end
         self.counting = false
-        local node = self.node
-        local entry = node.map[name]
+        local entry = self.node.map[name]
         if not entry then
             self:reset()
-            -- Out of a sticky menu a key starts over from the root, and C-c only closes it.
-            if node.sticky and name ~= 'C-c' then return self:feed(root, key) end
             return false
         end
         if is_menu(entry[2]) then
             self.node = entry[2]
-            table.insert(self.typed, name)
             return nil
         end
-        local hit = { command = entry[2], count = self.count or 1, has_count = self.count ~= nil, keys = self.keys }
-        if node.sticky then
-            self.keys = {}
-        else
-            self:reset()
-        end
+        local hit = { command = entry[2], count = self.count or 1, has_count = self.count ~= nil }
+        self:reset()
         return hit
     end
 end
@@ -607,45 +562,6 @@ do
         self.at = i
         return node.after, node.after_primary
     end
-
-    -- To node `to` through the lowest common ancestor, as History::jump_to does: undo up to it, redo
-    -- down from it, with every `last` as it was. Answers the selection the last step restores, or nil
-    -- when already there.
-    function History:jump(to)
-        self:commit()
-        if to == self.at then return nil end
-        local up, seen = {}, {}
-        local n = to
-        while n ~= 1 do
-            seen[n] = true
-            n = self.nodes[n].parent
-        end
-        seen[1] = true
-        n = self.at
-        while not seen[n] do
-            n = self.nodes[n].parent
-        end
-        local lca = n
-        local down = {}
-        n = to
-        while n ~= lca do
-            table.insert(down, 1, n)
-            n = self.nodes[n].parent
-        end
-        local rs, primary
-        while self.at ~= lca do
-            rs, primary = self:undo()
-        end
-        for _, d in ipairs(down) do
-            rs, primary = self:redo_to(d)
-        end
-        return rs, primary
-    end
-
-    -- `n` nodes back or forward in the order they were made, as :earlier and :later count steps.
-    function History:earlier(n) return self:jump(math.max(1, self.at - n)) end
-
-    function History:later(n) return self:jump(math.min(#self.nodes, self.at + n)) end
 end
 
 -- Per-language defaults, from Helix's languages.toml, keyed by file name or extension: the tab
@@ -1091,6 +1007,35 @@ do
         return s, e
     end
 
+    local function lower_then_upper(buf, left, right)
+        return buf:char(left):match('^%l$') ~= nil and buf:char(right):match('^%u$') ~= nil
+    end
+
+    local function in_subword(buf, at)
+        return buf:char_class(at, TextObject.word_chars) == 'word' and buf:char(at) ~= '_'
+    end
+
+    -- A subword around `pos`, cut where the subword motions cut; around it, the `_` after it, or
+    -- the one before when there is none after.
+    function TextObject.subword(buf, pos, inside)
+        if not in_subword(buf, pos) then return nil end
+
+        local s, e = pos, buf:right(pos)
+        while s > 0 and in_subword(buf, buf:left(s)) and not lower_then_upper(buf, buf:left(s), s) do
+            s = buf:left(s)
+        end
+        while e < buf:len() and in_subword(buf, e) and not lower_then_upper(buf, buf:left(e), e) do
+            e = buf:right(e)
+        end
+
+        if inside then return s, e end
+
+        if e < buf:len() and buf:char(e) == '_' then return s, buf:right(e) end
+        if s > 0 and buf:char(buf:left(s)) == '_' then return buf:left(s), e end
+
+        return s, e
+    end
+
     -- The lines around `pos` that are all blank or all not; around it, the blank lines after.
     function TextObject.paragraph(buf, pos, inside)
         local n = buf:line_at(pos)
@@ -1174,29 +1119,25 @@ end
 -- Helix's char_is_word: letters, digits and `_`.
 local WORD = '_'
 
-local splice = gauchito.splice.new
-
 local SCROLLOFF = 5
 local SCROLL_LINES = 3
 local WRAP = '↪ '
 local INDENT_GUIDE_SKIP = 1
 local INSERT_CURSOR = 'bar'
 
+-- TODO: with tree-sitter, no pair inside a string or a comment, and the pairs of each language.
 local AUTO_PAIRS = { ['('] = ')', ['['] = ']', ['{'] = '}', ["'"] = "'", ['"'] = '"', ['`'] = '`' }
-local MODES = { normal = 'NOR', insert = 'INS', select = 'SEL' }
+local MODES = { normal = 'NOR', insert = 'INS', visual = 'VIS' }
 
 -- `made` numbers documents as Helix's DocumentId does, and `focused` orders them by last focus.
 local docs, made, focused = {}, 0, 0
 local doc
 local mode = 'normal'
 local registers = {}
--- `replaying` holds the registers being replayed, as Helix's macro_replaying does, so a macro that
--- replays itself is refused instead of queueing its keys forever.
-local macros, replaying = {}, {}
+local macro, replaying
 local status
 local queue = {}
 local recording
-local last_insert, capture
 local cwd, cwd_name = '.', '.'
 -- Helix's JumpList (helix-view/src/view.rs): `current` counts the jumps before where you stand, so
 -- it equals #list at the head. 30 is JUMP_LIST_CAPACITY.
@@ -1210,7 +1151,7 @@ local text_left = 0
 local quit = false
 local pending, prompting, picking, labels
 local goals, previous_goals
-local last_motion, last_picker
+local last_picker
 local modifications = 0
 
 local function notify(text) status = { text = text } end
@@ -1322,11 +1263,6 @@ end
 
 local function undo(steps) walk_history(steps, History.undo, 'Already at oldest change') end
 local function redo(steps) walk_history(steps, History.redo, 'Already at newest change') end
--- One jump of `n` nodes, as :earlier and :later make; `count` of them, one node each, as A-u does.
-local function jump_history(step, n, edge, count)
-    walk_history(count or 1, function(h) return step(h, n) end, edge)
-end
-
 -- Replaces every range with what `f` returns for it, and selects what went in.
 local function replace_each(f)
     local rs, primary = ranges()
@@ -1531,8 +1467,6 @@ end
 ---------------------------------------------------------------------------------------------------
 -- Searching
 
-local function escape(text) return (text:gsub('[%^%$%(%)%.%[%]%*%+%-%?\\|{}]', '\\%0')) end
-
 -- Matches of `regex` from `from` to `to`, the whole text by default, with Helix's smart case and
 -- `^` and `$` at every line, and the regex's error when it doesn't parse.
 local function matches(regex, from_pos, to_pos)
@@ -1540,23 +1474,6 @@ local function matches(regex, from_pos, to_pos)
     regex = (regex:find('%u') and '(?m)' or '(?mi)') .. regex
     local spans, err = coroutine.yield({ 'search', doc.buf, regex, from_pos, to_pos })
     return spans or {}, err
-end
-
-local function search_from(regex, start, backward)
-    local all = matches(regex)
-    if #all == 0 then return nil end
-    if backward then
-        for i = #all, 1, -1 do
-            if all[i].from < start then return all[i] end
-        end
-        notify('Wrapped around document')
-        return all[#all]
-    end
-    for _, m in ipairs(all) do
-        if m.from >= start then return m end
-    end
-    notify('Wrapped around document')
-    return all[1]
 end
 
 -- A mark keeps from and to; `data` says the range faced backward.
@@ -1630,23 +1547,6 @@ function jumplist.step(dir, count)
         jumplist.current = target - 1
     end
     return list[jumplist.current + 1]
-end
-
-local function select_search(regex, backward, extend)
-    local buf = doc.buf
-    local rs, primary = ranges()
-    local r = rs[primary]
-    local start = backward and from(r) or buf:right(cursor(buf, r))
-    local m = search_from(regex, start, backward)
-    if not m then return end
-    local found = range(m.from, m.to)
-    if extend then
-        table.insert(rs, found)
-        set(rs, #rs)
-    else
-        rs[primary] = found
-        set(rs, primary)
-    end
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -1905,7 +1805,7 @@ local function render()
     statusline(f, d, primary)
     if mode == 'insert' and cx then completion.draw(f, cx, cy) end
     if status then put(f, 0, f.h - 1, status.text) end
-    if recording then put(f, f.w - 3, f.h - 1, '[' .. recording.register .. ']') end
+    if recording then put(f, f.w - 3, f.h - 1, '[@]') end
     if pending then
         if pending.info then infobox(f, pending.info.title, pending.info.items, pending.info.width) end
         put(f, f.w - 15, f.h - 1, pending.keys)
@@ -1941,7 +1841,7 @@ local function next_key()
     while #queue > 0 do
         local key = table.remove(queue, 1)
         if key.kind ~= 'replayed' then return key end
-        replaying[key.register] = nil
+        replaying = false
     end
     if quit then return CANCEL end
     render()
@@ -2038,58 +1938,83 @@ end
 
 ---------------------------------------------------------------------------------------------------
 -- Word motions, ported from helix-core/src/movement.rs. Positions step by grapheme and the class
--- of a grapheme is the class of its first char.
+-- of a grapheme is the class of its first char. A word is a run of one class; a subword also ends
+-- at `_` and where a lowercase letter meets an uppercase one, so `fooBar_baz` is three.
 
 local function is_space(class) return class == 'whitespace' or class == 'eol' end
 
-local function reached(rule, long, a, b)
+-- Helix's is_sub_word_boundary. Case is ASCII only: Lua has no Unicode case.
+local function sub_boundary(a, b, ca, cb, forward)
+    if a ~= b then return true end
+    if a ~= 'word' then return false end
+    if (ca == '_') ~= (cb == '_') then return true end
+    if forward then return ca:match('^%l$') ~= nil and cb:match('^%u$') ~= nil end
+    return ca:match('^%u$') ~= nil and cb:match('^%l$') ~= nil
+end
+
+-- Helix's reached_target: `a` is the grapheme left behind and `b` the one ahead.
+local function reached(rule, sub, forward, a, b, ca, cb)
+    if sub then
+        if not sub_boundary(a, b, ca, cb, forward) then return false end
+        if rule == 'start' then return b == 'eol' or not (is_space(b) or cb == '_') end
+        return not (is_space(a) or ca == '_') or b == 'eol'
+    end
     if a == b then return false end
-    if long and ((a == 'word' and b == 'punct') or (a == 'punct' and b == 'word')) then return false end
     if rule == 'start' then return b == 'eol' or not is_space(b) end
     return not is_space(a) or b == 'eol'
 end
 
-local function to_target(buf, forward, rule, long, anchor, head)
+local function to_target(buf, forward, rule, sub, anchor, head)
     local size = buf:len()
+
     local function ahead(pos)
         if forward then
             if pos >= size then return nil end
-            return buf:char_class(pos, WORD)
+            return buf:char_class(pos, WORD), buf:char(pos)
         end
         if pos <= 0 then return nil end
-        return buf:char_class(buf:left(pos), WORD)
+        local at = buf:left(pos)
+        return buf:char_class(at, WORD), buf:char(at)
     end
-    local function advance(pos) return forward and buf:right(pos) or buf:left(pos) end
-    local prev
-    if forward then
-        prev = head > 0 and buf:char_class(buf:left(head), WORD) or nil
-    else
-        prev = head < size and buf:char_class(head, WORD) or nil
+
+    local function advance(pos)
+        if forward then return buf:right(pos) end
+        return buf:left(pos)
     end
+
+    local prev, prev_ch
+    if forward and head > 0 then
+        prev, prev_ch = buf:char_class(buf:left(head), WORD), buf:char(buf:left(head))
+    elseif not forward and head < size then
+        prev, prev_ch = buf:char_class(head, WORD), buf:char(head)
+    end
+
     while ahead(head) == 'eol' do
-        prev = 'eol'
+        prev, prev_ch = 'eol', '\n'
         head = advance(head)
     end
     if prev == 'eol' then anchor = head end
+
     local start = head
     while true do
-        local nxt = ahead(head)
+        local nxt, nxt_ch = ahead(head)
         if not nxt then break end
-        if prev == nil or reached(rule, long, prev, nxt) then
-            if head == start then
-                anchor = head
-            else
-                break
-            end
+
+        if prev == nil or reached(rule, sub, forward, prev, nxt, prev_ch, nxt_ch) then
+            if head ~= start then break end
+            anchor = head
         end
-        prev = nxt
+
+        prev, prev_ch = nxt, nxt_ch
         head = advance(head)
     end
+
     return anchor, head
 end
 
-local function word_move(buf, r, count, forward, rule, long)
+local function word_move(buf, r, count, forward, rule, sub)
     if (not forward and r.head == 0) or (forward and r.head == buf:len()) then return r end
+
     local a, h
     if forward then
         if r.anchor < r.head then
@@ -2104,277 +2029,245 @@ local function word_move(buf, r, count, forward, rule, long)
             a, h = buf:right(r.head), r.head
         end
     end
+
     for _ = 1, count do
-        local na, nh = to_target(buf, forward, rule, long, a, h)
+        local na, nh = to_target(buf, forward, rule, sub, a, h)
         if na == a and nh == h then break end
         a, h = na, nh
     end
+
     return range(a, h)
 end
 
 ---------------------------------------------------------------------------------------------------
--- Text objects
+-- The grammar. A motion takes a cursor somewhere, an object is a range around a cursor, an operator
+-- waits for one of the two and changes what they cover, and an action changes the selections as
+-- they are. The mode decides what a motion does: normal moves the cursor to it, visual extends the
+-- selection to it, and after an operator it marks the text the operator takes.
+--
+-- What a motion marks for an operator is its `kind`: exclusive leaves the target out, inclusive
+-- takes it, and linewise takes every line between.
 
-local function textobject(buf, r, kind, inside)
-    local s, e = TextObject.select(buf, cursor(buf, r), kind, inside)
-    if not s then return r end
-    return range(s, e)
+local motions = {}
+
+-- `fn(buf, cursor, cx, i)` answers where cursor `i` goes, or nil to stay; a vertical motion also
+-- answers the column it aims for, which the next vertical motion keeps. `ask(cx)` runs once
+-- before, and answering false calls the motion off.
+local function motion(name, doc_text, kind, fn, opts)
+    opts = opts or {}
+    motions[name] = {
+        name = name,
+        doc = doc_text,
+        kind = kind,
+        fn = fn,
+        ask = opts.ask,
+        jump = opts.jump,
+        vertical = opts.vertical,
+    }
 end
 
----------------------------------------------------------------------------------------------------
--- Commands. Each gets a context with the count and the register typed before it.
+motion('left', 'Move left', 'exclusive', function(buf, c, cx)
+    for _ = 1, cx.count do
+        c = buf:left(c)
+    end
+    return c
+end)
 
-local commands = {}
+motion('right', 'Move right', 'exclusive', function(buf, c, cx)
+    for _ = 1, cx.count do
+        c = buf:right(c)
+    end
+    return c
+end)
 
-local function command(name, doc_text, fn, opts)
-    commands[name] = { name = name, doc = doc_text, fn = fn, vertical = opts and opts.vertical }
+local function vertical(name, doc_text, dir, logical)
+    motion(name, doc_text, 'linewise', function(buf, c, cx, i)
+        local d = doc
+        local goal = previous_goals and previous_goals[i]
+
+        if not logical then return d.view:move(c, dir * cx.count, goal) end
+
+        local col = goal or buf:col_of(c, d.tw)
+        local n = math.max(math.min(buf:line_at(c) + dir * cx.count, buf:line_count() - 1), 0)
+
+        return buf:byte_of(n, col, d.tw), col
+    end, { vertical = true })
 end
 
-local function motion(name, doc_text, target)
-    command(name, doc_text, function(cx)
-        last_motion = name
-        local buf = doc.buf
-        each(function(r) return target(buf, r, cx) end)
+vertical('down', 'Move down', 1, false)
+vertical('up', 'Move up', -1, false)
+vertical('line_down', 'Move down a line', 1, true)
+vertical('line_up', 'Move up a line', -1, true)
+
+-- Where a word motion leaves the cursor: on the start it reaches, or on the last char of the end.
+local function word_motion(name, doc_text, forward, rule, sub)
+    local kind = 'exclusive'
+    if rule == 'end' and forward then kind = 'inclusive' end
+
+    motion(name, doc_text, kind, function(buf, c, cx)
+        local moved = word_move(buf, range(c, buf:right(c)), cx.count, forward, rule, sub)
+        if forward and rule == 'end' then return buf:left(moved.head) end
+        return moved.head
     end)
 end
 
-local function both(name, extend_name, doc_text, extend_doc, pos)
-    motion(name, doc_text, function(buf, r, cx) return put_cursor(buf, r, pos(buf, r, cx), false) end)
-    motion(extend_name, extend_doc, function(buf, r, cx) return put_cursor(buf, r, pos(buf, r, cx), true) end)
-end
+word_motion('next_subword_start', 'Move to start of next subword', true, 'start', true)
+word_motion('prev_subword_start', 'Move to start of previous subword', false, 'end', true)
+word_motion('next_subword_end', 'Move to end of next subword', true, 'end', true)
+word_motion('next_word_start', 'Move to start of next word', true, 'start', false)
+word_motion('prev_word_start', 'Move to start of previous word', false, 'end', false)
+word_motion('next_word_end', 'Move to end of next word', true, 'end', false)
 
-both('move_char_left', 'extend_char_left', 'Move left', 'Extend left', function(buf, r, cx)
-    local pos = cursor(buf, r)
-    for _ = 1, cx.count do
-        pos = buf:left(pos)
-    end
-    return pos
+motion('file_start', 'Goto line number <n> else file start', 'linewise', function(buf, _, cx)
+    if not cx.has_count then return 0 end
+    local n = math.min(cx.count, last_line(buf) + 1) - 1
+    return buf:bol(n)
+end, { jump = true })
+
+motion('file_end', 'Goto last line', 'linewise', function(buf) return buf:bol(last_line(buf)) end, { jump = true })
+
+motion('line_start', 'Goto line start', 'exclusive', function(buf, c) return buf:line_start_of(c) end)
+
+motion('first_nonblank', 'Goto first non-blank in line', 'exclusive', function(buf, c)
+    local first = buf:first_non_ws(c)
+    if first == buf:line_end_of(c) then return c end
+    return first
 end)
-both('move_char_right', 'extend_char_right', 'Move right', 'Extend right', function(buf, r, cx)
-    local pos = cursor(buf, r)
-    for _ = 1, cx.count do
+
+motion('line_end', 'Goto line end', 'inclusive', function(buf, c)
+    return math.max(buf:left(buf:line_end_of(c)), buf:line_start_of(c))
+end)
+
+motion('column', 'Goto column', 'exclusive', function(buf, c, cx)
+    local pos = buf:line_start_of(c)
+    for _ = 2, cx.count do
+        if pos >= buf:line_end_of(c) then break end
         pos = buf:right(pos)
     end
     return pos
 end)
 
-local function vertical(name, doc_text, dir, extend, logical)
-    command(name, doc_text, function(cx)
-        local d, buf = doc, doc.buf
-        local rs, primary = ranges()
-        local kept = {}
-        for i, r in ipairs(rs) do
-            local c = cursor(buf, r)
-            local pos
-            if logical then
-                local col = previous_goals and previous_goals[i] or buf:col_of(c, d.tw)
-                kept[i] = col
-                local n = math.max(math.min(buf:line_at(c) + dir * cx.count, buf:line_count() - 1), 0)
-                pos = buf:byte_of(n, col, d.tw)
-            else
-                pos, kept[i] = d.view:move(c, dir * cx.count, previous_goals and previous_goals[i])
-            end
-            rs[i] = put_cursor(buf, r, pos, extend)
-        end
-        set(rs, primary)
-        goals = kept
-    end, { vertical = true })
+local function window_row(where, cx)
+    if where == 'top' then return margin() + cx.count - 1 end
+    if where == 'center' then return screen.height // 2 end
+    return screen.height - 1 - margin()
 end
 
-vertical('move_visual_line_down', 'Move down', 1, false)
-vertical('move_visual_line_up', 'Move up', -1, false)
-vertical('extend_visual_line_down', 'Extend down', 1, true)
-vertical('extend_visual_line_up', 'Extend up', -1, true)
-vertical('move_line_down', 'Move down', 1, false, true)
-vertical('move_line_up', 'Move up', -1, false, true)
-vertical('extend_line_down', 'Extend down', 1, true, true)
-vertical('extend_line_up', 'Extend up', -1, true, true)
-
-local words = {
-    { 'next_word_start', 'start of next word', true, 'start', false },
-    { 'prev_word_start', 'start of previous word', false, 'end', false },
-    { 'next_word_end', 'end of next word', true, 'end', false },
-    { 'next_long_word_start', 'start of next long word', true, 'start', true },
-    { 'prev_long_word_start', 'start of previous long word', false, 'end', true },
-    { 'next_long_word_end', 'end of next long word', true, 'end', true },
-}
-for _, w in ipairs(words) do
-    motion(
-        'move_' .. w[1],
-        'Move to ' .. w[2],
-        function(buf, r, cx) return word_move(buf, r, cx.count, w[3], w[4], w[5]) end
-    )
-    motion('extend_' .. w[1], 'Extend to ' .. w[2], function(buf, r, cx)
-        local moved = word_move(buf, r, cx.count, w[3], w[4], w[5])
-        return put_cursor(buf, r, cursor(buf, moved), true)
+local function window_motion(name, doc_text, where)
+    motion(name, doc_text, 'linewise', function(_, _, cx)
+        local n, k = doc.view:from_top(window_row(where, cx))
+        return doc.view:byte_at(n, k, 0)
     end)
 end
 
-local function find_char(name, doc_text, forward, till, extend)
-    command(name, doc_text, function(cx)
-        local ch = next_char()
-        if not ch then return end
-        local buf = doc.buf
-        -- A char matches the grapheme it starts, like Helix; `\r\n` is a grapheme of its own.
-        local function hit(at) return buf:char(at) == ch or buf:slice(at, buf:right(at)) == ch end
-        local function run_find(c)
-            last_motion = function() c(1) end
-            each(function(r)
-                local pos = cursor(buf, r)
-                local found
-                if forward then
-                    local at = buf:right(pos)
-                    if till then at = buf:right(at) end
-                    for _ = 1, cx.count do
-                        found = nil
-                        while at < buf:len() do
-                            if hit(at) then
-                                found = at
-                                break
-                            end
-                            at = buf:right(at)
-                        end
-                        if not found then break end
-                        at = buf:right(found)
-                    end
-                    if not found then return r end
-                    if till then found = buf:left(found) end
-                else
-                    local at = pos
-                    if till then at = buf:left(at) end
-                    for _ = 1, cx.count do
-                        found = nil
-                        while at > 0 do
-                            at = buf:left(at)
-                            if hit(at) then
-                                found = at
-                                break
-                            end
-                        end
-                        if not found then break end
-                    end
-                    if not found then return r end
-                    if till then found = buf:right(found) end
-                end
-                if extend then return put_cursor(buf, r, found, true) end
-                return put_cursor(buf, range(pos, pos), found, true)
-            end)
+window_motion('window_top', 'Goto window top', 'top')
+window_motion('window_center', 'Goto window center', 'center')
+window_motion('window_bottom', 'Goto window bottom', 'bottom')
+
+motion('last_modification', 'Goto last modification', 'exclusive', function()
+    return doc.history:last_edit()
+end, { jump = true })
+
+motion('matching_bracket', 'Goto matching bracket', 'inclusive', function(buf, c)
+    return TextObject.matching(buf, c)
+end, { jump = true })
+
+-- The first match after `c`, or before it going backward, wrapping around the document.
+local function next_match(found, c, backward)
+    if #found == 0 then return nil end
+
+    if backward then
+        for i = #found, 1, -1 do
+            if found[i].from < c then return found[i].from end
         end
-        run_find(function() run_find() end)
-    end)
+        notify('Wrapped around document')
+        return found[#found].from
+    end
+
+    for _, m in ipairs(found) do
+        if m.from > c then return m.from end
+    end
+    notify('Wrapped around document')
+    return found[1].from
 end
 
-find_char('find_till_char', 'Move till next occurrence of char', true, true, false)
-find_char('find_next_char', 'Move to next occurrence of char', true, false, false)
-find_char('till_prev_char', 'Move till previous occurrence of char', false, true, false)
-find_char('find_prev_char', 'Move to previous occurrence of char', false, false, false)
-find_char('extend_till_char', 'Extend till next occurrence of char', true, true, true)
-find_char('extend_next_char', 'Extend to next occurrence of char', true, false, true)
-find_char('extend_till_prev_char', 'Extend till previous occurrence of char', false, true, true)
-find_char('extend_prev_char', 'Extend to previous occurrence of char', false, false, true)
-
-command('repeat_last_motion', 'Repeat last motion', function(cx)
-    if type(last_motion) == 'function' then
-        last_motion()
-    elseif last_motion then
-        commands[last_motion].fn(cx)
+local function copy_ranges(rs)
+    local out = {}
+    for i, r in ipairs(rs) do
+        out[i] = r
     end
-end)
-
-both(
-    'goto_line_start',
-    'extend_to_line_start',
-    'Goto line start',
-    'Extend to line start',
-    function(buf, r) return buf:line_start_of(cursor(buf, r)) end
-)
-both('goto_line_end', 'extend_to_line_end', 'Goto line end', 'Extend to line end', function(buf, r)
-    local c = cursor(buf, r)
-    return math.max(buf:left(buf:line_end_of(c)), buf:line_start_of(c))
-end)
-both(
-    'goto_first_nonwhitespace',
-    'extend_to_first_nonwhitespace',
-    'Goto first non-blank in line',
-    'Extend to first non-blank in line',
-    function(buf, r)
-        local c = cursor(buf, r)
-        local first = buf:first_non_ws(c)
-        if first == buf:line_end_of(c) then return c end
-        return first
-    end
-)
-both(
-    'goto_line_end_newline',
-    'extend_to_line_end_newline',
-    'Goto newline at line end',
-    'Extend to line end',
-    function(buf, r) return buf:line_end_of(cursor(buf, r)) end
-)
-
-local function goto_line(cx, extend)
-    local buf = doc.buf
-    local n = math.min(cx.count, last_line(buf) + 1) - 1
-    jumplist.push()
-    each(function(r) return put_cursor(buf, r, buf:bol(n), extend) end)
+    return out
 end
 
-command('goto_line', 'Goto line', function(cx)
-    if cx.has_count then goto_line(cx, mode == 'select') end
-end)
-command('goto_file_start', 'Goto line number `<n>` else file start', function(cx)
-    if cx.has_count then return goto_line(cx, false) end
-    jumplist.push()
-    each(function(r) return put_cursor(doc.buf, r, 0, false) end)
-end)
-command('extend_to_file_start', 'Extend to line number<n> else file start', function(cx)
-    if cx.has_count then return goto_line(cx, true) end
-    jumplist.push()
-    each(function(r) return put_cursor(doc.buf, r, 0, true) end)
-end)
-command('goto_last_line', 'Goto last line', function()
-    local buf = doc.buf
-    jumplist.push()
-    each(function(r) return put_cursor(buf, r, buf:bol(last_line(buf)), false) end)
-end)
-command('extend_to_last_line', 'Extend to last line', function()
-    local buf = doc.buf
-    jumplist.push()
-    each(function(r) return put_cursor(buf, r, buf:bol(last_line(buf)), true) end)
-end)
-local function goto_column(extend)
+-- The prompt shows where the primary cursor would land while the pattern is typed.
+local function ask_search(backward)
     return function(cx)
         local buf = doc.buf
-        each(function(r)
-            local c = cursor(buf, r)
-            local bol = buf:line_start_of(c)
-            local pos = bol
-            for _ = 2, cx.count do
-                if pos >= buf:line_end_of(c) then break end
-                pos = buf:right(pos)
-            end
-            return put_cursor(buf, r, pos, extend)
-        end)
-    end
-end
-command('goto_column', 'Goto column', goto_column(false))
-command('extend_to_column', 'Extend to column', goto_column(true))
+        local before, primary = ranges()
+        local label = '/'
+        if backward then label = '?' end
 
-local function goto_window(where)
-    return function(cx)
-        local d = doc
-        local row = ({
-            top = margin() + cx.count - 1,
-            center = screen.height // 2,
-            bottom = screen.height - 1 - margin(),
-        })[where]
-        local n, k = d.view:from_top(row)
-        each(function(r) return put_cursor(d.buf, r, d.view:byte_at(n, k, 0), mode == 'select') end)
+        local regex = prompt(label, {
+            change = function(text)
+                set(copy_ranges(before), primary)
+                if text == '' then return end
+
+                local pos = next_match(matches(text), cursor(buf, before[primary]), backward)
+                if not pos then return end
+
+                local shown = copy_ranges(before)
+                shown[primary] = range(pos, pos)
+                set(shown, primary)
+            end,
+            cancel = function() set(before, primary) end,
+        })
+        set(before, primary)
+
+        if not regex or regex == '' then return false end
+
+        registers['/'] = { regex }
+        cx.found, cx.backward = matches(regex), backward
+
+        return true
     end
 end
-command('goto_window_top', 'Goto window top', goto_window('top'))
-command('goto_window_center', 'Goto window center', goto_window('center'))
-command('goto_window_bottom', 'Goto window bottom', goto_window('bottom'))
+
+local function ask_again(backward)
+    return function(cx)
+        local regex = (registers['/'] or {})[1]
+        if not regex then
+            fail('no search pattern')
+            return false
+        end
+
+        cx.found, cx.backward = matches(regex), backward
+
+        return true
+    end
+end
+
+local function to_match(_, c, cx) return next_match(cx.found, c, cx.backward) end
+
+motion('search', 'Search for regex pattern', 'exclusive', to_match, { ask = ask_search(false), jump = true })
+motion('rsearch', 'Reverse search for regex pattern', 'exclusive', to_match, { ask = ask_search(true), jump = true })
+motion('search_next', 'Goto next search match', 'exclusive', to_match, { ask = ask_again(false), jump = true })
+motion('search_prev', 'Goto previous search match', 'exclusive', to_match, { ask = ask_again(true), jump = true })
+
+-- Objects, after `i` for inside and `a` for around, and a char that names them: `w` a word, `s` a
+-- subword, `p` a paragraph, `m` the closest pair, and any other char its pair.
+local function object_range(buf, c, kind, inside)
+    if kind == 's' then return TextObject.subword(buf, c, inside) end
+    return TextObject.select(buf, c, kind, inside)
+end
+
+---------------------------------------------------------------------------------------------------
+-- Actions. Each gets a context with the count typed before it.
+
+local commands = {}
+
+local function command(name, doc_text, fn)
+    commands[name] = { name = name, doc = doc_text, fn = fn }
+end
 
 command('goto_next_buffer', 'Goto next buffer', function(cx)
     for i, d in ipairs(docs) do
@@ -2400,204 +2293,63 @@ command('goto_last_modified_file', 'Goto last modified file', function()
     if not best then return fail('no last modified buffer') end
     focus(best)
 end)
-command('goto_last_modification', 'Goto last modification', function()
-    local pos = doc.history:last_edit()
-    if not pos then return end
-    jumplist.push()
-    each(function(r) return put_cursor(doc.buf, r, pos, mode == 'select') end)
-end)
-
--- Labels alternate between the next word after the cursor and the next one before it, like
--- jump_to_word in helix-term/src/commands.rs; words shorter than two chars get none.
-local function label_words(d)
-    local buf = d.buf
-    local len_ = buf:len()
-    local start = buf:bol((d.view:top()))
-    local last = d.view:from_top(screen.height - 1)
-    local stop = line_start(buf, last + 1)
-    local c = cursor(buf, d.sel.ranges[d.sel.primary])
-    local fwd, rev = range(c, c), range(c, c)
-    local function word(pos) return pos < len_ and buf:char_class(pos, WORD) == 'word' end
-    if c < len_ and not is_space(buf:char_class(c, WORD)) then
-        local e = word_move(buf, fwd, 1, true, 'end', false)
-        if e.anchor == c then fwd = e end
-        local b = word_move(buf, rev, 1, false, 'end', false)
-        if b.anchor == buf:right(c) then rev = b end
-    end
-    local found = {}
-    while #found < 26 * 26 do
-        local changed = false
-        while fwd.head < stop do
-            fwd = word_move(buf, fwd, 1, true, 'end', false)
-            local p1 = buf:left(fwd.head)
-            if fwd.head > 0 and p1 > 0 and word(p1) and word(buf:left(p1)) then
-                local a = fwd.anchor
-                while a < fwd.head and not word(a) do
-                    a = buf:right(a)
-                end
-                fwd = range(a, fwd.head)
-                table.insert(found, fwd)
-                changed = true
-                break
-            end
-        end
-        while #found < 26 * 26 and rev.head > start do
-            rev = word_move(buf, rev, 1, false, 'end', false)
-            if word(rev.head) and word(buf:right(rev.head)) then
-                local a = rev.anchor
-                while a > rev.head and not word(buf:left(a)) do
-                    a = buf:left(a)
-                end
-                rev = range(a, rev.head)
-                table.insert(found, rev)
-                changed = true
-                break
-            end
-        end
-        if not changed then break end
-    end
-    return found
-end
-
-local function goto_word(extend)
-    return function()
-        local d, buf = doc, doc.buf
-        local alphabet = 'abcdefghijklmnopqrstuvwxyz'
-        labels = {}
-        for i, r in ipairs(label_words(d)) do
-            local a, b = (i - 1) // 26 + 1, (i - 1) % 26 + 1
-            table.insert(
-                labels,
-                { pos = from(r), range = r, text = alphabet:sub(a, a) .. alphabet:sub(b, b), typed = '' }
-            )
-        end
-        pending = { keys = extend and 'gw' or 'gw' }
-        local typed = ''
-        for _ = 1, 2 do
-            local ch = next_char()
-            if not ch then
-                labels, pending = nil, nil
-                return
-            end
-            typed = typed .. ch
-            local kept = {}
-            for _, l in ipairs(labels) do
-                if l.text:sub(1, #typed) == typed then
-                    l.typed = typed
-                    table.insert(kept, l)
-                end
-            end
-            labels = kept
-            if #labels == 0 then
-                labels, pending = nil, nil
-                return
-            end
-        end
-        local target = labels[1].range
-        labels, pending = nil, nil
-        jumplist.push()
-        local rs, primary = ranges()
-        if extend then
-            rs[primary] = put_cursor(buf, rs[primary], cursor(buf, target), true)
-        else
-            rs = { target }
-            primary = 1
-        end
-        set(rs, primary)
-    end
-end
-command('goto_word', 'Jump to a two-character label', goto_word(false))
-command('extend_to_word', 'Extend to a two-character label', goto_word(true))
-
-local function paragraph(forward, extend)
-    return function(cx)
-        local buf = doc.buf
-        local function blank(n) return buf:line(n):match('^%s*$') ~= nil end
-        each(function(r)
-            local n = buf:line_at(cursor(buf, r))
-            for _ = 1, cx.count do
-                if forward then
-                    while n < last_line(buf) and not blank(n) do
-                        n = n + 1
-                    end
-                    while n < last_line(buf) and blank(n) do
-                        n = n + 1
-                    end
-                else
-                    if n > 0 then n = n - 1 end
-                    while n > 0 and blank(n) do
-                        n = n - 1
-                    end
-                    while n > 0 and not blank(n - 1) do
-                        n = n - 1
-                    end
-                end
-            end
-            local pos = buf:bol(n)
-            if extend then return put_cursor(buf, r, pos, true) end
-            local start = cursor(buf, r)
-            if forward then return range(start, pos) end
-            return range(buf:right(start), pos)
-        end)
-    end
-end
-command('goto_next_paragraph', 'Goto next paragraph', paragraph(true, false))
-command('goto_prev_paragraph', 'Goto previous paragraph', paragraph(false, false))
-
-local function add_newline(below)
-    return function(cx)
-        local buf = doc.buf
-        local changes, seen = {}, {}
-        for _, r in ipairs(doc.sel.ranges) do
-            local first, last = lines_of(buf, r)
-            local pos = below and line_start(buf, last + 1) or buf:bol(first)
-            if below and pos == buf:len() and not buf:ends_with_newline() then
-                table.insert(changes, { pos, pos, string.rep(doc.newline, cx.count) })
-            elseif not seen[pos] then
-                seen[pos] = true
-                table.insert(changes, { pos, pos, string.rep(doc.newline, cx.count) })
-            end
-        end
-        edit(changes, below)
-    end
-end
-command('add_newline_above', 'Add newline above', add_newline(false))
-command('add_newline_below', 'Add newline below', add_newline(true))
 
 ---------------------------------------------------------------------------------------------------
 -- Modes
 
 local function enter_insert() mode = 'insert' end
 
-command('normal_mode', 'Enter normal mode', function()
+-- Each selection down to its cursor, a grapheme wide, which is all normal mode keeps.
+local function collapse()
+    local buf = doc.buf
+    each(function(r)
+        local c = cursor(buf, r)
+        return range(c, c)
+    end)
+end
+
+local function leave_insert()
+    local buf = doc.buf
+
+    if doc.indented then
+        local changes = {}
+        for _, r in ipairs(doc.sel.ranges) do
+            local n = buf:line_at(cursor(buf, r))
+            if buf:line(n):match('^[ \t]+$') then table.insert(changes, { buf:bol(n), buf:eol(n), '' }) end
+        end
+        edit(changes)
+    end
+
+    if doc.restore_cursor then
+        each(function(r)
+            local head = to(r)
+            if r.head > r.anchor then head = buf:left(head) end
+            return range(from(r), head)
+        end)
+    end
+
+    doc.indented, doc.restore_cursor = false, false
+    commit()
+end
+
+-- One level back: insert and visual go to normal, and normal with several cursors keeps the primary.
+command('normal_mode', 'Back to normal mode', function()
     if mode == 'insert' then
-        local buf = doc.buf
-        if doc.indented then
-            local changes = {}
-            for _, r in ipairs(doc.sel.ranges) do
-                local c = cursor(buf, r)
-                local n = buf:line_at(c)
-                if buf:line(n):match('^[ \t]+$') then table.insert(changes, { buf:bol(n), buf:eol(n), '' }) end
-            end
-            edit(changes)
-        end
-        if doc.restore_cursor then
-            each(function(r)
-                local head = to(r)
-                if r.head > r.anchor then head = buf:left(head) end
-                return range(from(r), head)
-            end)
-        end
-        doc.indented, doc.restore_cursor = false, false
-        commit()
-        if capture then
-            last_insert, capture = capture, nil
-        end
+        leave_insert()
+    elseif mode == 'normal' then
+        local rs, primary = ranges()
+        set({ rs[primary] }, 1)
     end
     mode = 'normal'
 end)
-command('select_mode', 'Enter selection extend mode', function() mode = mode == 'select' and 'normal' or 'select' end)
-command('exit_select_mode', 'Exit selection mode', function() mode = 'normal' end)
+
+command('visual_mode', 'Toggle visual mode', function()
+    if mode == 'visual' then
+        mode = 'normal'
+    else
+        mode = 'visual'
+    end
+end)
 
 command('insert_mode', 'Insert before selection', function()
     enter_insert()
@@ -2619,13 +2371,12 @@ end)
 
 local function insert_with_indent(at_end)
     return function()
-        local extend = mode == 'select'
         enter_insert()
         local buf = doc.buf
         each(function(r)
             local n = buf:line_at(cursor(buf, r))
             local pos = at_end and buf:eol(n) or buf:first_non_ws(buf:bol(n))
-            return put_cursor(buf, r, pos, extend)
+            return range(pos, pos)
         end)
     end
 end
@@ -2690,7 +2441,7 @@ command('open_above', 'Open new line above selection', open_line(false))
 local function yank_to(name)
     local values = fragments()
     write_register(name, values)
-    notify(string.format('yanked %d selection%s to register %s', #values, #values == 1 and '' or 's', name))
+    notify(string.format('yanked %d selection%s', #values, #values == 1 and '' or 's'))
 end
 
 local function linewise()
@@ -2702,35 +2453,40 @@ local function linewise()
     return true
 end
 
-local function delete(cx, change, yank)
-    if yank and cx.register ~= '_' then write_register(cx.register or '"', fragments()) end
+-- Deleting copies what goes, and changing whole lines leaves an empty one to type in.
+local function delete(change)
+    write_register('"', fragments())
     local whole = linewise()
     local changes = {}
     for i, r in ipairs(doc.sel.ranges) do
         changes[i] = { from(r), to(r), '' }
     end
     edit(changes)
-    if change then
-        if whole then
-            commands.open_above.fn({ count = 1 })
-        else
-            enter_insert()
-        end
-    else
+    if not change then
         mode = 'normal'
+    elseif whole then
+        commands.open_above.fn({ count = 1 })
+    else
+        enter_insert()
     end
 end
 
-command('delete_selection', 'Delete selection', function(cx) delete(cx, false, true) end)
-command('delete_selection_noyank', 'Delete selection without yanking', function(cx) delete(cx, false, false) end)
-command('change_selection', 'Change selection', function(cx) delete(cx, true, true) end)
-command('change_selection_noyank', 'Change selection without yanking', function(cx) delete(cx, true, false) end)
+-- In normal mode a count grows each selection that many graphemes, so `3x` takes three.
+local function widen(count)
+    if mode ~= 'normal' then return end
+    local buf = doc.buf
+    each(function(r)
+        local e = to(r)
+        for _ = 2, count do
+            e = buf:right(e)
+        end
+        return range(from(r), e)
+    end)
+end
 
-command('yank', 'Yank selection', function(cx) yank_to(cx.register or '"') end)
-command('yank_to_clipboard', 'Yank selections to clipboard', function() yank_to('+') end)
-command('yank_main_selection_to_clipboard', 'Yank main selection to clipboard', function()
-    write_register('+', { fragment(doc.sel.ranges[doc.sel.primary]) })
-    notify('yanked primary selection to register +')
+command('delete_selection', 'Delete selection', function(cx)
+    widen(cx.count)
+    delete(false)
 end)
 
 local function paste(cx, before, values)
@@ -2762,51 +2518,17 @@ local function paste(cx, before, values)
     set(rs, primary)
 end
 
-command('paste_after', 'Paste after selection', function(cx) paste(cx, false, read_register(cx.register or '"')) end)
-command('paste_before', 'Paste before selection', function(cx) paste(cx, true, read_register(cx.register or '"')) end)
-command(
-    'paste_clipboard_after',
-    'Paste clipboard after selections',
-    function(cx) paste(cx, false, read_register('+')) end
-)
-command(
-    'paste_clipboard_before',
-    'Paste clipboard before selections',
-    function(cx) paste(cx, true, read_register('+')) end
-)
+command('paste_after', 'Paste after selection', function(cx) paste(cx, false, read_register('"')) end)
+command('paste_before', 'Paste before selection', function(cx) paste(cx, true, read_register('"')) end)
 
-local function replace_with(values, count)
+command('replace_with_yanked', 'Replace selections with yanked text', function(cx)
+    local values = read_register('"')
     if #values == 0 then return end
-    replace_each(function(_, i) return (values[i] or values[#values]):rep(count) end)
-end
-command(
-    'replace_with_yanked',
-    'Replace with yanked text',
-    function(cx) replace_with(read_register(cx.register or '"'), cx.count) end
-)
-command(
-    'replace_selections_with_clipboard',
-    'Replace selections by clipboard content',
-    function(cx) replace_with(read_register('+'), cx.count) end
-)
-
-command('replace', 'Replace with new char', function()
-    local ch = next_char()
-    if not ch then return end
-    local buf = doc.buf
-    replace_each(function(r)
-        local out, pos = {}, from(r)
-        while pos < to(r) do
-            local nxt = buf:right(pos)
-            local g = buf:slice(pos, nxt)
-            table.insert(out, (g == '\n' or g == '\r\n') and g or ch)
-            pos = nxt
-        end
-        return table.concat(out)
-    end)
+    replace_each(function(_, i) return (values[i] or values[#values]):rep(cx.count) end)
 end)
 
-command('switch_case', 'Switch (toggle) case', function()
+command('switch_case', 'Switch (toggle) case', function(cx)
+    widen(cx.count)
     replace_each(function(r)
         return (
             fragment(r):gsub('%a', function(c)
@@ -2815,12 +2537,6 @@ command('switch_case', 'Switch (toggle) case', function()
             end)
         )
     end)
-end)
-command('switch_to_uppercase', 'Switch to uppercase', function()
-    replace_each(function(r) return fragment(r):upper() end)
-end)
-command('switch_to_lowercase', 'Switch to lowercase', function()
-    replace_each(function(r) return fragment(r):lower() end)
 end)
 
 local function touched_lines()
@@ -2870,36 +2586,26 @@ command('unindent', 'Unindent selection', function(cx)
     edit(changes)
 end)
 
-local function join(select_space)
-    return function()
-        local buf = doc.buf
-        local changes, seen = {}, {}
-        for _, r in ipairs(doc.sel.ranges) do
-            local first, last = lines_of(buf, r)
-            if first == last then last = last + 1 end
-            for n = first, math.min(last, buf:line_count() - 1) - 1 do
-                if not seen[n] then
-                    seen[n] = true
-                    local eol = buf:eol(n)
-                    local next_start = line_start(buf, n + 1)
-                    local next_text = buf:first_non_ws(next_start)
-                    local sep = (next_text == buf:eol(n + 1) or buf:line(n) == '') and '' or ' '
-                    local trimmed = eol - #(buf:line(n):match('[ \t]*$'))
-                    table.insert(changes, { trimmed, next_text, sep })
-                end
+command('join_selections', 'Join lines inside selection', function()
+    local buf = doc.buf
+    local changes, seen = {}, {}
+    for _, r in ipairs(doc.sel.ranges) do
+        local first, last = lines_of(buf, r)
+        if first == last then last = last + 1 end
+        for n = first, math.min(last, buf:line_count() - 1) - 1 do
+            if not seen[n] then
+                seen[n] = true
+                local eol = buf:eol(n)
+                local next_start = line_start(buf, n + 1)
+                local next_text = buf:first_non_ws(next_start)
+                local sep = (next_text == buf:eol(n + 1) or buf:line(n) == '') and '' or ' '
+                local trimmed = eol - #(buf:line(n):match('[ \t]*$'))
+                table.insert(changes, { trimmed, next_text, sep })
             end
         end
-        local spans = edit(changes)
-        if not select_space then return end
-        local out = {}
-        for _, s in ipairs(spans) do
-            if s[2] > s[1] then table.insert(out, range(s[1], s[2])) end
-        end
-        if #out > 0 then set(out, 1) end
     end
-end
-command('join_selections', 'Join lines inside selection', join(false))
-command('join_selections_space', 'Join lines inside selection and select spaces', join(true))
+    edit(changes)
+end)
 
 command('toggle_comments', 'Comment/uncomment selections', function()
     local token = doc.comment
@@ -2931,175 +2637,16 @@ command('toggle_comments', 'Comment/uncomment selections', function()
     edit(changes)
 end)
 
-local function increment(sign)
-    return function(cx)
-        local buf = doc.buf
-        local rs, primary = ranges()
-        local changes, which = {}, {}
-        for i, r in ipairs(rs) do
-            local c = cursor(buf, r)
-            local n = buf:line_at(c)
-            local bol = buf:bol(n)
-            for s, num, e in buf:line(n):gmatch('()(%-?%d+)()') do
-                if bol + s - 1 <= c and c < bol + e - 1 then
-                    table.insert(
-                        changes,
-                        { bol + s - 1, bol + e - 1, tostring(math.tointeger(tonumber(num)) + sign * cx.count) }
-                    )
-                    which[#changes] = i
-                    break
-                end
-            end
-        end
-        local spans = edit(changes)
-        for j, s in ipairs(spans) do
-            rs[which[j]] = range(s[1], s[2])
-        end
-        set(rs, primary)
-    end
-end
-command('increment', 'Increment item under cursor', increment(1))
-command('decrement', 'Decrement item under cursor', increment(-1))
-
 ---------------------------------------------------------------------------------------------------
 -- Selections
 
-command('select_all', 'Select whole document', function() set({ range(0, doc.buf:len()) }, 1) end)
-
-local function extend_line(cx)
-    local buf = doc.buf
-    each(function(r)
-        local first, last = lines_of(buf, r)
-        local s, e = buf:bol(first), line_start(buf, last + 1)
-        if from(r) == s and to(r) == e then return range(s, line_start(buf, last + cx.count + 1)) end
-        return range(s, line_start(buf, last + cx.count))
-    end)
-end
-command('extend_line_below', 'Select current line, if already selected, extend to next line', extend_line)
-command('extend_to_line_bounds', 'Extend selection to line bounds', function()
-    local buf = doc.buf
-    each(function(r)
-        local first, last = lines_of(buf, r)
-        local s, e = buf:bol(first), line_start(buf, last + 1)
-        if r.head < r.anchor then return range(e, s) end
-        return range(s, e)
-    end)
-end)
-command('shrink_to_line_bounds', 'Shrink selection to line bounds', function()
-    local buf = doc.buf
-    each(function(r)
-        local first, last = lines_of(buf, r)
-        if from(r) ~= buf:bol(first) then first = first + 1 end
-        if to(r) ~= line_start(buf, last + 1) then last = last - 1 end
-        if first > last then return r end
-        local s, e = buf:bol(first), line_start(buf, last + 1)
-        if r.head < r.anchor then return range(e, s) end
-        return range(s, e)
-    end)
+command('select_all', 'Select whole document', function()
+    set({ range(0, doc.buf:len()) }, 1)
+    mode = 'visual'
 end)
 
-command('collapse_selection', 'Collapse selection into single cursor', function()
-    local buf = doc.buf
-    each(function(r)
-        local c = cursor(buf, r)
-        return range(c, c)
-    end)
-end)
 command('flip_selections', 'Flip selection cursor and anchor', function()
     each(function(r) return range(r.head, r.anchor) end)
-end)
-command('ensure_selections_forward', 'Ensure all selections face forward', function()
-    each(function(r) return range(from(r), to(r)) end)
-end)
-command('keep_primary_selection', 'Keep primary selection', function()
-    local rs, primary = ranges()
-    set({ rs[primary] }, 1)
-end)
-command('remove_primary_selection', 'Remove primary selection', function()
-    local rs, primary = ranges()
-    if #rs == 1 then return fail('no selections remaining') end
-    table.remove(rs, primary)
-    set(rs, math.min(primary, #rs))
-end)
-command('rotate_selections_forward', 'Rotate selections forward', function(cx)
-    local rs, primary = ranges()
-    set(rs, (primary - 1 + cx.count) % #rs + 1)
-end)
-command('rotate_selections_backward', 'Rotate selections backward', function(cx)
-    local rs, primary = ranges()
-    set(rs, (primary - 1 - cx.count) % #rs + 1)
-end)
-local function rotate_contents(dir)
-    return function()
-        local values = fragments()
-        local n = #values
-        replace_each(function(_, i) return values[(i - 1 - dir) % n + 1] end)
-    end
-end
-command('rotate_selection_contents_forward', 'Rotate selection contents forward', rotate_contents(1))
-command('rotate_selection_contents_backward', 'Rotate selections contents backward', rotate_contents(-1))
-
--- Copies each range to the next line where both of its ends fit at the same columns, measured
--- at the block cursor like copy_selection_on_line in helix-term/src/commands.rs.
-local function copy_on_line(dir)
-    return function(cx)
-        local d, buf = doc, doc.buf
-        local rs = ranges()
-        local out = {}
-        for _, r in ipairs(rs) do
-            table.insert(out, r)
-        end
-        for _, r in ipairs(rs) do
-            local forward = r.anchor < r.head
-            local head = cursor(buf, r)
-            local anchor = forward and r.anchor or buf:left(r.anchor)
-            if r.anchor == r.head then anchor = head end
-            local hc, ac = buf:col_of(head, d.tw), buf:col_of(anchor, d.tw)
-            local hl, al = buf:line_at(head), buf:line_at(anchor)
-            local span = math.abs(hl - al)
-            local copies, offset = 0, 0
-            while copies < cx.count do
-                offset = offset + span + 1
-                local nh, na = hl + dir * offset, al + dir * offset
-                if math.min(nh, na) < 0 or math.max(nh, na) >= buf:line_count() then break end
-                local h = buf:byte_of(nh, hc, d.tw)
-                local a = buf:byte_of(na, ac, d.tw)
-                if
-                    buf:col_of(h, d.tw) == hc
-                    and buf:col_of(a, d.tw) == ac
-                    and h < buf:eol(nh) + (hc == 0 and 1 or 0)
-                then
-                    if forward then
-                        table.insert(out, range(a, buf:right(h)))
-                    elseif r.anchor == r.head then
-                        table.insert(out, range(h, h))
-                    else
-                        table.insert(out, range(buf:right(a), h))
-                    end
-                    copies = copies + 1
-                end
-            end
-        end
-        set(out, #out)
-    end
-end
-command('copy_selection_on_next_line', 'Copy selection on next line', copy_on_line(1))
-command('copy_selection_on_prev_line', 'Copy selection on previous line', copy_on_line(-1))
-
-command('trim_selections', 'Trim whitespace from selections', function()
-    local rs, primary = ranges()
-    local out = {}
-    for _, r in ipairs(rs) do
-        local text = fragment(r)
-        local lead = #text:match('^%s*')
-        local tail = #text:match('%s*$')
-        if lead < #text then
-            local s, e = from(r) + lead, to(r) - tail
-            table.insert(out, r.head < r.anchor and range(e, s) or range(s, e))
-        end
-    end
-    if #out == 0 then return end
-    set(out, math.min(primary, #out))
 end)
 
 -- The n-th range of every line lines up with the n-th of the others, by padding before it.
@@ -3135,269 +2682,83 @@ command('align_selections', 'Align selections in column', function()
     end
     edit(changes)
 end)
-command('merge_selections', 'Merge selections', function()
-    local rs = ranges()
-    local s, e = from(rs[1]), to(rs[#rs])
-    set({ range(s, e) }, 1)
-end)
-command('merge_consecutive_selections', 'Merge consecutive selections', function() end)
 
-command('split_selection_on_newline', 'Split selection on newlines', function()
-    local buf = doc.buf
-    local out = {}
-    for _, r in ipairs(doc.sel.ranges) do
-        local first, last = lines_of(buf, r)
-        for n = first, last do
-            local s = math.max(buf:bol(n), from(r))
-            local e = math.min(buf:eol(n), to(r))
-            if e > s or first == last then table.insert(out, range(s, e)) end
+-- A selection for every match of the regex inside the selections, shown while it is typed.
+command('select_regex', 'Select all regex matches inside selections', function()
+    local before, primary = ranges()
+
+    local function apply(regex)
+        local out = {}
+        for _, r in ipairs(before) do
+            for _, m in ipairs(matches(regex, from(r), to(r))) do
+                table.insert(out, range(m.from, m.to))
+            end
         end
+        return out
+    end
+
+    local regex = prompt('select:', {
+        change = function(text)
+            local out = apply(text)
+            if #out > 0 then
+                set(out, 1)
+            else
+                set(copy_ranges(before), primary)
+            end
+        end,
+        cancel = function() set(before, primary) end,
+    })
+    if not regex then return end
+
+    set(copy_ranges(before), primary)
+    jumplist.push()
+
+    local out = apply(regex)
+    if #out == 0 then
+        set(before, primary)
+        return fail('nothing selected')
     end
     set(out, 1)
 end)
 
-local function regex_selection(label, keep_matches)
-    return function()
-        local before, primary = ranges()
-        local function apply(regex)
-            local out = {}
-            for _, r in ipairs(before) do
-                local found = matches(regex, from(r), to(r))
-                if keep_matches then
-                    for _, m in ipairs(found) do
-                        table.insert(out, range(m.from, m.to))
-                    end
-                else
-                    local at = from(r)
-                    for _, m in ipairs(found) do
-                        if m.from > at then table.insert(out, range(at, m.from)) end
-                        at = m.to
-                    end
-                    if at < to(r) then table.insert(out, range(at, to(r))) end
-                end
-            end
-            return out
-        end
-        local regex = prompt(label, {
-            change = function(text)
-                local out = apply(text)
-                if #out > 0 then
-                    set(out, 1)
-                else
-                    set(before, primary)
-                end
-            end,
-            cancel = function() set(before, primary) end,
-        })
-        if not regex then return end
-        set(before, primary)
-        jumplist.push()
-        local out = apply(regex)
-        if #out == 0 then
-            set(before, primary)
-            return fail('nothing selected')
-        end
-        set(out, 1)
-    end
-end
-command('select_regex', 'Select all regex matches inside selections', regex_selection('select:', true))
-command('split_selection', 'Split selections on regex matches', regex_selection('split:', false))
-
-local function filter_selections(label, keep)
-    return function()
-        local before = ranges()
-        local regex = prompt(label)
-        if not regex then return end
-        jumplist.push()
-        local out = {}
-        for _, r in ipairs(before) do
-            if (#matches(regex, from(r), to(r)) > 0) == keep then table.insert(out, r) end
-        end
-        if #out == 0 then return fail('no selections remaining') end
-        set(out, 1)
-    end
-end
-command('keep_selections', 'Keep selections matching regex', filter_selections('keep:', true))
-command('remove_selections', 'Remove selections matching regex', filter_selections('remove:', false))
-
 ---------------------------------------------------------------------------------------------------
--- Search
-
-local function search_prompt(backward)
-    return function(cx)
-        local before, primary = ranges()
-        local regex = prompt(backward and 'rsearch:' or 'search:', {
-            change = function(text)
-                set(before, primary)
-                if text ~= '' then
-                    local saved = status
-                    select_search(text, backward, mode == 'select')
-                    status = saved
-                end
-            end,
-            cancel = function() set(before, primary) end,
-        })
-        if not regex or regex == '' then return end
-        registers['/'] = { regex }
-        set(before, primary)
-        -- Helix's regex_prompt saves the selection from before the prompt on the jumplist.
-        jumplist.push()
-        for _ = 1, cx.count do
-            select_search(regex, backward, mode == 'select')
-        end
-    end
-end
-command('search', 'Search for regex pattern', search_prompt(false))
-command('rsearch', 'Reverse search for regex pattern', search_prompt(true))
-
-local function search_next(backward, extend)
-    return function(cx)
-        local regex = (registers['/'] or {})[1]
-        if not regex then return fail('no search pattern') end
-        for _ = 1, cx.count do
-            select_search(regex, backward, extend)
-        end
-    end
-end
-command('search_next', 'Select next search match', search_next(false, false))
-command('search_prev', 'Select previous search match', search_next(true, false))
-command('extend_search_next', 'Add next search match to selection', search_next(false, true))
-command('extend_search_prev', 'Add previous search match to selection', search_next(true, true))
-
-local function search_selection(bounds)
-    return function()
-        local buf = doc.buf
-        local list, seen = {}, {}
-        for _, r in ipairs(doc.sel.ranges) do
-            local text = escape(fragment(r))
-            if bounds then
-                if
-                    buf:char_class(from(r), WORD) == 'word'
-                    and (from(r) == 0 or buf:char_class(buf:left(from(r)), WORD) ~= 'word')
-                then
-                    text = '\\b' .. text
-                end
-                local last = buf:left(to(r))
-                if buf:char_class(last, WORD) == 'word' and buf:char_class(to(r), WORD) ~= 'word' then
-                    text = text .. '\\b'
-                end
-            end
-            if not seen[text] then
-                seen[text] = true
-                table.insert(list, text)
-            end
-        end
-        registers['/'] = { list[1] }
-        notify("register '/' set to '" .. list[1] .. "'")
-    end
-end
-command('search_selection', 'Use current selection as search pattern', search_selection(false))
-command(
-    'search_selection_detect_word_boundaries',
-    'Use current selection as the search pattern, automatically wrapping with `\\b` on word boundaries',
-    search_selection(true)
-)
-
----------------------------------------------------------------------------------------------------
--- History, registers, macros, jumps
+-- History, macros, jumps
 
 command('undo', 'Undo change', function(cx) undo(cx.count) end)
 command('redo', 'Redo change', function(cx) redo(cx.count) end)
-command(
-    'earlier',
-    'Move backward in history',
-    function(cx) jump_history(History.earlier, 1, 'Already at oldest change', cx.count) end
-)
-command(
-    'later',
-    'Move forward in history',
-    function(cx) jump_history(History.later, 1, 'Already at newest change', cx.count) end
-)
-command('commit_undo_checkpoint', 'Commit changes to new checkpoint', function() commit() end)
 
-local REGISTER_HINTS = {
-    { '_', '<empty>' },
-    { '#', '<selection indices>' },
-    { '.', '<selection contents>' },
-    { '%', '<document path>' },
-    { '+', '<system clipboard>' },
-    { '*', '<primary clipboard>' },
-}
-
-local register_next
-
-command('select_register', 'Select register', function()
-    local items = {}
-    local names = {}
-    for name in pairs(registers) do
-        table.insert(names, name)
-    end
-    table.sort(names)
-    for _, name in ipairs(names) do
-        local first = (registers[name][1] or ''):gsub('\n.*', '')
-        table.insert(items, { name, first })
-    end
-    for _, hint in ipairs(REGISTER_HINTS) do
-        table.insert(items, hint)
-    end
-    pending = { keys = '"', info = { title = 'Select register', items = items, width = 30 } }
-    local key = next_key()
-    pending = nil
-    if key.ch then register_next = key.ch end
-end)
-
-command('insert_register', 'Insert register', function()
-    local key = next_key()
-    if not key.ch then return end
-    local values = read_register(key.ch)
-    if #values == 0 then return end
-    local buf = doc.buf
-    local changes = {}
-    for i, r in ipairs(doc.sel.ranges) do
-        local c = cursor(buf, r)
-        changes[i] = { c, c, values[i] or values[#values] }
-    end
-    edit(changes)
-end)
-
-command('record_macro', 'Record macro', function(cx)
+-- One macro, as Helix's default register: Q records and stops, q replays it.
+command('record_macro', 'Record macro', function()
     if recording then
         local keys = recording.keys
         table.remove(keys)
-        macros[recording.register] = keys
-        notify('Recorded to register [' .. recording.register .. ']')
+        macro = keys
+        notify('Recorded macro')
         recording = nil
     else
-        local reg = cx.register or '@'
-        recording = { register = reg, keys = {} }
-        notify('Recording to register [' .. reg .. ']')
+        recording = { keys = {} }
+        notify('Recording macro')
     end
 end)
+
+-- Its end frees the macro once the keys before it have run, so a macro that replays itself is
+-- refused instead of queueing its keys forever.
 command('replay_macro', 'Replay macro', function(cx)
-    local reg = cx.register or '@'
-    if replaying[reg] then
-        return fail('Cannot replay from register [' .. reg .. '] because already replaying from same register')
-    end
-    local keys = macros[reg]
-    if not keys then return fail('Register [' .. reg .. '] empty') end
+    if replaying then return fail('Cannot replay the macro while it is replaying') end
+    if not macro then return fail('No macro recorded') end
     local list = {}
     for _ = 1, cx.count do
-        for _, k in ipairs(keys) do
+        for _, k in ipairs(macro) do
             table.insert(list, k)
         end
     end
-    -- Its end frees the register, once the keys before it have run.
-    table.insert(list, { kind = 'replayed', register = reg })
-    replaying[reg] = true
+    table.insert(list, { kind = 'replayed' })
+    replaying = true
     for i = #list, 1, -1 do
         table.insert(queue, 1, list[i])
     end
 end)
 
-command('save_selection', 'Save current selection to jumplist', function()
-    jumplist.push()
-    notify('Selection saved to jumplist')
-end)
 local function jump(dir)
     return function(cx)
         local j = jumplist.step(dir, cx.count)
@@ -3438,13 +2799,11 @@ local function scroll(rows_by, sync)
         end
     end
     if target then
-        rs[primary] = put_cursor(buf, r, target, mode == 'select')
+        rs[primary] = put_cursor(buf, r, target, mode == 'visual')
         set(rs, primary)
     end
 end
 
-command('page_up', 'Move page up', function(cx) scroll(-screen.height * cx.count, false) end)
-command('page_down', 'Move page down', function(cx) scroll(screen.height * cx.count, false) end)
 command(
     'page_cursor_half_up',
     'Move page and cursor half up',
@@ -3455,142 +2814,9 @@ command(
     'Move page and cursor half down',
     function(cx) scroll((screen.height // 2) * cx.count, true) end
 )
-command('scroll_up', 'Scroll view up', function(cx) scroll(-cx.count, false) end)
-command('scroll_down', 'Scroll view down', function(cx) scroll(cx.count, false) end)
 command('align_view_center', 'Align view center', function() align('center') end)
 command('align_view_top', 'Align view top', function() align('top') end)
 command('align_view_bottom', 'Align view bottom', function() align('bottom') end)
-command('align_view_middle', 'Align view middle', function() end)
-
----------------------------------------------------------------------------------------------------
--- Match mode
-
-command('match_brackets', 'Goto matching bracket', function()
-    local buf = doc.buf
-    each(function(r)
-        local pos = TextObject.matching(buf, cursor(buf, r))
-        if pos then return put_cursor(buf, r, pos, mode == 'select') end
-    end)
-end)
-
-local function select_textobject(inside)
-    return function()
-        local key = next_key()
-        local kind = key.ch
-        if not kind then return end
-        local buf = doc.buf
-        each(function(r) return textobject(buf, r, kind, inside) end)
-    end
-end
-command('select_textobject_around', 'Select around object', select_textobject(false))
-command('select_textobject_inner', 'Select inside object', select_textobject(true))
-
-command('surround_add', 'Surround add', function()
-    local ch = next_char()
-    if not ch then return end
-    local opener, closer = TextObject.pair_of(ch)
-    replace_each(function(r) return opener .. fragment(r) .. closer end)
-end)
-command('surround_replace', 'Surround replace', function()
-    local old = next_char()
-    if not old then return end
-    local new = next_char()
-    if not new then return end
-    local buf = doc.buf
-    local opener, closer = TextObject.pair_of(old)
-    local new_opener, new_closer = TextObject.pair_of(new)
-    local changes = {}
-    for _, r in ipairs(doc.sel.ranges) do
-        local l, rr = TextObject.surrounding(buf, cursor(buf, r), opener, closer)
-        if not l then return fail('Surround pair not found around all cursors') end
-        table.insert(changes, { l, l + 1, new_opener })
-        table.insert(changes, { rr, rr + 1, new_closer })
-    end
-    edit(changes)
-end)
-command('surround_delete', 'Surround delete', function()
-    local ch = next_char()
-    if not ch then return end
-    local buf = doc.buf
-    local opener, closer = TextObject.pair_of(ch)
-    local changes = {}
-    for _, r in ipairs(doc.sel.ranges) do
-        local l, rr = TextObject.surrounding(buf, cursor(buf, r), opener, closer)
-        if not l then return fail('Surround pair not found around all cursors') end
-        table.insert(changes, { l, l + 1, '' })
-        table.insert(changes, { rr, rr + 1, '' })
-    end
-    edit(changes)
-end)
-
----------------------------------------------------------------------------------------------------
--- Shell
-
-local function shell(cmd, input)
-    local out, err = coroutine.yield({ 'run', 'sh', '-c', cmd, input = input, cwd = cwd })
-    if not out then return nil, err end
-    if out.code ~= 0 then
-        local message = out.stderr ~= '' and out.stderr or ('exit code ' .. tostring(out.code))
-        return nil, (message:gsub('\n$', ''))
-    end
-    return out.stdout
-end
-
-local function shell_command(label, how)
-    return function()
-        local cmd = prompt(label)
-        if not cmd or cmd == '' then return end
-        if how == 'keep' then
-            local rs, primary = ranges()
-            local out = {}
-            for _, r in ipairs(rs) do
-                if shell(cmd, fragment(r)) then table.insert(out, r) end
-            end
-            if #out == 0 then return fail('no selections remaining') end
-            return set(out, math.min(primary, #out))
-        end
-        if how == 'ignore' then
-            for _, r in ipairs(doc.sel.ranges) do
-                local _, err = shell(cmd, fragment(r))
-                if err then return fail(err) end
-            end
-            return
-        end
-        if how == 'replace' then
-            local outputs = {}
-            for i, r in ipairs(doc.sel.ranges) do
-                local text = fragment(r)
-                local output, err = shell(cmd, text)
-                if not output then return fail(err) end
-                if text:sub(-1) ~= '\n' then output = output:gsub('\n$', '') end
-                outputs[i] = output
-            end
-            return replace_each(function(_, i) return outputs[i] end)
-        end
-        local output, err = shell(cmd)
-        if not output then return fail(err) end
-        local changes = {}
-        for i, r in ipairs(doc.sel.ranges) do
-            local pos = how == 'before' and from(r) or to(r)
-            changes[i] = { pos, pos, output }
-        end
-        local rs, primary = ranges()
-        local spans = edit(changes)
-        for i, s in ipairs(spans) do
-            rs[i] = range(s[1], s[2])
-        end
-        set(rs, primary)
-    end
-end
-command('shell_pipe', 'Pipe selections through shell command', shell_command('pipe:', 'replace'))
-command('shell_pipe_to', 'Pipe selections into shell command ignoring output', shell_command('pipe-to:', 'ignore'))
-command(
-    'shell_insert_output',
-    'Insert shell command output before selections',
-    shell_command('insert-output:', 'before')
-)
-command('shell_append_output', 'Append shell command output after selections', shell_command('append-output:', 'after'))
-command('shell_keep_pipe', 'Filter selections with shell predicate', shell_command('keep-pipe:', 'keep'))
 
 ---------------------------------------------------------------------------------------------------
 -- Insert mode
@@ -3922,15 +3148,6 @@ command('delete_char_backward', 'Delete previous char', function()
     end
     edit(changes)
 end)
-command('delete_char_forward', 'Delete next char', function()
-    local buf = doc.buf
-    local changes = {}
-    for i, r in ipairs(doc.sel.ranges) do
-        local c = cursor(buf, r)
-        changes[i] = { c, buf:right(c), '' }
-    end
-    edit(changes)
-end)
 command('delete_word_backward', 'Delete previous word', function()
     local buf = doc.buf
     local changes = {}
@@ -3941,40 +3158,6 @@ command('delete_word_backward', 'Delete previous word', function()
     end
     edit(changes)
 end)
-command('delete_word_forward', 'Delete next word', function()
-    local buf = doc.buf
-    local changes = {}
-    for i, r in ipairs(doc.sel.ranges) do
-        local c = cursor(buf, r)
-        local moved = word_move(buf, range(c, c), 1, true, 'start', false)
-        changes[i] = { c, math.max(to(moved), c), '' }
-    end
-    edit(changes)
-end)
-command('kill_to_line_start', 'Delete till start of line', function()
-    local buf = doc.buf
-    local changes = {}
-    for i, r in ipairs(doc.sel.ranges) do
-        local c = cursor(buf, r)
-        local first = buf:first_non_ws(c)
-        local start = (c > first) and first or buf:line_start_of(c)
-        if c == buf:line_start_of(c) then start = buf:left(c) end
-        changes[i] = { start, c, '' }
-    end
-    edit(changes)
-end)
-command('kill_to_line_end', 'Delete till end of line', function()
-    local buf = doc.buf
-    local changes = {}
-    for i, r in ipairs(doc.sel.ranges) do
-        local c = cursor(buf, r)
-        local e = buf:line_end_of(c)
-        if e == c then e = buf:right(c) end
-        changes[i] = { c, e, '' }
-    end
-    edit(changes)
-end)
-command('completion', 'Invoke completion popup', function() end)
 
 ---------------------------------------------------------------------------------------------------
 -- Pickers
@@ -4154,257 +3337,190 @@ command('last_picker', 'Open last picker', function()
 end)
 
 ---------------------------------------------------------------------------------------------------
--- Keymaps, from helix-term/src/keymap/default.rs. A list of { keys, command or menu }.
+-- Operators. Each changes the selections the target left, and normal mode keeps only cursors after.
 
-local menu, merge = keymap.menu, keymap.merge
+local operators = {}
 
-local view = {
-    { 'z c', 'align_view_center' },
-    { 't', 'align_view_top' },
-    { 'b', 'align_view_bottom' },
-    { 'm', 'align_view_middle' },
-    { 'k up', 'scroll_up' },
-    { 'j down', 'scroll_down' },
-    { 'C-b pageup', 'page_up' },
-    { 'C-f pagedown', 'page_down' },
-    { 'C-u backspace', 'page_cursor_half_up' },
-    { 'C-d space', 'page_cursor_half_down' },
-    { '/', 'search' },
-    { '?', 'rsearch' },
-    { 'n', 'search_next' },
-    { 'N', 'search_prev' },
+operators.delete = { doc = 'Delete', fn = function() delete(false) end }
+operators.change = { doc = 'Change', fn = function() delete(true) end }
+operators.yank = {
+    doc = 'Yank',
+    fn = function()
+        yank_to('"')
+        each(function(r) return range(from(r), from(r)) end)
+    end,
 }
 
-local normal = menu('Normal mode', {
-    { 'h left', 'move_char_left' },
-    { 'j down', 'move_visual_line_down' },
-    { 'k up', 'move_visual_line_up' },
-    { 'l right', 'move_char_right' },
-    { 't', 'find_till_char' },
-    { 'f', 'find_next_char' },
-    { 'T', 'till_prev_char' },
-    { 'F', 'find_prev_char' },
-    { 'r', 'replace' },
-    { 'R', 'replace_with_yanked' },
-    { 'A-.', 'repeat_last_motion' },
-    { '~', 'switch_case' },
-    { '`', 'switch_to_lowercase' },
-    { 'A-`', 'switch_to_uppercase' },
-    { 'home', 'goto_line_start' },
-    { 'end', 'goto_line_end' },
-    { 'w', 'move_next_word_start' },
-    { 'b', 'move_prev_word_start' },
-    { 'e', 'move_next_word_end' },
-    { 'W', 'move_next_long_word_start' },
-    { 'B', 'move_prev_long_word_start' },
-    { 'E', 'move_next_long_word_end' },
-    { 'v', 'select_mode' },
-    { 'G', 'goto_line' },
-    {
-        'g',
-        menu('Goto', {
-            { 'g', 'goto_file_start' },
-            { '|', 'goto_column' },
-            { 'e', 'goto_last_line' },
-            { 'f', 'goto_file' },
-            { 'h', 'goto_line_start' },
-            { 'l', 'goto_line_end' },
-            { 's', 'goto_first_nonwhitespace' },
-            { 't', 'goto_window_top' },
-            { 'c', 'goto_window_center' },
-            { 'b', 'goto_window_bottom' },
-            { 'a', 'goto_last_accessed_file' },
-            { 'm', 'goto_last_modified_file' },
-            { 'n', 'goto_next_buffer' },
-            { 'p', 'goto_previous_buffer' },
-            { 'k', 'move_line_up' },
-            { 'j', 'move_line_down' },
-            { '.', 'goto_last_modification' },
-            { 'w', 'goto_word' },
-        }),
-    },
-    { ':', 'command_mode' },
-    { 'i', 'insert_mode' },
-    { 'I', 'insert_at_line_start' },
-    { 'a', 'append_mode' },
-    { 'A', 'insert_at_line_end' },
-    { 'o', 'open_below' },
-    { 'O', 'open_above' },
-    { 'd', 'delete_selection' },
-    { 'A-d', 'delete_selection_noyank' },
-    { 'c', 'change_selection' },
-    { 'A-c', 'change_selection_noyank' },
-    { 'C', 'copy_selection_on_next_line' },
-    { 'A-C', 'copy_selection_on_prev_line' },
-    { 's', 'select_regex' },
-    { 'A-s', 'split_selection_on_newline' },
-    { 'A-minus', 'merge_selections' },
-    { 'A-_', 'merge_consecutive_selections' },
-    { 'S', 'split_selection' },
-    { ';', 'collapse_selection' },
-    { 'A-;', 'flip_selections' },
-    { '%', 'select_all' },
-    { 'x', 'extend_line_below' },
-    { 'X', 'extend_to_line_bounds' },
-    { 'A-x', 'shrink_to_line_bounds' },
-    {
-        'm',
-        menu('Match', {
-            { 'm', 'match_brackets' },
-            { 's', 'surround_add' },
-            { 'r', 'surround_replace' },
-            { 'd', 'surround_delete' },
-            { 'a', 'select_textobject_around' },
-            { 'i', 'select_textobject_inner' },
-        }),
-    },
-    {
-        '[',
-        menu('Left bracket', {
-            { 'p', 'goto_prev_paragraph' },
-            { 'space', 'add_newline_above' },
-        }),
-    },
-    {
-        ']',
-        menu('Right bracket', {
-            { 'p', 'goto_next_paragraph' },
-            { 'space', 'add_newline_below' },
-        }),
-    },
-    { '/', 'search' },
-    { '?', 'rsearch' },
-    { 'n', 'search_next' },
-    { 'N', 'search_prev' },
-    { '*', 'search_selection_detect_word_boundaries' },
-    { 'A-*', 'search_selection' },
-    { 'u', 'undo' },
-    { 'U', 'redo' },
-    { 'A-u', 'earlier' },
-    { 'A-U', 'later' },
-    { 'y', 'yank' },
-    { 'p', 'paste_after' },
-    { 'P', 'paste_before' },
-    { 'Q', 'record_macro' },
-    { 'q', 'replay_macro' },
-    { '>', 'indent' },
-    { '<', 'unindent' },
-    { 'J', 'join_selections' },
-    { 'A-J', 'join_selections_space' },
-    { 'K', 'keep_selections' },
-    { 'A-K', 'remove_selections' },
-    { ',', 'keep_primary_selection' },
-    { 'A-,', 'remove_primary_selection' },
-    { '&', 'align_selections' },
-    { '_', 'trim_selections' },
-    { '(', 'rotate_selections_backward' },
-    { ')', 'rotate_selections_forward' },
-    { 'A-(', 'rotate_selection_contents_backward' },
-    { 'A-)', 'rotate_selection_contents_forward' },
-    { 'A-:', 'ensure_selections_forward' },
-    { 'C-c', 'normal_mode' },
-    { 'C-b pageup', 'page_up' },
-    { 'C-f pagedown', 'page_down' },
-    { 'C-u', 'page_cursor_half_up' },
-    { 'C-d', 'page_cursor_half_down' },
-    { 'C-i tab', 'jump_forward' },
-    { 'C-o', 'jump_backward' },
-    { 'C-s', 'save_selection' },
-    {
-        'space',
-        menu('Space', {
-            { 'f', 'file_picker' },
-            { 'F', 'file_picker_in_current_directory' },
-            { 'e', 'file_explorer' },
-            { '.', 'file_explorer_in_current_buffer_directory' },
-            { 'b', 'buffer_picker' },
-            { 'j', 'jumplist_picker' },
-            { 'g', 'changed_file_picker' },
-            { "'", 'last_picker' },
-            { 'y', 'yank_to_clipboard' },
-            { 'Y', 'yank_main_selection_to_clipboard' },
-            { 'p', 'paste_clipboard_after' },
-            { 'P', 'paste_clipboard_before' },
-            { 'R', 'replace_selections_with_clipboard' },
-            { '/', 'global_search' },
-            { 'c', 'toggle_comments' },
-            { '?', 'command_palette' },
-        }),
-    },
-    { 'z', menu('View', view) },
-    { 'Z', menu('View', view, true) },
-    { '"', 'select_register' },
-    { '|', 'shell_pipe' },
-    { 'A-|', 'shell_pipe_to' },
-    { '!', 'shell_insert_output' },
-    { 'A-!', 'shell_append_output' },
-    { '$', 'shell_keep_pipe' },
-    { 'C-a', 'increment' },
-    { 'C-z', 'suspend' },
-    { 'C-x', 'decrement' },
-    { '.', 'repeat_insert' },
-})
+---------------------------------------------------------------------------------------------------
+-- Keymaps. A list of { keys, target }, where a target is an action's name, a motion as
+-- { motion = name }, an operator as { operator = name }, an object as { object = 'inside' } or
+-- { object = 'around' }, the line under an operator as { line = true }, or a menu.
 
-local select = merge(
-    normal,
-    menu('Select mode', {
-        { 'h left', 'extend_char_left' },
-        { 'j down', 'extend_visual_line_down' },
-        { 'k up', 'extend_visual_line_up' },
-        { 'l right', 'extend_char_right' },
-        { 'w', 'extend_next_word_start' },
-        { 'b', 'extend_prev_word_start' },
-        { 'e', 'extend_next_word_end' },
-        { 'W', 'extend_next_long_word_start' },
-        { 'B', 'extend_prev_long_word_start' },
-        { 'E', 'extend_next_long_word_end' },
-        { 'n', 'extend_search_next' },
-        { 'N', 'extend_search_prev' },
-        { 't', 'extend_till_char' },
-        { 'f', 'extend_next_char' },
-        { 'T', 'extend_till_prev_char' },
-        { 'F', 'extend_prev_char' },
-        { 'home', 'extend_to_line_start' },
-        { 'end', 'extend_to_line_end' },
-        { 'C-c', 'exit_select_mode' },
-        { 'v', 'normal_mode' },
-        {
-            'g',
-            menu('Goto', {
-                { 'g', 'extend_to_file_start' },
-                { '|', 'extend_to_column' },
-                { 'e', 'extend_to_last_line' },
-                { 'k', 'extend_line_up' },
-                { 'j', 'extend_line_down' },
-                { 'w', 'extend_to_word' },
-            }),
-        },
+local menu = keymap.menu
+
+local function M(name) return { motion = name } end
+local function O(name) return { operator = name } end
+
+local function concat(...)
+    local out = {}
+    for _, list in ipairs({ ... }) do
+        for _, entry in ipairs(list) do
+            table.insert(out, entry)
+        end
+    end
+    return out
+end
+
+local MOTION_KEYS = {
+    { 'h', M('left') },
+    { 'j', M('down') },
+    { 'k', M('up') },
+    { 'l', M('right') },
+    { 'w', M('next_subword_start') },
+    { 'b', M('prev_subword_start') },
+    { 'e', M('next_subword_end') },
+    { 'W', M('next_word_start') },
+    { 'B', M('prev_word_start') },
+    { 'E', M('next_word_end') },
+    { '/', M('search') },
+    { '?', M('rsearch') },
+    { 'n', M('search_next') },
+    { 'N', M('search_prev') },
+    { 'm', menu('Match', { { 'm', M('matching_bracket') } }) },
+}
+
+local GOTO_MOTIONS = {
+    { 'g', M('file_start') },
+    { 'e', M('file_end') },
+    { 'h', M('line_start') },
+    { 's', M('first_nonblank') },
+    { 'l', M('line_end') },
+    { 't', M('window_top') },
+    { 'c', M('window_center') },
+    { 'b', M('window_bottom') },
+    { 'j', M('line_down') },
+    { 'k', M('line_up') },
+    { '.', M('last_modification') },
+    { '|', M('column') },
+}
+
+local GOTO = menu(
+    'Goto',
+    concat(GOTO_MOTIONS, {
+        { 'f', 'goto_file' },
+        { 'a', 'goto_last_accessed_file' },
+        { 'm', 'goto_last_modified_file' },
+        { 'n', 'goto_next_buffer' },
+        { 'p', 'goto_previous_buffer' },
     })
 )
 
-local insert = menu('Insert mode', {
-    { 'C-c', 'normal_mode' },
-    { 'C-s', 'commit_undo_checkpoint' },
-    { 'C-r', 'insert_register' },
-    { 'C-w A-backspace', 'delete_word_backward' },
-    { 'A-d A-del', 'delete_word_forward' },
-    { 'C-u', 'kill_to_line_start' },
-    { 'C-k', 'kill_to_line_end' },
-    { 'C-h backspace S-backspace', 'delete_char_backward' },
-    { 'C-d del', 'delete_char_forward' },
-    { 'C-j ret', 'insert_newline' },
-    { 'tab S-tab', 'insert_tab' },
-    { 'up', 'move_visual_line_up' },
-    { 'down', 'move_visual_line_down' },
-    { 'left', 'move_char_left' },
-    { 'right', 'move_char_right' },
-    { 'pageup', 'page_up' },
-    { 'pagedown', 'page_down' },
-    { 'home', 'goto_line_start' },
-    { 'end', 'goto_line_end_newline' },
+local OBJECTS = {
+    { 'i', { object = 'inside' } },
+    { 'a', { object = 'around' } },
+}
+
+local OPERATORS = {
+    { 'd', O('delete') },
+    { 'c', O('change') },
+    { 'y', O('yank') },
+}
+
+local VIEW = menu('View', {
+    { 'z', 'align_view_center' },
+    { 't', 'align_view_top' },
+    { 'b', 'align_view_bottom' },
 })
 
-local keymaps = { normal = normal, select = select, insert = insert }
+local SPACE = menu('Space', {
+    { 'f', 'file_picker' },
+    { 'F', 'file_picker_in_current_directory' },
+    { 'e', 'file_explorer' },
+    { '.', 'file_explorer_in_current_buffer_directory' },
+    { 'b', 'buffer_picker' },
+    { 'j', 'jumplist_picker' },
+    { 'g', 'changed_file_picker' },
+    { "'", 'last_picker' },
+    { '/', 'global_search' },
+    { 'c', 'toggle_comments' },
+    { '?', 'command_palette' },
+})
+
+local EVERYWHERE = {
+    { 'g', GOTO },
+    { 'z', VIEW },
+    { 'space', SPACE },
+    { ':', 'command_mode' },
+    { '%', 'select_all' },
+    { 'C-c', 'normal_mode' },
+    { 'C-u', 'page_cursor_half_up' },
+    { 'C-d', 'page_cursor_half_down' },
+    { 'x', 'delete_selection' },
+    { '~', 'switch_case' },
+    { '>', 'indent' },
+    { '<', 'unindent' },
+    { 'J', 'join_selections' },
+}
+
+local normal = menu(
+    'Normal mode',
+    concat(MOTION_KEYS, OPERATORS, EVERYWHERE, {
+        { 'p', 'paste_after' },
+        { 'P', 'paste_before' },
+        { 'u', 'undo' },
+        { 'U', 'redo' },
+        { 'Q', 'record_macro' },
+        { 'q', 'replay_macro' },
+        { 'i', 'insert_mode' },
+        { 'a', 'append_mode' },
+        { 'I', 'insert_at_line_start' },
+        { 'A', 'insert_at_line_end' },
+        { 'o', 'open_below' },
+        { 'O', 'open_above' },
+        { 'v', 'visual_mode' },
+        { 'C-o', 'jump_backward' },
+        { 'C-i tab', 'jump_forward' },
+        { 'C-z', 'suspend' },
+    })
+)
+
+local visual = menu(
+    'Visual mode',
+    concat(MOTION_KEYS, OBJECTS, OPERATORS, EVERYWHERE, {
+        { 'p', 'replace_with_yanked' },
+        { 'I', 'insert_mode' },
+        { 'A', 'append_mode' },
+        { 'o', 'flip_selections' },
+        { 's', 'select_regex' },
+        { '&', 'align_selections' },
+        { 'v', 'normal_mode' },
+    })
+)
+
+-- What an operator waits for: a motion, an object, or its own key again for the line.
+local function pending_map(key)
+    local entries = concat(MOTION_KEYS, OBJECTS, {
+        { 'g', menu('Goto', GOTO_MOTIONS) },
+        { key, { line = true } },
+    })
+    return menu('Operator', entries)
+end
+
+local operator_maps = {
+    delete = pending_map('d'),
+    change = pending_map('c'),
+    yank = pending_map('y'),
+}
+
+local insert = menu('Insert mode', {
+    { 'C-c', 'normal_mode' },
+    { 'C-w', 'delete_word_backward' },
+    { 'backspace', 'delete_char_backward' },
+    { 'ret', 'insert_newline' },
+    { 'tab', 'insert_tab' },
+})
+
+local keymaps = { normal = normal, visual = visual, insert = insert }
 
 -- Helix lists the keys of an entry in the order of its KeyCode enum: named keys, then chars.
 local KEY_ORDER = {
@@ -4434,8 +3550,16 @@ local function key_rank(name)
     return 100, base
 end
 
+local function describe(target)
+    if type(target) == 'string' then return commands[target].doc end
+    if target.motion then return motions[target.motion].doc end
+    if target.operator then return operators[target.operator].doc end
+    if target.object then return 'Select ' .. target.object .. ' object' end
+    return 'The line'
+end
+
 local function info(node)
-    return keymap.info(node, function(name) return (commands[name] or {}).doc or name end, function(names)
+    return keymap.info(node, describe, function(names)
         table.sort(names, function(a, b)
             local ra, ca = key_rank(a)
             local rb, cb = key_rank(b)
@@ -4450,6 +3574,7 @@ end
 -- The command line
 
 local typed = {}
+local dispatch
 
 local function typable(name, aliases, doc_text, fn)
     local t = { name = name, aliases = aliases, doc = doc_text, fn = fn }
@@ -4604,33 +3729,46 @@ end)
 
 command('suspend', 'Suspend and return to shell', function() coroutine.yield({ 'suspend' }) end)
 
+-- Every action and motion, with the first key that reaches it in this mode.
 command('command_palette', 'Open command palette', function()
     local bound = {}
+
+    local function id(target)
+        if type(target) == 'string' then return target end
+        if target.motion then return 'motion ' .. target.motion end
+        return nil
+    end
+
     local function walk(node, prefix)
         for _, entry in ipairs(node.entries) do
             local key = entry[1]:match('%S+')
-            if type(entry[2]) == 'table' then
-                walk(entry[2], prefix .. key)
-            elseif not bound[entry[2]] then
-                bound[entry[2]] = prefix .. key
+            local target = entry[2]
+            if type(target) == 'table' and target.map then
+                walk(target, prefix .. key)
+            elseif id(target) and not bound[id(target)] then
+                bound[id(target)] = prefix .. key
             end
         end
     end
     walk(keymaps[mode] or normal, '')
-    local names = {}
-    for name in pairs(commands) do
-        table.insert(names, name)
-    end
-    table.sort(names)
+
     local items = {}
-    for _, name in ipairs(names) do
-        local c = commands[name]
-        local keys = bound[name] and (' (' .. bound[name] .. ')') or ''
-        table.insert(items, { label = name .. keys .. '  ' .. c.doc, name = name })
+    local function add(target, name, doc_text)
+        local keys = ''
+        if bound[id(target)] then keys = ' (' .. bound[id(target)] .. ')' end
+        table.insert(items, { label = name .. keys .. '  ' .. doc_text, target = target })
     end
+    for name, c in pairs(commands) do
+        add(name, name, c.doc)
+    end
+    for name, m in pairs(motions) do
+        add(M(name), name, m.doc)
+    end
+    table.sort(items, function(a, b) return a.label < b.label end)
+
     picker({
         items = items,
-        accept = function(item) commands[item.name].fn({ count = 1 }) end,
+        accept = function(item) dispatch(item.target, { count = 1 }, '') end,
     })
 end)
 
@@ -4650,59 +3788,192 @@ command('goto_file', 'Goto files/URLs in selections', function()
     end
 end)
 
-command('repeat_insert', 'Repeat last insert', function(cx)
-    if not last_insert then return end
-    local list = {}
-    for _ = 1, cx.count do
-        for _, k in ipairs(last_insert) do
-            table.insert(list, k)
-        end
-    end
-    for i = #list, 1, -1 do
-        table.insert(queue, 1, list[i])
-    end
-end)
-
 ---------------------------------------------------------------------------------------------------
 -- Running keys
 
-local function run(name, cx)
-    local c = commands[name]
-    if not c then return fail('unknown command ' .. name) end
-    previous_goals = c.vertical and goals or nil
+local function run(name, cx) commands[name].fn(cx) end
+
+-- Normal mode moves each cursor to where the motion says, visual extends each selection to it.
+local function move(name, cx)
+    local m = motions[name]
+    previous_goals = m.vertical and goals or nil
     goals = nil
-    local ok, err = pcall(c.fn, cx)
-    if not ok then fail(tostring(err)) end
+
+    if m.ask and not m.ask(cx) then return end
+    if m.jump then jumplist.push() end
+
+    local buf = doc.buf
+    local rs, primary = ranges()
+    local kept = {}
+
+    for i, r in ipairs(rs) do
+        local pos, goal = m.fn(buf, cursor(buf, r), cx, i)
+        kept[i] = goal
+        if pos and mode == 'visual' then
+            rs[i] = put_cursor(buf, r, pos, true)
+        elseif pos then
+            rs[i] = range(pos, pos)
+        end
+    end
+
+    set(rs, primary)
+
+    if m.vertical then goals = kept end
 end
 
-local reader = keymap.reader({ count = true })
+local function select_object(inside)
+    local kind = next_char()
+    if not kind then return end
+
+    local buf = doc.buf
+    each(function(r)
+        local s, e = object_range(buf, cursor(buf, r), kind, inside)
+        if s then return range(s, e) end
+    end)
+end
+
+-- `cw` changes to the end of the word under the cursor and leaves the blanks after it, as in Vim.
+local CHANGE_WORD = { next_subword_start = 'next_subword_end', next_word_start = 'next_word_end' }
+
+-- The text a target covers from cursor `c`, as a forward range, or nil when it covers nothing.
+local function covered(buf, c, target, cx, i)
+    if target.line then
+        local first = buf:line_at(c)
+        local last = math.min(first + cx.count - 1, last_line(buf))
+        return range(buf:bol(first), line_start(buf, last + 1))
+    end
+
+    if target.object then
+        local s, e = object_range(buf, c, cx.object, target.object == 'inside')
+        if not s then return nil end
+        return range(s, e)
+    end
+
+    local m = motions[target.motion]
+    local pos = m.fn(buf, c, cx, i)
+    if not pos then return nil end
+
+    local s, e = math.min(c, pos), math.max(c, pos)
+
+    if m.kind == 'linewise' then return range(buf:bol(buf:line_at(s)), line_start(buf, buf:line_at(e) + 1)) end
+    if m.kind == 'inclusive' then return range(s, buf:right(e)) end
+
+    -- An exclusive motion that lands at the start of a later line stops at the end of the one before.
+    local n = buf:line_at(e)
+    if e == buf:bol(n) and n > buf:line_at(s) then e = math.max(buf:eol(n - 1), s) end
+    if e == s then return nil end
+
+    return range(s, e)
+end
+
+-- Reads keys in `map` until they make a target, showing the keys so far and the menu they are in.
+local function read_target(map, keys)
+    local reader = keymap.reader()
+
+    while true do
+        pending = { keys = keys, info = reader.node and reader.node ~= map and info(reader.node) or nil }
+        local key = next_key()
+        local hit = reader:feed(map, key)
+
+        if hit ~= nil then
+            pending = nil
+            return hit or nil
+        end
+
+        keys = keys .. shown(keymap.name(key))
+    end
+end
+
+-- In normal mode an operator waits for its target and acts on what it covers from each cursor.
+local function operate(name, cx, keys)
+    local hit = read_target(operator_maps[name], keys)
+    if not hit then return end
+
+    local target = hit.command
+    local total = { count = cx.count * hit.count, has_count = cx.has_count or hit.has_count }
+    previous_goals, goals = nil, nil
+
+    if target.object then
+        total.object = next_char()
+        if not total.object then return end
+    end
+
+    if target.motion then
+        local m = motions[target.motion]
+        if m.ask and not m.ask(total) then return end
+    end
+
+    local buf = doc.buf
+    local rs, primary = ranges()
+    local out = {}
+
+    for i, r in ipairs(rs) do
+        local c = cursor(buf, r)
+        local t = target
+        local on_word = not is_space(buf:char_class(c, WORD))
+        if name == 'change' and target.motion and CHANGE_WORD[target.motion] and on_word then
+            t = M(CHANGE_WORD[target.motion])
+        end
+
+        local span = covered(buf, c, t, total, i)
+        if span then table.insert(out, span) end
+    end
+
+    if #out == 0 then return end
+
+    set(out, math.min(primary, #out))
+    operators[name].fn(total)
+end
+
+function dispatch(target, cx, keys)
+    local is_vertical = type(target) == 'table' and target.motion and motions[target.motion].vertical
+    if not is_vertical then goals = nil end
+
+    -- An action that changes the text ends visual mode, as in Vim.
+    if type(target) == 'string' then
+        local version = doc.buf.version
+        run(target, cx)
+        if mode == 'visual' and doc.buf.version ~= version then mode = 'normal' end
+        return
+    end
+
+    if target.motion then return move(target.motion, cx) end
+    if target.object then return select_object(target.object == 'inside') end
+
+    if mode == 'visual' then
+        operators[target.operator].fn(cx)
+        if mode == 'visual' then mode = 'normal' end
+        return
+    end
+
+    operate(target.operator, cx, keys)
+end
+
+local reader = keymap.reader()
 
 local function handle(key)
     status = nil
     local root = keymaps[mode]
+    local keys = ''
+
     while true do
         local hit = reader:feed(root, key)
+
         if hit == false then
             pending = nil
             return
         end
+
+        keys = keys .. shown(keymap.name(key))
+
         if hit then
-            if not reader.typed then pending = nil end
+            pending = nil
             local cx = { count = hit.count, has_count = hit.has_count }
-            cx.register, register_next = register_next, nil
-            local was = mode
-            run(hit.command, cx)
-            if was ~= 'insert' and mode == 'insert' then capture = hit.keys end
-            if not reader.typed or quit then
-                reader:reset()
-                pending = nil
-                return
-            end
+            local ok, err = pcall(dispatch, hit.command, cx, keys)
+            if not ok then fail(tostring(err)) end
+            return
         end
-        local keys = ''
-        for _, name in ipairs(reader.typed) do
-            keys = keys .. shown(name)
-        end
+
         pending = { keys = keys, info = reader.node ~= root and info(reader.node) or nil }
         key = next_key()
     end
@@ -4710,21 +3981,23 @@ end
 
 local function handle_insert(key)
     status = nil
-    if capture then table.insert(capture, key) end
     if completion.key(key) then return end
-    local name = keymap.name(key)
-    local entry = insert.map[name]
-    local typed = false
+
+    local entry = insert.map[keymap.name(key)]
+    local inserted = false
+
     if entry then
         if entry[2] ~= 'insert_newline' and entry[2] ~= 'normal_mode' then doc.indented = false end
-        run(entry[2], { count = 1 })
+        local ok, err = pcall(run, entry[2], { count = 1 })
+        if not ok then fail(tostring(err)) end
     elseif key.ch and not key.ctrl and not key.alt then
         doc.indented = false
         local ok, err = pcall(insert_char, key.ch)
         if not ok then fail(tostring(err)) end
-        typed = true
+        inserted = true
     end
-    completion.update(typed)
+
+    completion.update(inserted)
 end
 
 -- The text on screen cell x, y, or nil off it.
@@ -4762,7 +4035,7 @@ on_mouse = function(m)
         if m.alt then
             table.insert(rs, range(pos, pos))
             set(rs, #rs)
-        elseif mode == 'select' then
+        elseif mode == 'visual' then
             set({ put_cursor(doc.buf, rs[primary], pos, true) }, 1)
         else
             set({ range(pos, pos) }, 1)
@@ -4771,6 +4044,7 @@ on_mouse = function(m)
     elseif m.button == 'left' and m.action == 'drag' and pos then
         rs[primary] = put_cursor(doc.buf, rs[primary], pos, true)
         set(rs, primary)
+        if mode == 'normal' then mode = 'visual' end
     elseif m.button == 'left' and m.action == 'release' then
         local r = rs[primary]
         if mouse_down and (r.anchor ~= mouse_down.anchor or r.head ~= mouse_down.head) then
@@ -4811,13 +4085,16 @@ return function()
         idle = false
         if mode == 'insert' then
             handle_insert(key)
-            if mode == 'insert' then settle() end
         else
             handle(key)
-            if not quit then
+        end
+        if not quit then
+            if mode == 'normal' then
+                collapse()
+            else
                 settle()
-                if mode ~= 'insert' then commit() end
             end
+            if mode ~= 'insert' then commit() end
         end
     end
 end
