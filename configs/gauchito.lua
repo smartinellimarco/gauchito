@@ -2958,16 +2958,16 @@ do
     end
 
     -- After every key in insert mode, as blink's trigger: a typed char opens the menu, a move that
-    -- stays in the word filters it again, anything else closes it. `forced` is C-x, which opens it
-    -- on nothing typed too.
-    function completion.update(typed, forced)
+    -- stays in the word filters it again, anything else closes it. Entering insert mode counts as
+    -- typing, so a word already begun or a path opens it there.
+    function completion.update(typed)
         if mode ~= 'insert' then return completion.close() end
 
         local ctx = context()
         local same = completion.ctx ~= nil and completion.ctx.key == ctx.key
 
-        if not same and not typed and not forced then return completion.close() end
-        if ctx.cursor == ctx.from and not ctx.dir and not forced then return completion.close() end
+        if not same and not typed then return completion.close() end
+        if ctx.cursor == ctx.from and not ctx.dir then return completion.close() end
 
         if not same then
             local items
@@ -3018,14 +3018,9 @@ do
 
     -- The keymap of the old blink setup. Answers whether the menu took the key.
     function completion.key(key)
-        local name = keymap.name(key)
-
-        if name == 'C-x' then
-            completion.update(false, true)
-            return true
-        end
-
         if not completion.open then return false end
+
+        local name = keymap.name(key)
 
         local count = #completion.hits
 
@@ -4041,11 +4036,13 @@ return function()
         idle = true
         local key = next_key()
         idle = false
-        if mode == 'insert' then
+        local was = mode
+        if was == 'insert' then
             handle_insert(key)
         else
             handle(key)
         end
+        if was ~= 'insert' and mode == 'insert' then completion.update(true) end
         if not quit then
             if mode == 'normal' then
                 collapse()
