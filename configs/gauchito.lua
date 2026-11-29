@@ -3777,8 +3777,8 @@ end
 local typed = {}
 local dispatch
 
-local function typable(name, aliases, doc_text, fn)
-    local t = { name = name, aliases = aliases, doc = doc_text, fn = fn }
+local function typable(name, aliases, fn)
+    local t = { name = name, aliases = aliases, fn = fn }
     table.insert(typed, t)
     typed[name] = t
     for _, alias in ipairs(aliases) do
@@ -3823,57 +3823,27 @@ local function write_all(force)
     return true
 end
 
-typable('quit', { 'q' }, 'Close the current view.', function() quit_all(false) end)
-typable('quit!', { 'q!' }, 'Force close the current view, ignoring unsaved changes.', function() quit_all(true) end)
-typable(
-    'write',
-    { 'w' },
-    'Write changes to disk. Accepts an optional path (:write some/path.txt)',
-    function(args) write_cmd(args, false) end
-)
-typable(
-    'write!',
-    { 'w!' },
-    'Force write changes to disk creating necessary subdirectories. Accepts an optional path (:write! some/path.txt)',
-    function(args) write_cmd(args, true) end
-)
-typable(
-    'write-quit',
-    { 'wq', 'x' },
-    'Write changes to disk and close the current view. Accepts an optional path (:wq some/path.txt)',
-    function(args)
-        if write_cmd(args, false) then quit_all(false) end
-    end
-)
-typable(
-    'write-quit!',
-    { 'wq!', 'x!' },
-    'Write changes to disk and close the current view forcefully. Accepts an optional path (:wq! some/path.txt)',
-    function(args)
-        if write_cmd(args, true) then quit_all(true) end
-    end
-)
-typable('write-all', { 'wa' }, 'Write changes from all buffers to disk.', function() write_all(false) end)
-typable(
-    'write-all!',
-    { 'wa!' },
-    'Forcefully write changes from all buffers to disk creating necessary subdirectories.',
-    function() write_all(true) end
-)
-typable('write-quit-all', { 'wqa', 'xa' }, 'Write changes from all buffers to disk and close all views.', function()
+typable('q', {}, function() quit_all(false) end)
+typable('q!', {}, function() quit_all(true) end)
+typable('qa', {}, function() quit_all(false) end)
+typable('qa!', {}, function() quit_all(true) end)
+typable('w', {}, function(args) write_cmd(args, false) end)
+typable('w!', {}, function(args) write_cmd(args, true) end)
+typable('wq', { 'x' }, function(args)
+    if write_cmd(args, false) then quit_all(false) end
+end)
+typable('wq!', {}, function(args)
+    if write_cmd(args, true) then quit_all(true) end
+end)
+typable('wa', {}, function() write_all(false) end)
+typable('wa!', {}, function() write_all(true) end)
+typable('wqa', { 'xa' }, function()
     if write_all(false) then quit_all(false) end
 end)
-typable(
-    'write-quit-all!',
-    { 'wqa!', 'xa!' },
-    'Write changes from all buffers to disk and close all views forcefully (ignoring unsaved changes).',
-    function()
-        write_all(true)
-        quit_all(true)
-    end
-)
-typable('quit-all', { 'qa' }, 'Close all views.', function() quit_all(false) end)
-typable('quit-all!', { 'qa!' }, 'Force close all views ignoring unsaved changes.', function() quit_all(true) end)
+typable('wqa!', {}, function()
+    write_all(true)
+    quit_all(true)
+end)
 
 local function run_typed(line)
     local args = {}
