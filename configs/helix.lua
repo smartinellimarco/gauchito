@@ -4581,8 +4581,9 @@ typable('redraw', {}, 'Clear and re-render the whole UI', function() end)
 typable('move', { 'mv' }, 'Move the current buffer and its corresponding file to a different path', function(args)
     local target = args[1]
     if not target or not doc.file.path then return fail('move needs a path') end
-    local out = coroutine.yield({ 'run', 'mv', doc.file.path, target, cwd = cwd })
-    if not out or out.code ~= 0 then return fail(out and out.stderr or 'mv failed') end
+    if target:sub(1, 1) ~= '/' then target = cwd .. '/' .. target end
+    local moved, err = coroutine.yield({ 'rename', doc.file.path, target })
+    if not moved then return fail(err) end
     doc.file.path, doc.name = relative(target), relative(target)
     doc.file.stamp = coroutine.yield({ 'stat', doc.file.path })
 end)
