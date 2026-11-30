@@ -14,7 +14,7 @@ const LINKS: usize = 40;
 // backup's name. The folder is made canonical, the name is kept, and each symlink is read by hand. A
 // link that leads nowhere resolves to itself, as a missing file does.
 pub fn resolve(path: &Path) -> anyhow::Result<PathBuf> {
-    let first = in_real_folder(&std::path::absolute(path)?);
+    let first = locate(path)?;
     let mut real = first.clone();
 
     for _ in 0..LINKS {
@@ -35,6 +35,11 @@ pub fn resolve(path: &Path) -> anyhow::Result<PathBuf> {
     }
 
     bail!("too many levels of symbolic links")
+}
+
+// The path with its folder canonical and its name as it is, so a symlink names itself.
+pub fn locate(path: &Path) -> anyhow::Result<PathBuf> {
+    Ok(in_real_folder(&std::path::absolute(path)?))
 }
 
 // The path with its folder canonical and its name as it is.

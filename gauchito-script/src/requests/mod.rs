@@ -2,6 +2,7 @@ mod cancel;
 mod cancel_on_drop;
 mod changed;
 mod editorconfig;
+mod entries;
 mod grep;
 mod input;
 mod r#match;
@@ -35,6 +36,7 @@ pub(crate) use stamp::stamp_of;
 // What a request answers, before it crosses into Lua.
 pub(crate) enum Answer {
     Nothing,
+    Done,
     Failed(String),
     Event(Event),
     Read(Vec<u8>, Stamp),
@@ -75,6 +77,10 @@ impl ScriptRuntime {
             "read" => read::ask(self, co, &request),
             "write" => write::ask(self, co, &request),
             "stat" => stat::ask(self, co, &request),
+            "mkdir" => entries::mkdir(self, co, &request),
+            "rename" => entries::rename(self, co, &request),
+            "copy" => entries::copy(self, co, &request),
+            "remove" => entries::remove(self, co, &request),
             "editorconfig" => editorconfig::ask(self, co, &request),
             "changed" => changed::ask(self, co, &request),
             "run" => run::ask(self, co, &request),
@@ -91,6 +97,7 @@ impl Answer {
     pub(crate) fn into_lua(self, lua: &Lua) -> LuaResult<LuaMultiValue> {
         match self {
             Answer::Nothing => Ok(LuaMultiValue::new()),
+            Answer::Done => true.into_lua_multi(lua),
             Answer::Failed(message) => (LuaNil, message).into_lua_multi(lua),
             Answer::Event(event) => input::event_table(lua, event)?.into_lua_multi(lua),
             Answer::Read(bytes, stamp) => (lua.create_string(&bytes)?, LuaStamp(stamp)).into_lua_multi(lua),

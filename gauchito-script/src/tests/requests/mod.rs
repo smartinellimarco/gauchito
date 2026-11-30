@@ -2,6 +2,7 @@ use super::*;
 
 mod changed;
 mod editorconfig;
+mod entries;
 mod grep;
 mod input;
 mod machine;

@@ -581,6 +581,48 @@ function Frame:draw() end
 ---@field [1] "stat"
 ---@field [2] string path
 
+--- Makes the folder `path` and answers true. It never takes a folder that is already there.
+---
+--- Fails with:
+---
+--- - `exists`: something is already at `path`.
+--- - `no folder`: the folder it goes in doesn't exist, unless `parents = true`.
+--- - the system's message.
+---@class gauchito.MkdirRequest
+---@field [1] "mkdir"
+---@field [2] string path
+---@field parents? boolean create the missing folders first
+
+--- Moves a file, folder or symlink to `to` and answers true. A symlink moves itself, never its
+--- target. It never lands on something already at `to`; a new name that only changes case does.
+---
+--- Fails with `missing`, `exists`, `no folder` (unless `parents = true`), `inside itself` when a
+--- folder would move into itself, or the system's message, as when `to` is on another disk.
+---@class gauchito.RenameRequest
+---@field [1] "rename"
+---@field [2] string from
+---@field [3] string to
+---@field parents? boolean create the missing folders first
+
+--- Copies a file, or a folder with everything inside it, to `to` and answers true. A symlink is
+--- copied as a link. It never lands on something already at `to`.
+---
+--- Fails with `missing`, `exists`, `no folder` (unless `parents = true`), `inside itself`, or the
+--- system's message.
+---@class gauchito.CopyRequest
+---@field [1] "copy"
+---@field [2] string from
+---@field [3] string to
+---@field parents? boolean create the missing folders first
+
+--- Removes a file or symlink, or a folder with everything inside it, and answers true. A symlink
+--- goes, never its target. Nothing goes to a trash.
+---
+--- Fails with `missing` or the system's message.
+---@class gauchito.RemoveRequest
+---@field [1] "remove"
+---@field [2] string path
+
 --- Answers the EditorConfig properties for `path`, values lowercased:
 --- `{ indent_style = 'space', ... }`, or nil and the message when an `.editorconfig` is malformed.
 ---@class gauchito.EditorconfigRequest
@@ -695,7 +737,7 @@ function Frame:draw() end
 ---
 --- Errors: `unknown request: ...`, for a misspelled name, a table with no name, or a function from
 --- `coroutine.wrap`.
----@alias gauchito.Request gauchito.InputRequest | gauchito.PostRequest | gauchito.CancelRequest | gauchito.SuspendRequest | gauchito.SleepRequest | gauchito.ReadRequest | gauchito.WriteRequest | gauchito.StatRequest | gauchito.EditorconfigRequest | gauchito.ChangedRequest | gauchito.RunRequest | gauchito.WalkRequest | gauchito.SearchRequest | gauchito.MatchRequest | gauchito.GrepRequest | thread
+---@alias gauchito.Request gauchito.InputRequest | gauchito.PostRequest | gauchito.CancelRequest | gauchito.SuspendRequest | gauchito.SleepRequest | gauchito.ReadRequest | gauchito.WriteRequest | gauchito.StatRequest | gauchito.MkdirRequest | gauchito.RenameRequest | gauchito.CopyRequest | gauchito.RemoveRequest | gauchito.EditorconfigRequest | gauchito.ChangedRequest | gauchito.RunRequest | gauchito.WalkRequest | gauchito.SearchRequest | gauchito.MatchRequest | gauchito.GrepRequest | thread
 
 --- The editor's API. The config sees this, Lua's string, table, utf8, math and coroutine, os.time,
 --- os.clock and os.date, and the base functions except print, warn, load, loadfile, dofile and

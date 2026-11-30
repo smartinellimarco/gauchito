@@ -2,6 +2,7 @@ use std::fs;
 use std::path::PathBuf;
 
 mod backup;
+mod entries;
 mod lock;
 mod read;
 mod save;

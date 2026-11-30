@@ -19,13 +19,15 @@ path, since you already have it:
 
 | Message | From | Means | What a config usually does |
 |---|---|---|---|
-| `'missing'` | `read`, `walk` | nothing exists at that path | treat it as a new file, or an empty list |
+| `'missing'` | `read`, `walk`, `rename`, `copy`, `remove` | nothing exists at that path | treat it as a new file, or an empty list |
 | `'is not a file'` | `read` | the path is a folder or something else | show it |
 | `'is not a folder'` | `walk` | the path is a file | show it |
 | `'not utf-8'` | `read` with `buffer = true`, `gauchito.buf.new`, `buf:replace`, `gauchito.clipboard.set` | the bytes aren't UTF-8 text | show it; the buffer is unchanged |
 | `'changed on disk'` | `write` | the file isn't what `expected` said; with `expected = false`, a file appeared | reload, ask the user, or write with `force = true` |
 | `'read only'` | `write` | no permission to write it | show it |
-| `'no folder'` | `write` | the folder doesn't exist | write again with `parents = true` |
+| `'no folder'` | `write`, `mkdir`, `rename`, `copy` | the folder it goes in doesn't exist | ask again with `parents = true` |
+| `'exists'` | `mkdir`, `rename`, `copy` | something is already at the new path | ask for another name, or remove it first |
+| `'inside itself'` | `rename`, `copy` | a folder would go into itself | show it |
 
 Any other message comes from the system, a program, or the regex parser, and is meant to be shown
 to the user as it is.

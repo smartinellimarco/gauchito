@@ -112,6 +112,26 @@ Waiting on `changed` in the main loop would block keys, so it runs in a backgrou
 [External file changes](../recipes/external-changes.md)). It tells you of a change with no key in
 between; `stat` only when you ask.
 
+## Making, moving and removing
+
+```lua
+local ok, err = coroutine.yield({ 'mkdir', 'src/new', parents = true })
+local ok, err = coroutine.yield({ 'rename', 'old.txt', 'docs/new.txt' })
+local ok, err = coroutine.yield({ 'copy', 'src', 'src-backup' })
+local ok, err = coroutine.yield({ 'remove', 'build' })
+```
+
+Each answers `true`, or `nil` and the reason. None of them lands on something that is already there:
+`mkdir`, `rename` and `copy` answer `'exists'` instead, so a config never loses a file by moving
+another onto it. A rename that only changes the case of a name goes through.
+
+`rename`, `copy` and `remove` take a symlink as the link itself, never what it points to. A folder is
+copied and removed with everything inside it; `remove` deletes for good, with no trash. `parents =
+true` makes the missing folders on the way, as for `write`.
+
+Each takes the same lock as a write, on the folder of every path it touches, so a rename never
+lands in the middle of a save. Like a write, one that started finishes even if `gau` quits.
+
 ## File locking
 
 Each read and write holds a lock on the file's folder while it touches the disk, so reads and writes
