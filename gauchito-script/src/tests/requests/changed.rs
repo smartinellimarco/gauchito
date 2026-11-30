@@ -47,6 +47,37 @@ fn changed_answers_false_once_the_file_is_gone() {
 }
 
 #[test]
+fn changed_answers_once_a_folder_gains_an_entry() {
+    run(async {
+        let dir = scratch_dir("changed-folder");
+        let folder = dir.join("watched");
+        std::fs::create_dir(&folder).unwrap();
+        let (rt, keys) = runtime(vec![folder.display().to_string()]);
+        boot(
+            &rt,
+            r#"
+                return function()
+                    local path = gauchito.argv[1]
+                    local stamp = coroutine.yield({ 'stat', path })
+                    coroutine.yield({ 'input' })
+                    local now = coroutine.yield({ 'changed', path, since = stamp })
+                    seen = now ~= stamp
+                end
+                "#,
+        )
+        .unwrap();
+        keys.send(key('x')).unwrap();
+        settle(&rt).await;
+        assert!(!rt.done());
+
+        std::fs::write(folder.join("new.txt"), "").unwrap();
+        until_done(&rt).await;
+        assert_eq!(rt.error(), None);
+        assert!(eval::<bool>(&rt, "return seen"));
+    })
+}
+
+#[test]
 fn changed_answers_right_away_for_a_file_already_changed() {
     run(async {
         let dir = scratch_dir("changed-before");

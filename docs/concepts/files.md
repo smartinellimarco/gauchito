@@ -100,7 +100,9 @@ local now = coroutine.yield({ 'changed', path, since = stamp })
 ```
 
 It waits until the file's stamp is different from `since`, then answers the new stamp, or `false`
-if the file was deleted. If it is already different, it answers at once.
+if the file was deleted. If it is already different, it answers at once. A folder's stamp changes
+when an entry in it is added, removed or renamed, so `changed` on a folder answers then; a change
+inside one of its files leaves the folder's stamp as it was.
 
 Your own writes change the stamp too, so after a save `changed` answers with the stamp you just
 stored; compare with it to skip your own saves. One request is one answer: to keep watching, ask

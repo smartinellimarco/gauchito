@@ -25,17 +25,19 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
 // Waits until the stamp differs from `since`, looking again on every change. The look is under the
 // folder's lock, as a write moves the file aside for a moment, and it is armed before the look, so a
 // change during it is never missed. A write's own answer goes out before anyone hears of it: while
-// one is in flight this waits, and its end wakes it. A path it can't stat keeps waiting.
+// one is in flight this waits, and its end wakes it. A path it can't stat keeps waiting. A folder's
+// stamp changes with its entries, so a folder is watched itself, and a file through its folder.
 async fn changed(host: &Rc<Host>, path: String, since: Option<Stamp>) -> Answer {
-    let resolved = spawn_blocking(move || disk::resolve(Path::new(&path)))
+    let resolved = spawn_blocking(move || disk::resolve(Path::new(&path)).map(|real| (real.is_dir(), real)))
         .await
         .expect("the work on a blocking thread never panics");
 
-    let real = match resolved {
-        Ok(real) => real,
+    let (is_dir, real) = match resolved {
+        Ok(resolved) => resolved,
         Err(e) => return Answer::Failed(e.to_string()),
     };
-    let _watching = match Watching::new(host, &real) {
+    let watched = if is_dir { real.as_path() } else { real.parent().unwrap_or(&real) };
+    let _watching = match Watching::new(host, watched) {
         Ok(watching) => watching,
         Err(e) => return Answer::Failed(e.to_string()),
     };
@@ -65,15 +67,15 @@ async fn changed(host: &Rc<Host>, path: String, since: Option<Stamp>) -> Answer 
     }
 }
 
-// The file's folder is watched while this lives, so a 'cancel' that drops the wait stops it too.
+// The folder is watched while this lives, so a 'cancel' that drops the wait stops it too.
 struct Watching {
     host: Rc<Host>,
     dir: PathBuf,
 }
 
 impl Watching {
-    fn new(host: &Rc<Host>, path: &Path) -> LuaResult<Watching> {
-        let dir = path.parent().unwrap_or(path).to_path_buf();
+    fn new(host: &Rc<Host>, dir: &Path) -> LuaResult<Watching> {
+        let dir = dir.to_path_buf();
         let mut watcher = host.watcher.borrow_mut();
 
         if watcher.is_none() {
