@@ -1,4 +1,4 @@
-use ratatui::buffer::Buffer as Cells;
+use ratatui_core::buffer::Buffer as Cells;
 
 use crate::KeyEvent;
 use crate::MouseEvent;

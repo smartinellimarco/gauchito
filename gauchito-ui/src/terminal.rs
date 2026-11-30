@@ -1,109 +1,123 @@
-use std::fs::File;
-use std::io::{IsTerminal, Read, Write, stdout};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::io::{self, IsTerminal, Write, stdout};
 use std::time::{Duration, Instant};
 
 use crate::{Cursor, CursorShape, Input, Screen};
-use crossterm::cursor::{SetCursorStyle, Show};
-use crossterm::event::{DisableMouseCapture, EnableMouseCapture, Event, EventStream, KeyEventKind};
-use crossterm::execute;
-use crossterm::terminal::EnterAlternateScreen;
-use futures::StreamExt;
-use ratatui::DefaultTerminal;
-use ratatui::buffer::Buffer;
-use ratatui::layout::{Position, Rect};
+use ratatui_core::buffer::Buffer;
+use ratatui_core::layout::{Position, Rect};
+use ratatui_termina::TerminaBackend;
+use termina::escape::csi::{
+    Csi, Cursor as Move, DecModeSetting, DecPrivateMode, DecPrivateModeCode, Device, Edit, EraseInLine, Mode,
+};
+use termina::event::KeyEventKind;
+use termina::style::CursorStyle;
+use termina::{Event, EventReader, OneBased, PlatformTerminal, Terminal as _};
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::mpsc::UnboundedSender;
+
+const MOUSE: [DecPrivateModeCode; 5] = [
+    DecPrivateModeCode::MouseTracking,
+    DecPrivateModeCode::ButtonEventMouse,
+    DecPrivateModeCode::AnyEventMouse,
+    DecPrivateModeCode::RXVTMouse,
+    DecPrivateModeCode::SGRMouse,
+];
 
 // Taken over at start, so keys typed while the config does something slow arrive as keys and never
 // echo.
 pub struct Terminal {
-    inner: DefaultTerminal,
+    inner: ratatui_core::terminal::Terminal<TerminaBackend<PlatformTerminal>>,
     // Turned back on after a suspend.
     mouse: bool,
     clusters: bool,
+    // Set when gau turned mode 2027 on, so every way out turns it off again.
+    turned_on: bool,
 }
 
-// Set when gau turned mode 2027 on, so every way out turns it off again.
-static TURNED_ON: AtomicBool = AtomicBool::new(false);
-
 // Puts the terminal back when the run ends, on a return and on an error alike.
-pub struct Restore;
+pub struct Restore {
+    turned_on: bool,
+}
 
 impl Drop for Restore {
     fn drop(&mut self) {
-        ratatui::restore();
-        restore_cursor();
+        let _ = leave(&mut stdout(), self.turned_on);
     }
+}
+
+fn set(code: DecPrivateModeCode, on: bool) -> Csi {
+    let mode = DecPrivateMode::Code(code);
+    if on {
+        Csi::Mode(Mode::SetDecPrivateMode(mode))
+    } else {
+        Csi::Mode(Mode::ResetDecPrivateMode(mode))
+    }
+}
+
+fn mouse(out: &mut impl Write, on: bool) -> io::Result<()> {
+    for code in MOUSE {
+        write!(out, "{}", set(code, on))?;
+    }
+    out.flush()
+}
+
+fn enter(out: &mut impl Write, turned_on: bool) -> io::Result<()> {
+    write!(out, "{}", set(DecPrivateModeCode::ClearAndEnableAlternateScreen, true))?;
+    write!(out, "{}", set(DecPrivateModeCode::ShowCursor, false))?;
+    if turned_on {
+        write!(out, "{}", set(DecPrivateModeCode::GraphemeClustering, true))?;
+    }
+    out.flush()
 }
 
 // Fails only once stdout is gone, and then nothing can be restored. A terminal left capturing the
 // mouse can't select text, so capture is turned off whether the config turned it on or not.
-fn restore_cursor() {
-    let _ = execute!(stdout(), SetCursorStyle::DefaultUserShape, Show, DisableMouseCapture);
-    if TURNED_ON.load(Ordering::Relaxed) {
-        let _ = write!(stdout(), "\x1b[?2027l").and_then(|()| stdout().flush());
+fn leave(out: &mut impl Write, turned_on: bool) -> io::Result<()> {
+    write!(out, "{}", Csi::Cursor(Move::CursorStyle(CursorStyle::Default)))?;
+    write!(out, "{}", set(DecPrivateModeCode::ShowCursor, true))?;
+    mouse(out, false)?;
+    if turned_on {
+        write!(out, "{}", set(DecPrivateModeCode::GraphemeClustering, false))?;
     }
+    write!(out, "{}", set(DecPrivateModeCode::ClearAndEnableAlternateScreen, false))?;
+    out.flush()
 }
 
-// Whether the terminal draws a grapheme in one cell group. One that knows mode 2027 (Terminal Unicode
-// Core) says so, and gau turns the mode on when it is off. One that doesn't is measured: 👍🏽 at the
-// corner, then where the cursor ended, then the line cleared. DA1 goes last since every terminal
-// answers it, so the replies are read up to it and nothing waits out a timeout. The terminal is
-// already raw, and keys typed in these milliseconds are read with the replies and lost.
-fn clusters() -> anyhow::Result<bool> {
-    let mut tty = File::options().read(true).write(true).open("/dev/tty")?;
-    write!(tty, "\x1b[?2027$p\x1b[H👍🏽\x1b[6n\x1b[H\x1b[2K\x1b[c")?;
-    tty.flush()?;
-    let mut reply = Vec::new();
+// Whether the terminal draws a grapheme in one cell group, and whether gau turned mode 2027 on for
+// it. One that knows mode 2027 (Terminal Unicode Core) says so, and gau turns the mode on when it is
+// off. One that doesn't is measured: 👍🏽 at the corner, then where the cursor ended, then the line
+// cleared. DA1 goes last since every terminal answers it, so the replies are read up to it and
+// nothing waits out a timeout.
+fn clusters(terminal: &mut PlatformTerminal) -> io::Result<(bool, bool)> {
+    let query = Csi::Mode(Mode::QueryDecPrivateMode(DecPrivateMode::Code(DecPrivateModeCode::GraphemeClustering)));
+    let corner = Csi::Cursor(Move::Position { line: OneBased::from_zero_based(0), col: OneBased::from_zero_based(0) });
+    let report = Csi::Cursor(Move::RequestActivePositionReport);
+    let clear = Csi::Edit(Edit::EraseInLine(EraseInLine::EraseLine));
+    let attributes = Csi::Device(Device::RequestPrimaryDeviceAttributes);
+    write!(terminal, "{query}{corner}👍🏽{report}{corner}{clear}{attributes}")?;
+    terminal.flush()?;
+
+    let mut setting = None;
+    let mut column = None;
     // A second covers a slow ssh round trip; a terminal that never answers DA1 is measured as wcwidth.
     let deadline = Instant::now() + Duration::from_secs(1);
-    while !replies(&reply).done {
-        let Some(left) = deadline.checked_duration_since(Instant::now()) else { break };
-        let timeout = rustix::event::Timespec { tv_sec: left.as_secs() as i64, tv_nsec: left.subsec_nanos() as i64 };
-        let mut fds = [rustix::event::PollFd::new(&tty, rustix::event::PollFlags::IN)];
-        if rustix::event::poll(&mut fds, Some(&timeout))? == 0 {
+    while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+        if !terminal.poll(Event::is_escape, Some(left))? {
             break;
         }
-        let mut chunk = [0; 256];
-        let n = tty.read(&mut chunk)?;
-        reply.extend_from_slice(&chunk[..n]);
-    }
-    let found = replies(&reply);
-    Ok(match found.mode {
-        Some(1 | 3) => true,
-        Some(2) => {
-            write!(tty, "\x1b[?2027h")?;
-            tty.flush()?;
-            TURNED_ON.store(true, Ordering::Relaxed);
-            true
+
+        match terminal.read(Event::is_escape)? {
+            Event::Csi(Csi::Mode(Mode::ReportDecPrivateMode { setting: found, .. })) => setting = Some(found),
+            Event::Csi(Csi::Cursor(Move::ActivePositionReport { col, .. })) => column = Some(col.get()),
+            Event::Csi(Csi::Device(Device::DeviceAttributes(_))) => break,
+            _ => {}
         }
-        _ => found.column == Some(3),
+    }
+
+    Ok(match setting {
+        Some(DecModeSetting::Set | DecModeSetting::PermanentlySet) => (true, false),
+        Some(DecModeSetting::Reset) => (true, true),
+        _ => (column == Some(3), false),
     })
-}
-
-// What came back: mode 2027 as DECRPM `CSI ? 2027 ; Ps $ y`, the cursor as CPR `CSI row ; col R`, and
-// whether DA1 `CSI ? ... c` arrived.
-#[derive(Debug, PartialEq, Eq)]
-struct Replies {
-    mode: Option<u8>,
-    column: Option<u16>,
-    done: bool,
-}
-
-fn replies(bytes: &[u8]) -> Replies {
-    let text = String::from_utf8_lossy(bytes);
-    let mut found = Replies { mode: None, column: None, done: false };
-    for reply in text.split('\x1b').filter_map(|r| r.strip_prefix('[')) {
-        if let Some(ps) = reply.strip_prefix("?2027;").and_then(|r| r.split_once("$y")) {
-            found.mode = ps.0.parse().ok();
-        } else if reply.starts_with('?') && reply.contains('c') {
-            found.done = true;
-        } else if let Some((at, _)) = reply.split_once('R') {
-            found.column = at.split_once(';').and_then(|(_, col)| col.parse().ok());
-        }
-    }
-    found
 }
 
 // When stdout isn't a terminal gau never touches it, and a config that runs without a screen keeps
@@ -112,17 +126,19 @@ pub fn new(input: UnboundedSender<Input>) -> anyhow::Result<Option<(Terminal, Re
     if !stdout().is_terminal() {
         return Ok(None);
     }
-    // Ratatui's hook restores the screen and then calls ours, so ours goes first.
-    let hook = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        restore_cursor();
-        hook(info);
-    }));
-    let mut terminal = ratatui::try_init()?;
-    terminal.hide_cursor()?;
-    let clusters = clusters()?;
-    tokio::task::spawn_local(read_keys(input));
-    Ok(Some((Terminal { inner: terminal, mouse: false, clusters }, Restore)))
+
+    let mut terminal = PlatformTerminal::new()?;
+    terminal.enter_raw_mode()?;
+    let (clusters, turned_on) = clusters(&mut terminal)?;
+    enter(&mut terminal, turned_on)?;
+    terminal.set_panic_hook(move |out| {
+        let _ = leave(out, turned_on);
+    });
+
+    read_keys(terminal.event_reader(), input);
+
+    let inner = ratatui_core::terminal::Terminal::new(TerminaBackend::new(terminal))?;
+    Ok(Some((Terminal { inner, mouse: false, clusters, turned_on }, Restore { turned_on })))
 }
 
 impl Screen for Terminal {
@@ -136,11 +152,7 @@ impl Screen for Terminal {
     }
 
     fn mouse(&mut self, on: bool) -> anyhow::Result<()> {
-        if on {
-            execute!(stdout(), EnableMouseCapture)?;
-        } else {
-            execute!(stdout(), DisableMouseCapture)?;
-        }
+        mouse(self.inner.backend_mut(), on)?;
         self.mouse = on;
         Ok(())
     }
@@ -148,23 +160,21 @@ impl Screen for Terminal {
     // The whole process group stops, as a shell's ctrl-z does, so what the config runs stops too.
     // It goes on here once the shell continues it, and the next draw repaints every cell.
     fn suspend(&mut self) -> anyhow::Result<()> {
-        ratatui::restore();
-        restore_cursor();
+        let backend = self.inner.backend_mut();
+        leave(backend, self.turned_on)?;
+        backend.terminal_mut().enter_cooked_mode()?;
+
         rustix::process::kill_current_process_group(rustix::process::Signal::TSTP)?;
-        crossterm::terminal::enable_raw_mode()?;
-        execute!(stdout(), EnterAlternateScreen)?;
+
+        backend.terminal_mut().enter_raw_mode()?;
+        enter(backend, self.turned_on)?;
         if self.mouse {
-            execute!(stdout(), EnableMouseCapture)?;
+            mouse(backend, true)?;
         }
-        if TURNED_ON.load(Ordering::Relaxed) {
-            write!(stdout(), "\x1b[?2027h")?;
-        }
-        let terminal = &mut self.inner;
-        // `clear` asks the terminal where the cursor is, and the key reader eats the answer; a
-        // resize clears and repaints everything without asking.
-        let size = terminal.size()?;
-        terminal.resize(Rect::new(0, 0, size.width, size.height))?;
-        terminal.hide_cursor()?;
+
+        let size = self.inner.size()?;
+        self.inner.resize(Rect::new(0, 0, size.width, size.height))?;
+        self.inner.hide_cursor()?;
         Ok(())
     }
 
@@ -180,32 +190,36 @@ impl Screen for Terminal {
             }
         })?;
         if let Some(cursor) = cursor {
-            execute!(stdout(), cursor_style(cursor.shape))?;
+            let backend = self.inner.backend_mut();
+            write!(backend, "{}", Csi::Cursor(Move::CursorStyle(cursor_style(cursor.shape))))?;
+            backend.flush()?;
         }
         Ok(())
     }
 }
 
-fn cursor_style(shape: CursorShape) -> SetCursorStyle {
+fn cursor_style(shape: CursorShape) -> CursorStyle {
     match shape {
-        CursorShape::Block => SetCursorStyle::SteadyBlock,
-        CursorShape::Bar => SetCursorStyle::SteadyBar,
-        CursorShape::Underline => SetCursorStyle::SteadyUnderScore,
+        CursorShape::Block => CursorStyle::SteadyBlock,
+        CursorShape::Bar => CursorStyle::SteadyBar,
+        CursorShape::Underline => CursorStyle::SteadyUnderline,
     }
 }
 
-// Sends fail only once the runtime is gone, and then nobody reads.
-async fn read_keys(input: UnboundedSender<Input>) {
-    let mut events = EventStream::new();
-    while let Some(Ok(event)) = events.next().await {
-        let next = match event {
-            Event::Key(key) if key.kind == KeyEventKind::Press => Input::Key(key),
-            Event::Mouse(mouse) => Input::Mouse(mouse),
-            Event::Resize(w, h) => Input::Resize(w, h),
-            _ => continue,
-        };
-        let _ = input.send(next);
-    }
+// Stops when the terminal is gone: its input reads end-of-file and `read` fails.
+fn read_keys(reader: EventReader, input: UnboundedSender<Input>) {
+    std::thread::spawn(move || {
+        while let Ok(event) = reader.read(|_| true) {
+            let next = match event {
+                Event::Key(key) if key.kind == KeyEventKind::Press => Input::Key(key),
+                Event::Mouse(mouse) => Input::Mouse(mouse),
+                Event::WindowResized(size) => Input::Resize(size.cols, size.rows),
+                _ => continue,
+            };
+            // Fails only once the runtime is gone, and then nobody reads.
+            let _ = input.send(next);
+        }
+    });
 }
 
 pub fn watch_signals(input: UnboundedSender<Input>) -> anyhow::Result<()> {
@@ -222,7 +236,3 @@ pub fn watch_signals(input: UnboundedSender<Input>) -> anyhow::Result<()> {
     });
     Ok(())
 }
-
-#[cfg(test)]
-#[path = "tests/terminal.rs"]
-mod tests;

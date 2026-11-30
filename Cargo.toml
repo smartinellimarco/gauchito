@@ -18,8 +18,9 @@ anyhow          = "1"
 gauchito-core   = { path = "gauchito-core" }
 gauchito-script = { path = "gauchito-script" }
 gauchito-ui     = { path = "gauchito-ui" }
-crossterm       = "0.29"
-ratatui         = "0.30.2"
+ratatui-core    = "0.1.2"
+ratatui-termina = { version = "0.1", features = ["unstable-backend-writer"] }
+termina         = "0.4"
 ropey           = "2.0.0-beta.1"
 tokio           = { version = "1", features = ["full"] }
 
@@ -27,3 +28,7 @@ tokio           = { version = "1", features = ["full"] }
 lto           = true
 codegen-units = 1
 strip         = true
+
+[patch.crates-io]
+ratatui-core    = { git = "https://github.com/ratatui/ratatui", rev = "906f2352695b353aab7490f98b6ca19d260637d3" }
+ratatui-termina = { git = "https://github.com/ratatui/ratatui", rev = "906f2352695b353aab7490f98b6ca19d260637d3" }

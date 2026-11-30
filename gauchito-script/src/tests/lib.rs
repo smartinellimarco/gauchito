@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use gauchito_ui::{Cursor, CursorShape, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use gauchito_ui::{Cursor, CursorShape, KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, MouseEventKind};
 
 use super::*;
 
@@ -115,7 +115,7 @@ fn boot(rt: &ScriptRuntime, source: &str) -> anyhow::Result<()> {
 }
 
 fn key(c: char) -> KeyEvent {
-    KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE)
+    KeyEvent::new(KeyCode::Char(c), Modifiers::NONE)
 }
 
 const EDITOR: &str = r#"
@@ -198,13 +198,13 @@ fn keys_edit_the_buffer_through_the_returned_function() {
         for c in "añb".chars() {
             keys.send(key(c)).unwrap();
         }
-        keys.send(KeyEvent::new(KeyCode::Left, KeyModifiers::NONE)).unwrap();
-        keys.send(KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE)).unwrap();
+        keys.send(KeyEvent::new(KeyCode::Left, Modifiers::NONE)).unwrap();
+        keys.send(KeyEvent::new(KeyCode::Backspace, Modifiers::NONE)).unwrap();
         settle(&rt).await;
         assert_eq!(eval::<String>(&rt, "return buf:slice(0, buf:len())"), "ab");
         assert!(!rt.done());
 
-        keys.send(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
+        keys.send(KeyEvent::new(KeyCode::Escape, Modifiers::NONE)).unwrap();
         settle(&rt).await;
         assert!(rt.done());
     })

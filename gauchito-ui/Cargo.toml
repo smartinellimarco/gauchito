@@ -11,10 +11,10 @@ publish              = false
 anyhow               = { workspace = true }
 gauchito-core        = { workspace = true }
 ropey                = { workspace = true }
-crossterm            = { workspace = true, features = ["event-stream"] }
-ratatui              = { workspace = true }
+ratatui-core         = { workspace = true }
+ratatui-termina      = { workspace = true }
+termina              = { workspace = true }
 tokio                = { workspace = true }
-futures              = "0.3.34"
-rustix               = { version = "1.1.4", features = ["event", "process"] }
+rustix               = { version = "1.1.4", features = ["process"] }
 unicode-segmentation = "1.13"
 unicode-width        = "0.2.3"

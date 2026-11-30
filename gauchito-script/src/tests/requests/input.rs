@@ -122,10 +122,10 @@ fn a_key_carries_its_code_char_and_modifiers() {
         "#;
         boot(&rt, config).unwrap();
         for key in [
-            KeyEvent::new(KeyCode::Char('x'), KeyModifiers::ALT | KeyModifiers::CONTROL),
-            KeyEvent::new(KeyCode::Char('A'), KeyModifiers::SHIFT),
-            KeyEvent::new(KeyCode::BackTab, KeyModifiers::NONE),
-            KeyEvent::new(KeyCode::F(5), KeyModifiers::NONE),
+            KeyEvent::new(KeyCode::Char('x'), Modifiers::ALT | Modifiers::CONTROL),
+            KeyEvent::new(KeyCode::Char('A'), Modifiers::SHIFT),
+            KeyEvent::new(KeyCode::BackTab, Modifiers::NONE),
+            KeyEvent::new(KeyCode::Function(5), Modifiers::NONE),
         ] {
             keys.send(key).unwrap();
         }
@@ -152,8 +152,8 @@ fn a_mouse_event_says_what_happened_and_where() {
         )
         .unwrap();
         for (kind, modifiers) in [
-            (MouseEventKind::Down(MouseButton::Left), KeyModifiers::CONTROL),
-            (MouseEventKind::ScrollUp, KeyModifiers::NONE),
+            (MouseEventKind::Down(MouseButton::Left), Modifiers::CONTROL),
+            (MouseEventKind::ScrollUp, Modifiers::NONE),
         ] {
             let mouse = MouseEvent { kind, column: 4, row: 2, modifiers };
             keys.0.send(Input::Mouse(mouse)).unwrap();

@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use mlua::prelude::*;
 
-use gauchito_ui::{Input, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use gauchito_ui::{Input, KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, MouseEventKind};
 
 use super::Answer;
 use crate::{Event, Reader, ScriptRuntime};
@@ -90,9 +90,9 @@ fn mouse_table(lua: &Lua, event: MouseEvent) -> LuaResult<LuaTable> {
     t.set("direction", direction)?;
     t.set("x", event.column)?;
     t.set("y", event.row)?;
-    t.set("shift", event.modifiers.contains(KeyModifiers::SHIFT))?;
-    t.set("ctrl", event.modifiers.contains(KeyModifiers::CONTROL))?;
-    t.set("alt", event.modifiers.contains(KeyModifiers::ALT))?;
+    t.set("shift", event.modifiers.contains(Modifiers::SHIFT))?;
+    t.set("ctrl", event.modifiers.contains(Modifiers::CONTROL))?;
+    t.set("alt", event.modifiers.contains(Modifiers::ALT))?;
 
     Ok(t)
 }
@@ -102,7 +102,7 @@ fn key_table(lua: &Lua, event: KeyEvent) -> LuaResult<LuaTable> {
         KeyCode::Char(' ') => ("space".into(), Some(' ')),
         KeyCode::Char(c) => ("char".into(), Some(c)),
         KeyCode::Enter => ("enter".into(), None),
-        KeyCode::Esc => ("esc".into(), None),
+        KeyCode::Escape => ("esc".into(), None),
         KeyCode::Backspace => ("backspace".into(), None),
         KeyCode::Delete => ("del".into(), None),
         KeyCode::Insert => ("ins".into(), None),
@@ -115,7 +115,7 @@ fn key_table(lua: &Lua, event: KeyEvent) -> LuaResult<LuaTable> {
         KeyCode::End => ("end".into(), None),
         KeyCode::PageUp => ("pageup".into(), None),
         KeyCode::PageDown => ("pagedown".into(), None),
-        KeyCode::F(n) => (format!("f{n}"), None),
+        KeyCode::Function(n) => (format!("f{n}"), None),
         _ => ("unknown".into(), None),
     };
 
@@ -124,9 +124,9 @@ fn key_table(lua: &Lua, event: KeyEvent) -> LuaResult<LuaTable> {
     t.set("kind", "key")?;
     t.set("code", code)?;
     t.set("ch", ch.map(String::from))?;
-    t.set("ctrl", event.modifiers.contains(KeyModifiers::CONTROL))?;
-    t.set("alt", event.modifiers.contains(KeyModifiers::ALT))?;
-    t.set("shift", event.modifiers.contains(KeyModifiers::SHIFT) || event.code == KeyCode::BackTab)?;
+    t.set("ctrl", event.modifiers.contains(Modifiers::CONTROL))?;
+    t.set("alt", event.modifiers.contains(Modifiers::ALT))?;
+    t.set("shift", event.modifiers.contains(Modifiers::SHIFT) || event.code == KeyCode::BackTab)?;
 
     Ok(t)
 }

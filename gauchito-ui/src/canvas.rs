@@ -1,9 +1,9 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use ratatui::buffer::Buffer as Cells;
-use ratatui::layout::{Position, Rect};
-use ratatui::style::Style;
+use ratatui_core::buffer::Buffer as Cells;
+use ratatui_core::layout::{Position, Rect};
+use ratatui_core::style::Style;
 use ropey::RopeSlice;
 use unicode_segmentation::UnicodeSegmentation;
 
