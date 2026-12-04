@@ -148,6 +148,8 @@ pub(crate) fn env(lua: &Lua, argv: Vec<String>, host: Rc<Host>) -> LuaResult<Lua
     })?;
     gauchito.set("width", width)?;
 
+    gauchito.set("json", json(lua)?)?;
+
     let mouse_host = host.clone();
     let mouse = lua.create_function(move |_, on: bool| {
         let mut screen = mouse_host.screen("mouse")?;
@@ -194,4 +196,34 @@ impl Clusters {
             None => true,
         }
     }
+}
+
+fn json(lua: &Lua) -> LuaResult<LuaTable> {
+    let json = lua.create_table()?;
+
+    json.set("null", lua.null())?;
+
+    let array = lua.create_function(|lua, t: LuaTable| {
+        t.set_metatable(Some(lua.array_metatable()))?;
+
+        Ok(t)
+    })?;
+    json.set("array", array)?;
+
+    let encode = lua.create_function(|_, value: LuaValue| {
+        serde_json::to_string(&value).map_err(|e| LuaError::runtime(format!("json.encode: {e}")))
+    })?;
+    json.set("encode", encode)?;
+
+    let decode = lua.create_function(|lua, text: LuaString| {
+        let value: serde_json::Value = match serde_json::from_slice(&text.as_bytes()) {
+            Ok(value) => value,
+            Err(e) => return Ok((LuaNil, Some(e.to_string()))),
+        };
+
+        Ok((lua.to_value(&value)?, None))
+    })?;
+    json.set("decode", decode)?;
+
+    Ok(json)
 }

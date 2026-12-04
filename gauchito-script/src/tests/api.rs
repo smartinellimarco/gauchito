@@ -78,3 +78,56 @@ fn os_is_the_clock_and_nothing_else() {
     assert!(eval::<bool>(&rt, "return os.time() > 0 and os.clock() >= 0"));
     assert_eq!(eval::<String>(&rt, "return os.date('!%Y', 0)"), "1970");
 }
+
+#[test]
+fn json_decodes_and_encodes_back_the_same_text() {
+    let (rt, _keys) = runtime(vec![]);
+    let text = r#"{"jsonrpc":"2.0","id":1,"result":{"items":[],"isIncomplete":false,"data":null,"params":{}}}"#;
+    let source = format!("return gauchito.json.encode(gauchito.json.decode('{text}'))");
+
+    let back: String = eval(&rt, &source);
+    let back: serde_json::Value = serde_json::from_str(&back).unwrap();
+
+    assert_eq!(back, serde_json::from_str::<serde_json::Value>(text).unwrap());
+}
+
+#[test]
+fn json_null_and_array_mark_what_a_lua_table_cant_say() {
+    let (rt, _keys) = runtime(vec![]);
+
+    let decoded: bool = eval(&rt, "return gauchito.json.decode('{\"a\":null}').a == gauchito.json.null");
+    let encoded: String =
+        eval(&rt, "return gauchito.json.encode({ empty = gauchito.json.array({}), none = gauchito.json.null })");
+    let encoded: serde_json::Value = serde_json::from_str(&encoded).unwrap();
+
+    assert!(decoded);
+    assert_eq!(encoded, serde_json::json!({ "empty": [], "none": null }));
+}
+
+#[test]
+fn json_encodes_a_list_as_an_array_and_anything_else_as_an_object() {
+    let (rt, _keys) = runtime(vec![]);
+
+    let list: String = eval(&rt, "return gauchito.json.encode({ 1, 2, 3 })");
+    let empty: String = eval(&rt, "return gauchito.json.encode({})");
+    let named: String = eval(&rt, "return gauchito.json.encode({ x = 2 })");
+
+    assert_eq!(list, "[1,2,3]");
+    assert_eq!(empty, "{}");
+    assert_eq!(named, r#"{"x":2}"#);
+}
+
+#[test]
+fn json_that_doesnt_parse_is_nil_and_a_message_and_a_function_cant_be_encoded() {
+    let (rt, _keys) = runtime(vec![]);
+
+    let failed: String = eval(&rt, "local v, err = gauchito.json.decode('{') return tostring(v) .. '|' .. err");
+    let error = rt
+        .lua
+        .load("return gauchito.json.encode({ f = function() end })")
+        .set_environment(rt.env.clone())
+        .eval::<String>();
+
+    assert!(failed.starts_with("nil|EOF while parsing"), "{failed}");
+    assert!(error.unwrap_err().to_string().contains("json.encode: "));
+}

@@ -64,6 +64,25 @@ what it reads. A cancelled `recv` keeps what it already read for the next one, a
 
 A spawned program is also killed when `gau` quits, or once nothing holds its handle.
 
+## JSON
+
+`gauchito.json.encode` turns a Lua value into JSON text, and `gauchito.json.decode` turns it back:
+
+```lua
+local text = gauchito.json.encode({ id = 1, params = { 'a', 'b' } })   -- '{"id":1,"params":["a","b"]}'
+local msg, err = gauchito.json.decode(text)                            -- nil and a message when it doesn't parse
+```
+
+A table with a list part encodes as an array, with only that list, and any other as an object.
+Two things a Lua table can't say have a mark of their own:
+
+| JSON | Lua |
+|---|---|
+| `null` | `gauchito.json.null`, since nil can't be inside a table |
+| `[]` | `gauchito.json.array({})`, since an empty table encodes as `{}` |
+
+`decode` marks every array it makes, so what it gives encodes back to the same JSON.
+
 ## Searching a buffer
 
 ```lua

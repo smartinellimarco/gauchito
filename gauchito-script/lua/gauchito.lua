@@ -911,6 +911,33 @@ function gauchito.ns() end
 ---@return gauchito.Channel
 function gauchito.chan() end
 
+gauchito.json = {}
+
+--- Stands for JSON's null, which nil can't be inside a table. `decode` gives it, `encode` takes it.
+---@type lightuserdata
+gauchito.json.null = nil
+
+--- Marks `t` as an array, so it encodes as `[]` even empty, and answers it. `decode` marks every
+--- array it makes.
+---@generic T: table
+---@param t T
+---@return T
+function gauchito.json.array(t) end
+
+--- A table with a list part encodes as an array, with only that list; any other as an object,
+--- `{}` when empty. A function or any other value JSON has no form for is an error.
+---
+--- Errors: `json.encode: ...`.
+---@param value any
+---@return string
+function gauchito.json.encode(value) end
+
+--- Text that doesn't parse answers nil and the parser's message.
+---@param text string
+---@return any
+---@return string? err
+function gauchito.json.decode(text) end
+
 --- Makes selections.
 gauchito.selection = {}
 

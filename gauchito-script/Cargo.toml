@@ -11,9 +11,10 @@ publish              = false
 anyhow        = { workspace = true }
 gauchito-core = { workspace = true }
 gauchito-ui   = { workspace = true }
-mlua          = { version = "0.12.2", features = ["lua54", "vendored", "async", "error-send"] }
+mlua          = { version = "0.12.2", features = ["lua54", "vendored", "async", "error-send", "serde"] }
 ropey         = { workspace = true }
 tokio         = { workspace = true }
 ec4rs         = "1.2.0"
 arboard       = { version = "3.7.0", default-features = false, features = ["wayland-data-control"] }
+serde_json    = "1.0.154"
 
