@@ -524,7 +524,7 @@ do
     -- The version of the batch that undoes `versions`, in a list that is empty when nothing changes.
     local function revert(buf, versions)
         if #versions == 0 then return {} end
-        return { buf:undo(versions) }
+        return { (buf:undo(versions)) }
     end
 
     -- `changes` are { from, to, text } over the text before any of them, in any order, by `by` (a
@@ -549,7 +549,7 @@ do
         for i, c in ipairs(changes) do
             splices[i] = gauchito.splice.new(c[1], c[2], c[3])
         end
-        table.insert(self.open.versions, self.buf:apply(splices, by))
+        table.insert(self.open.versions, (self.buf:apply(splices, by)))
         if first then
             local r = self.open.before[self.open.primary]
             local lo, hi = math.min(r.anchor, r.head), math.max(r.anchor, r.head)
