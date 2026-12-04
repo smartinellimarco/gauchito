@@ -183,9 +183,10 @@ fn a_reload_through_replace_keeps_the_cursor_on_its_text() {
                     local sel = gauchito.selection.new(buf)
                     sel:set({ { anchor = 5, head = 5 } })
                     coroutine.yield({ 'input' })
-                    local ok = buf:replace((coroutine.yield({ 'read', path })))
-                    seen = tostring(ok) .. '|' .. buf:slice(0, buf:len()) .. '|'
-                        .. sel.ranges[sel.primary].head
+                    local v, edits = buf:replace((coroutine.yield({ 'read', path })))
+                    local edit = edits[1]
+                    seen = tostring(v == buf.version) .. '|' .. edit.from .. '-' .. edit.new_to .. '|'
+                        .. buf:slice(0, buf:len()) .. '|' .. sel.ranges[sel.primary].head
                 end
                 "#,
         )
@@ -195,7 +196,7 @@ fn a_reload_through_replace_keeps_the_cursor_on_its_text() {
         keys.send(key('x')).unwrap();
         until_done(&rt).await;
         assert_eq!(rt.error(), None);
-        assert_eq!(eval::<String>(&rt, "return seen"), "true|cero\nuno\ndos\n|10");
+        assert_eq!(eval::<String>(&rt, "return seen"), "true|0-5|cero\nuno\ndos\n|10");
     })
 }
 
@@ -451,4 +452,32 @@ fn a_finalizer_that_edits_the_buffer_runs_after_the_marks_are_read() {
             "#,
     );
     assert_eq!(seen, 50);
+}
+
+#[test]
+fn apply_undo_and_replace_answer_their_version_and_edits_and_nothing_changed_is_nil_and_none() {
+    let (rt, _keys) = runtime(vec![]);
+    let seen = eval::<String>(
+        &rt,
+        r#"
+            local function show(v, edits)
+                local out = { tostring(v ~= nil) }
+                for _, e in ipairs(edits) do
+                    table.insert(out, e.from .. ':' .. e.removed .. ':' .. e.new_to)
+                end
+                return table.concat(out, ' ')
+            end
+
+            local buf = gauchito.buf.new('abcdef')
+            local v, edits = buf:apply({ gauchito.splice.new(4, 5, 'XY'), gauchito.splice.new(1, 1, 'Z') })
+            local applied = show(v, edits)
+            local undone = show(buf:undo({ v }))
+            local empty = show(buf:apply({}))
+            local same = show(buf:replace('abcdef'))
+
+            return table.concat({ applied, undone, empty, same }, '|')
+        "#,
+    );
+
+    assert_eq!(seen, "true 1::2 5:e:7|true 1:Z:1 4:XY:5|false|false");
 }

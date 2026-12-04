@@ -117,7 +117,7 @@ fn undo_and_map_stay_cheap_with_a_long_history() {
     for i in 0..20_000 {
         let at = (i * 7919) % buf.text().len();
 
-        versions.extend(buf.apply(&[Splice::new(at, at + 3, "xy".into())], None));
+        versions.extend(buf.apply(&[Splice::new(at, at + 3, "xy".into())], None).map(|(v, _)| v));
     }
 
     let took = each(100, |i| {

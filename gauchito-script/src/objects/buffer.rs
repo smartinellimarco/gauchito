@@ -9,7 +9,7 @@ use gauchito_core::movement::{
     CharClass, LINES, char_class, last_navigable_line, move_doc_end, move_first_non_whitespace, move_left,
     move_left_inline, move_line_end, move_line_start, move_right, move_right_inline, move_to_line,
 };
-use gauchito_core::{Buffer, Gravity, Indent, is_batch, style};
+use gauchito_core::{Buffer, BufferId, Edit, Gravity, Indent, is_batch, style};
 use gauchito_ui::{byte_at, column_of};
 
 use super::{LuaNamespace, LuaSelection, LuaSplice, LuaVersion, Text};
@@ -370,7 +370,7 @@ impl LuaUserData for LuaBuffer {
 
         methods.add_method(
             "apply",
-            |_, this, (splices, by): (Vec<LuaUserDataRef<LuaSplice>>, Option<LuaUserDataRef<LuaSelection>>)| {
+            |lua, this, (splices, by): (Vec<LuaUserDataRef<LuaSplice>>, Option<LuaUserDataRef<LuaSelection>>)| {
                 let mut batch = Vec::new();
 
                 for splice in &splices {
@@ -394,14 +394,13 @@ impl LuaUserData for LuaBuffer {
                     author = Some(sel.selection.borrow().author());
                 }
 
-                match buf.apply(&batch, author) {
-                    Some(n) => Ok(Some(LuaVersion { buf: buf.id, n })),
-                    None => Ok(None),
-                }
+                let done = buf.apply(&batch, author);
+
+                changed(lua, buf.id, done)
             },
         );
 
-        methods.add_method("undo", |_, this, versions: Vec<LuaUserDataRef<LuaVersion>>| {
+        methods.add_method("undo", |lua, this, versions: Vec<LuaUserDataRef<LuaVersion>>| {
             let mut buf = this.0.borrow_mut();
             let mut numbers = Vec::new();
 
@@ -414,10 +413,7 @@ impl LuaUserData for LuaBuffer {
                 Err(e) => return Err(LuaVersion::missing(e, "buf:undo")),
             };
 
-            match undone {
-                Some(n) => Ok(Some(LuaVersion { buf: buf.id, n })),
-                None => Ok(None),
-            }
+            changed(lua, buf.id, undone)
         });
 
         methods.add_method("map", |_, this, (pos, version, gravity): (usize, LuaUserDataRef<LuaVersion>, String)| {
@@ -446,13 +442,13 @@ impl LuaUserData for LuaBuffer {
             Ok(())
         });
 
-        methods.add_method("replace", |_, this, source: LuaValue| {
+        methods.add_method("replace", |lua, this, source: LuaValue| {
             let bytes = Text::read(source, "buf:replace")?.bytes();
             let mut buf = this.0.borrow_mut();
 
             match buf.replace(&bytes) {
-                Ok(()) => Ok((Some(true), None)),
-                Err(e) => Ok((None, Some(e.to_string()))),
+                Ok(done) => changed(lua, buf.id, done),
+                Err(e) => (LuaNil, e.to_string()).into_lua_multi(lua),
             }
         });
 
@@ -553,4 +549,23 @@ impl LuaUserData for LuaBuffer {
             Ok(tables)
         });
     }
+}
+
+fn changed(lua: &Lua, buf: BufferId, done: Option<(u64, Vec<Edit>)>) -> LuaResult<LuaMultiValue> {
+    let Some((n, edits)) = done else {
+        return (LuaNil, lua.create_table()?).into_lua_multi(lua);
+    };
+
+    let list = lua.create_table()?;
+
+    for edit in edits {
+        let t = lua.create_table()?;
+
+        t.set("from", edit.from)?;
+        t.set("removed", edit.removed)?;
+        t.set("new_to", edit.new_to)?;
+        list.push(t)?;
+    }
+
+    (LuaVersion { buf, n }, list).into_lua_multi(lua)
 }

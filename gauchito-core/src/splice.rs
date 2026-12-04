@@ -21,6 +21,13 @@ pub enum Gravity {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Edit {
+    pub from: usize,
+    pub removed: String,
+    pub new_to: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Splice {
     p: usize,
     q: usize,

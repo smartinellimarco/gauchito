@@ -47,13 +47,34 @@ empty and nothing changed.
 A version is opaque: you can compare it with `==` and hand it back to its buffer, nothing else. It
 knows its buffer, so passing it to another one is an error.
 
+## What changed
+
+`buf:apply`, `buf:undo` and `buf:replace` answer the version and a list of **edits**, what the batch
+changed. For a language server or anything else that keeps its own copy of the text, they say how
+to bring that copy up to date, even when `gau` computed the change, as in an undo or a reload:
+
+```lua
+local buf = gauchito.buf.new('abcdef')
+local v, edits = buf:apply({ gauchito.splice.new(4, 5, 'XY'), gauchito.splice.new(1, 1, 'Z') })
+-- 'aZbcdXYf', and edits:
+-- { from = 1, removed = '',  new_to = 2 }   'abcdef'  -> 'aZbcdef'
+-- { from = 5, removed = 'e', new_to = 7 }   'aZbcdef' -> 'aZbcdXYf'
+```
+
+The splices speak about the text before the batch, in any order. The edits go left to right, and
+each speaks about the text the one before it left, as a log does. In that order nothing after an
+edit moves it, so `from` and the text it put in, `buf:slice(e.from, e.new_to)`, are where they are
+now. Where the removed text ended in the copy is `from` plus the length of `removed`.
+
+When nothing changed, the version is `nil` and the list is empty.
+
 ## Replacing the whole text
 
 `buf:replace(text)` makes the buffer hold a new text. It compares the new text with the old one and
 applies only the parts that differ:
 
 ```lua
-buf:replace('uno\nDOS\ntres\n')
+local v, edits = buf:replace('uno\nDOS\ntres\n')
 ```
 
 Cursors and marks on text that didn't change stay where they were, which is what a reload from disk

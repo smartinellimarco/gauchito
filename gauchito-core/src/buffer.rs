@@ -5,7 +5,7 @@ use ropey::Rope;
 
 use crate::fragments::{Fragments, Missing};
 use crate::marks::{MarkId, Marks, Namespace, Read, Spec};
-use crate::splice::{Author, Gravity, Splice};
+use crate::splice::{Author, Edit, Gravity, Splice};
 
 static NEXT_BUFFER_ID: AtomicUsize = AtomicUsize::new(1);
 
@@ -69,7 +69,7 @@ impl Buffer {
         self.version
     }
 
-    pub fn apply(&mut self, batch: &[Splice], by: Option<Author>) -> Option<u64> {
+    pub fn apply(&mut self, batch: &[Splice], by: Option<Author>) -> Option<(u64, Vec<Edit>)> {
         assert!(is_batch(batch), "the splices of a batch don't overlap");
 
         if batch.is_empty() {
@@ -86,20 +86,20 @@ impl Buffer {
             self.carry(id, to, pos, &cuts);
         }
 
-        Some(self.version)
+        Some((self.version, edits(cuts)))
     }
 
-    pub fn undo(&mut self, versions: &[u64]) -> Result<Option<u64>, Missing> {
+    pub fn undo(&mut self, versions: &[u64]) -> Result<Option<(u64, Vec<Edit>)>, Missing> {
         if versions.is_empty() {
             return Ok(None);
         }
 
         let batch = self.fragments.undo(self.version + 1, versions, &self.text)?;
+        let cuts = self.cut(&batch);
 
-        self.cut(&batch);
         self.version += 1;
 
-        Ok(Some(self.version))
+        Ok(Some((self.version, edits(cuts))))
     }
 
     pub fn map(&self, pos: usize, v: u64, gravity: Gravity) -> Result<usize, Missing> {
@@ -110,13 +110,11 @@ impl Buffer {
         self.fragments.forget(v);
     }
 
-    pub fn replace(&mut self, bytes: &[u8]) -> anyhow::Result<()> {
+    pub fn replace(&mut self, bytes: &[u8]) -> anyhow::Result<Option<(u64, Vec<Edit>)>> {
         let new = utf8(bytes)?;
         let old = self.text.to_string();
 
-        self.apply(&crate::diff::splices(&old, new), None);
-
-        Ok(())
+        Ok(self.apply(&crate::diff::splices(&old, new), None))
     }
 
     pub fn mark(&mut self, ns: &Namespace, specs: Vec<Spec>) -> Vec<MarkId> {
@@ -180,6 +178,25 @@ impl Buffer {
             }
         }
     }
+}
+
+fn edits(cuts: Vec<(Splice, String)>) -> Vec<Edit> {
+    let mut edits = Vec::new();
+    let mut shift: isize = 0;
+
+    for (splice, removed) in cuts.into_iter().rev() {
+        if splice.is_identity() {
+            continue;
+        }
+
+        let from = splice.p().strict_add_signed(shift);
+        let new_to = from + splice.text().len();
+
+        shift += splice.text().len() as isize - removed.len() as isize;
+        edits.push(Edit { from, removed, new_to });
+    }
+
+    edits
 }
 
 pub fn text_from_utf8(bytes: &[u8]) -> anyhow::Result<Rope> {

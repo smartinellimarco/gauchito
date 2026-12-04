@@ -105,6 +105,15 @@ function Selection:set(ranges, primary) end
 --- A buffer goes as a copy of its rope that costs a pointer, so its text never crosses into Lua.
 ---@alias gauchito.Text string | gauchito.Buffer | { [1]: gauchito.Buffer, [2]?: integer, [3]?: integer }
 
+--- One change a batch made, as `apply`, `undo` and `replace` answer them: left to right, each
+--- speaking about the text the one before it left. So `from` and the text it put in,
+--- `buf:slice(from, new_to)`, are where they are now, and `removed` is the text it took out. That
+--- is the order a language server's `didChange` and a parser's incremental edit take them in.
+---@class gauchito.Edit
+---@field from integer
+---@field removed string
+---@field new_to integer where the text it put in ends
+
 --- Opaque: compare it with `==` and nothing else. It changes once per `apply`, and only then. It
 --- belongs to its buffer: another buffer's version is an error wherever one is asked for.
 ---@class gauchito.Version
@@ -140,6 +149,7 @@ local Buffer = {}
 ---@param splices gauchito.Splice[]
 ---@param by? gauchito.Selection whose edit it is; nobody's when left out
 ---@return gauchito.Version? version of the batch, nil when `splices` is empty
+---@return gauchito.Edit[] edits what changed, empty when nothing did
 function Buffer:apply(splices, by) end
 
 --- Takes the batches of `versions` out of the text as it is now, in one batch. Anything edited since
@@ -159,6 +169,7 @@ function Buffer:apply(splices, by) end
 --- ```
 ---@param versions gauchito.Version[]
 ---@return gauchito.Version? version of the undo, nil when `versions` is empty
+---@return gauchito.Edit[] edits what changed, empty when nothing did
 function Buffer:undo(versions) end
 
 --- Where `pos` at version `v` is now, moved by every batch since. `gravity` says where it goes when
@@ -194,8 +205,8 @@ function Buffer:forget(v) end
 --- buf:replace(new)
 --- ```
 ---@param bytes gauchito.Text
----@return true? ok
----@return string? err `not utf-8`, and nothing changes
+---@return gauchito.Version? version of the batch, nil when the text was the same or isn't utf-8
+---@return gauchito.Edit[] | string edits what changed, or `not utf-8`, and nothing changes
 function Buffer:replace(bytes) end
 
 --- The length of the text, in bytes.

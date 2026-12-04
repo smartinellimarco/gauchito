@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use crate::buffer::Buffer;
 use crate::marks::{MarkId, Namespace, Spec};
-use crate::splice::{Author, Gravity, Splice};
+use crate::splice::{Author, Edit, Gravity, Splice};
 
 use super::Missing;
 
@@ -42,7 +42,7 @@ fn pin(buf: &mut Buffer, ns: &Namespace, at: usize, gravity: Gravity) -> MarkId 
 }
 
 fn undo(buf: &mut Buffer, versions: &[u64]) -> Option<u64> {
-    buf.undo(versions).unwrap()
+    buf.undo(versions).unwrap().map(|(v, _)| v)
 }
 
 #[test]
@@ -88,7 +88,7 @@ fn alone_an_undo_of_the_last_batches_is_exact() {
         } else {
             let batch = batch(&mut rng, buf.text().len(), 'x');
 
-            buf.apply(&batch, [None, Some(me)][rng.next(2)])
+            buf.apply(&batch, [None, Some(me)][rng.next(2)]).map(|(v, _)| v)
         };
 
         if v.is_some() {
@@ -117,7 +117,7 @@ fn undoing_all_of_mine_keeps_every_insert_of_theirs() {
 
                 typed += batch.iter().map(|s| s.text().len()).sum::<usize>();
                 buf.apply(&batch, Some(them));
-            } else if let Some(v) = buf.apply(&batch(&mut rng, buf.text().len(), 'm'), Some(me)) {
+            } else if let Some((v, _)) = buf.apply(&batch(&mut rng, buf.text().len(), 'm'), Some(me)) {
                 mine.push(v);
             }
         }
@@ -143,7 +143,7 @@ fn undoing_all_of_mine_takes_out_all_i_typed() {
         for _ in 0..60 {
             if rng.next(2) == 0 {
                 buf.apply(&batch(&mut rng, buf.text().len(), 'o'), Some(them));
-            } else if let Some(v) = buf.apply(&batch(&mut rng, buf.text().len(), 'm'), Some(me)) {
+            } else if let Some((v, _)) = buf.apply(&batch(&mut rng, buf.text().len(), 'm'), Some(me)) {
                 mine.push(v);
             }
         }
@@ -159,7 +159,7 @@ fn a_pin_let_go_stays_out() {
     let ns = Namespace::new();
     let kept = pin(&mut buf, &ns, 7, Gravity::Left);
     let gone = pin(&mut buf, &ns, 8, Gravity::Left);
-    let v = buf.apply(&[Splice::new(5, 10, String::new())], None).unwrap();
+    let v = buf.apply(&[Splice::new(5, 10, String::new())], None).unwrap().0;
 
     buf.unmark(&ns, &[gone]).unwrap();
     buf.undo(&[v]).unwrap();
@@ -173,7 +173,7 @@ fn an_undo_of_another_buffer_s_edit_through_a_reload_holds() {
     let mut buf = Buffer::from_rope("uno\ndos\n".into());
     let ns = Namespace::new();
     let mark = pin(&mut buf, &ns, 5, Gravity::Left);
-    let v = buf.apply(&[Splice::new(4, 8, String::new())], None).unwrap();
+    let v = buf.apply(&[Splice::new(4, 8, String::new())], None).unwrap().0;
 
     buf.replace(b"cero\nuno\n").unwrap();
     buf.undo(&[v]).unwrap();
@@ -196,8 +196,8 @@ fn map_follows_the_batches_after_a_version() {
 #[test]
 fn forget_drops_the_log_up_to_a_version() {
     let mut buf = Buffer::from_rope("hola".into());
-    let a = buf.apply(&[Splice::new(0, 0, "a".into())], None).unwrap();
-    let b = buf.apply(&[Splice::new(0, 0, "b".into())], None).unwrap();
+    let a = buf.apply(&[Splice::new(0, 0, "a".into())], None).unwrap().0;
+    let b = buf.apply(&[Splice::new(0, 0, "b".into())], None).unwrap().0;
 
     buf.forget(a);
     assert_eq!(buf.undo(&[a]).unwrap_err(), Missing::Forgotten);
@@ -213,7 +213,7 @@ fn an_empty_batch_has_no_version_and_an_undo_of_nothing_is_empty() {
 
     assert_eq!(buf.apply(&[], None), None);
 
-    let v = buf.apply(&[Splice::new(0, 4, String::new())], None).unwrap();
+    let v = buf.apply(&[Splice::new(0, 4, String::new())], None).unwrap().0;
 
     buf.apply(&[Splice::new(0, 0, "x".into())], None);
     assert_eq!(buf.undo(&[]), Ok(None));
@@ -223,8 +223,8 @@ fn an_empty_batch_has_no_version_and_an_undo_of_nothing_is_empty() {
 #[test]
 fn a_redo_past_an_undo_and_redo_of_another_step_lands_where_it_was() {
     let mut buf = Buffer::from_rope("line 0".into());
-    let hola = buf.apply(&[Splice::new(0, 0, "hola".into())], None).unwrap();
-    let enter = buf.apply(&[Splice::new(4, 4, "\n".into())], None).unwrap();
+    let hola = buf.apply(&[Splice::new(0, 0, "hola".into())], None).unwrap().0;
+    let enter = buf.apply(&[Splice::new(4, 4, "\n".into())], None).unwrap().0;
     let undone_enter = undo(&mut buf, &[enter]).unwrap();
     let undone_hola = undo(&mut buf, &[hola]).unwrap();
 
@@ -268,7 +268,7 @@ fn an_undo_tree_walked_at_random_gives_each_node_its_text() {
                     let mut versions = Vec::new();
 
                     for _ in 0..1 + rng.next(3) {
-                        versions.extend(buf.apply(&batch(&mut rng, buf.text().len(), 'x'), None));
+                        versions.extend(buf.apply(&batch(&mut rng, buf.text().len(), 'x'), None).map(|(v, _)| v));
                     }
 
                     nodes.push(Node {
@@ -335,4 +335,59 @@ fn an_undo_tree_walked_at_random_gives_each_node_its_text() {
             assert_eq!(buf.text().to_string(), nodes[at].text, "seed {seed} step {step} at node {at}");
         }
     }
+}
+
+fn replay(old: &str, now: &str, edits: &[Edit]) -> String {
+    let mut text = old.to_string();
+
+    for edit in edits {
+        let old_to = edit.from + edit.removed.len();
+
+        assert_eq!(&text[edit.from..old_to], edit.removed);
+        text.replace_range(edit.from..old_to, &now[edit.from..edit.new_to]);
+    }
+
+    text
+}
+
+#[test]
+fn the_edits_of_an_apply_an_undo_or_a_reload_take_the_old_text_to_the_new_one() {
+    let mut rng = Rng(0x2545f4914f6cdd1d);
+    let mut buf = Buffer::from_rope("hola mundo\nchau mundo\n".into());
+    let mut versions = Vec::new();
+
+    for _ in 0..2000 {
+        let old = buf.text().to_string();
+
+        let done = match rng.next(4) {
+            0 if !versions.is_empty() => buf.undo(&[versions[rng.next(versions.len())]]).unwrap(),
+            1 => {
+                let mut new = old.clone();
+
+                new.insert_str(rng.next(old.len() + 1), "r\n");
+                buf.replace(new.as_bytes()).unwrap()
+            }
+            _ => buf.apply(&batch(&mut rng, old.len(), 'x'), None),
+        };
+
+        let Some((v, edits)) = done else {
+            continue;
+        };
+
+        versions.push(v);
+        assert_eq!(replay(&old, &buf.text().to_string(), &edits), buf.text().to_string());
+    }
+}
+
+#[test]
+fn the_edits_of_a_batch_go_left_to_right_each_on_the_text_the_one_before_left() {
+    let mut buf = Buffer::from_rope("abcdef".into());
+
+    let (_, edits) = buf.apply(&[Splice::new(4, 5, "XY".into()), Splice::new(1, 1, "Z".into())], None).unwrap();
+
+    assert_eq!(
+        edits,
+        vec![Edit { from: 1, removed: String::new(), new_to: 2 }, Edit { from: 5, removed: "e".into(), new_to: 7 },]
+    );
+    assert_eq!(buf.text().to_string(), "aZbcdXYf");
 }
