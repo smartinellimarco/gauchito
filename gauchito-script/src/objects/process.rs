@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -11,7 +12,7 @@ pub(crate) struct Reading {
 }
 
 pub(crate) struct Process {
-    _child: Child,
+    pub(crate) child: RefCell<Child>,
     pub(crate) stdin: Arc<Mutex<Option<ChildStdin>>>,
     pub(crate) reading: Arc<Mutex<Reading>>,
 }
@@ -25,7 +26,7 @@ impl LuaProcess {
         let reading = Reading { stdout, pending: Vec::new() };
 
         LuaProcess(Rc::new(Process {
-            _child: child,
+            child: RefCell::new(child),
             stdin: Arc::new(Mutex::new(stdin)),
             reading: Arc::new(Mutex::new(reading)),
         }))

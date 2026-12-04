@@ -91,6 +91,7 @@ impl ScriptRuntime {
             "send" => spawn::send(self, co, &request),
             "recv" => spawn::recv(self, co, &request),
             "close" => spawn::close(self, co, &request),
+            "kill" => spawn::kill(&request),
             "walk" => walk::ask(self, co, &request),
             "search" => search::ask(self, co, &request),
             "match" => r#match::ask(self, co, &request),

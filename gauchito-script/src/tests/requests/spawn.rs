@@ -80,6 +80,19 @@ fn a_cancelled_recv_keeps_what_it_read_for_the_next_one() {
 }
 
 #[test]
+fn kill_ends_a_program_that_never_exits_and_recv_is_nil() {
+    let seen = answered(
+        "local sleeper = coroutine.yield({ 'spawn', 'sleep', '60' })
+         local ok = coroutine.yield({ 'kill', sleeper })
+         local got = coroutine.yield({ 'recv', sleeper, n = 1 })
+         local again = coroutine.yield({ 'kill', sleeper })
+         seen = tostring(ok) .. '|' .. tostring(got) .. '|' .. tostring(again)",
+    );
+
+    assert_eq!(seen, "true|nil|true");
+}
+
+#[test]
 fn two_coroutines_cant_read_the_same_program() {
     let error = failed(
         "local cat = coroutine.yield({ 'spawn', 'cat' })

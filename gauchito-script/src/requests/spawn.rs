@@ -144,3 +144,11 @@ pub(super) fn close(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> Lu
 
     Ok(None)
 }
+
+pub(super) fn kill(request: &LuaTable) -> LuaResult<Option<Answer>> {
+    let process: LuaUserDataRef<LuaProcess> = request.get(2)?;
+
+    let _ = process.0.child.borrow_mut().start_kill();
+
+    Ok(Some(Answer::Done))
+}

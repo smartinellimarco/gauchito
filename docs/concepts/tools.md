@@ -47,6 +47,7 @@ coroutine.yield({ 'close', cat })
 | `send` | writes a string, a buffer or `{ buf, from, to }` to its stdin, and answers `true` once it is all written |
 | `recv` | reads its stdout up to and with `upto`, or exactly `n` bytes; `nil` once its output ends |
 | `close` | closes its stdin, after the sends asked before it |
+| `kill` | kills it at once, for a program that doesn't exit when asked to; `recv` answers `nil` from then on |
 
 `gau` knows nothing about what the bytes mean. A protocol that sends a header with the length of
 the body is read in two steps:
@@ -61,7 +62,7 @@ what it reads. A cancelled `recv` keeps what it already read for the next one, a
 `send` still writes all of its text, so the program never gets half a message. After `close`, a
 `send` answers `nil` and `'closed'`.
 
-A spawned program is killed when `gau` quits, or once nothing holds its handle.
+A spawned program is also killed when `gau` quits, or once nothing holds its handle.
 
 ## Searching a buffer
 
