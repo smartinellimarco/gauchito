@@ -8,7 +8,7 @@ use gauchito_core::marks::Namespace;
 use gauchito_core::{Buffer, Selection, Splice};
 
 use crate::Host;
-use crate::objects::{LuaBuffer, LuaFrame, LuaMatcher, LuaNamespace, LuaSelection, LuaSplice, Text};
+use crate::objects::{LuaBuffer, LuaChannel, LuaFrame, LuaMatcher, LuaNamespace, LuaSelection, LuaSplice, Text};
 
 // The language as is; io, debug, package, load, dofile and loadfile are the host's to decide.
 const ALLOWED: &[&str] = &[
@@ -84,6 +84,9 @@ pub(crate) fn env(lua: &Lua, argv: Vec<String>, host: Rc<Host>) -> LuaResult<Lua
 
     let ns = lua.create_function(|_, ()| Ok(LuaNamespace(Namespace::new())))?;
     gauchito.set("ns", ns)?;
+
+    let chan = lua.create_function(|_, ()| Ok(LuaChannel::default()))?;
+    gauchito.set("chan", chan)?;
 
     let clipboard = lua.create_table()?;
     let getter = host.clone();

@@ -1,6 +1,7 @@
 use super::*;
 
 mod changed;
+mod channel;
 mod editorconfig;
 mod entries;
 mod grep;

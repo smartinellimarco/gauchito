@@ -1,4 +1,5 @@
 mod buffer;
+mod channel;
 mod frame;
 mod matcher;
 mod namespace;
@@ -9,6 +10,7 @@ mod text;
 mod version;
 
 pub(crate) use buffer::LuaBuffer;
+pub(crate) use channel::LuaChannel;
 pub(crate) use frame::LuaFrame;
 pub(crate) use matcher::LuaMatcher;
 pub(crate) use namespace::LuaNamespace;

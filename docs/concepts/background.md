@@ -45,6 +45,54 @@ if ev.kind == 'formatted' then ... end
 A background coroutine can also change your state directly. If it does, it has to call `show()`
 itself, since nothing tells the main loop.
 
+## Channels
+
+`post` reaches the main loop. To hand a value to any other coroutine, use a **channel**: one
+coroutine waits on it with `recv`, and any other `send`s to it.
+
+```lua
+local answers = gauchito.chan()
+
+coroutine.yield(coroutine.create(function()
+    local out = coroutine.yield({ 'run', 'git', 'status', '--short' })
+    coroutine.yield({ 'send', answers, out.stdout })
+end))
+
+local status = coroutine.yield({ 'recv', answers })
+```
+
+| Request | What |
+|---|---|
+| `send` | puts any value but `nil` in the channel and answers `true` at once; the reader gets the same value, a table as the same table |
+| `recv` | answers the oldest value, waiting for one if there is none; `nil` once the channel is closed and empty |
+| `close` | no more sends: what was sent stays to be read, and a reader waiting on an empty channel gets `nil` |
+
+A channel has no limit, so `send` never waits. Only one coroutine at a time can wait on a channel,
+as with `input`; a cancelled one leaves the next value for whoever reads after it. After `close`, a
+`send` answers `nil` and `'closed'`.
+
+The same `send`, `recv` and `close` talk to a program started with `spawn` (see
+[Tools](tools.md#talking-to-a-program)). One coroutine reads the program and sends each answer on
+the channel of whoever asked for it:
+
+```lua
+local pending = {}
+
+coroutine.yield(coroutine.create(function()
+    while true do
+        local line = coroutine.yield({ 'recv', program, upto = '\n' })
+        local id, text = line:match('^(%d+) (.*)\n$')
+        coroutine.yield({ 'send', pending[tonumber(id)], text })
+    end
+end))
+
+local function ask(id, text)
+    pending[id] = gauchito.chan()
+    coroutine.yield({ 'send', program, id .. ' ' .. text .. '\n' })
+    return coroutine.yield({ 'recv', pending[id] })
+end
+```
+
 ## When a background coroutine fails
 
 An error in a background coroutine stops only that coroutine. The main loop receives an event
@@ -52,7 +100,8 @@ An error in a background coroutine stops only that coroutine. The main loop rece
 on.
 
 A background coroutine that finishes tells nobody, and no request waits for another coroutine to
-finish. If something waits for its result, post it before returning.
+finish. If something waits for its result, post it or send it on a [channel](#channels) before
+returning.
 
 ## Cancelling
 

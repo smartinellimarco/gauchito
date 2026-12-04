@@ -28,7 +28,7 @@ path, since you already have it:
 | `'no folder'` | `write`, `mkdir`, `rename`, `copy` | the folder it goes in doesn't exist | ask again with `parents = true` |
 | `'exists'` | `mkdir`, `rename`, `copy` | something is already at the new path | ask for another name, or remove it first |
 | `'inside itself'` | `rename`, `copy` | a folder would go into itself | show it |
-| `'closed'` | `send` | its stdin was closed with `close` | a bug in the config: nothing more goes to that program |
+| `'closed'` | `send` | the program's stdin or the channel was closed with `close` | a bug in the config: nothing more goes there |
 
 Any other message comes from the system, a program, or the regex parser, and is meant to be shown
 to the user as it is.

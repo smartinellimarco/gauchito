@@ -1,6 +1,7 @@
 mod cancel;
 mod cancel_on_drop;
 mod changed;
+mod channel;
 mod editorconfig;
 mod entries;
 mod grep;
@@ -26,7 +27,7 @@ use ropey::Rope;
 use gauchito_core::disk::{self, Stamp};
 use gauchito_core::{Buffer, fuzzy};
 
-use crate::objects::{LuaBuffer, LuaProcess};
+use crate::objects::{LuaBuffer, LuaChannel, LuaProcess};
 use crate::{Event, ScriptRuntime};
 
 use stamp::LuaStamp;
@@ -47,6 +48,7 @@ pub(crate) enum Answer {
     Ran(Output),
     Process(LuaProcess),
     Received(Vec<u8>),
+    Value(LuaValue),
     Paths(Vec<String>),
     Spans(Vec<(usize, usize)>),
     Matches(Vec<fuzzy::Hit>, usize),
@@ -88,8 +90,11 @@ impl ScriptRuntime {
             "changed" => changed::ask(self, co, &request),
             "run" => run::ask(self, co, &request),
             "spawn" => spawn::spawn(&request),
+            "send" if on_channel(&request)? => channel::send(self, &request),
             "send" => spawn::send(self, co, &request),
+            "recv" if on_channel(&request)? => channel::recv(co, &request),
             "recv" => spawn::recv(self, co, &request),
+            "close" if on_channel(&request)? => channel::close(self, &request),
             "close" => spawn::close(self, co, &request),
             "kill" => spawn::kill(&request),
             "walk" => walk::ask(self, co, &request),
@@ -98,6 +103,15 @@ impl ScriptRuntime {
             "grep" => grep::ask(self, co, &request),
             _ => Err(LuaError::runtime(format!("unknown request: {name}"))),
         }
+    }
+}
+
+fn on_channel(request: &LuaTable) -> LuaResult<bool> {
+    let target: LuaValue = request.get(2)?;
+
+    match target {
+        LuaValue::UserData(target) => Ok(target.is::<LuaChannel>()),
+        _ => Ok(false),
     }
 }
 
@@ -117,6 +131,7 @@ impl Answer {
             Answer::Ran(output) => run::output_table(lua, output)?.into_lua_multi(lua),
             Answer::Process(process) => process.into_lua_multi(lua),
             Answer::Received(bytes) => lua.create_string(&bytes)?.into_lua_multi(lua),
+            Answer::Value(value) => value.into_lua_multi(lua),
             Answer::Paths(paths) => paths.into_lua_multi(lua),
             Answer::Spans(spans) => search::spans_table(lua, spans)?.into_lua_multi(lua),
             Answer::Matches(hits, total) => (r#match::hits_table(lua, hits)?, total).into_lua_multi(lua),

@@ -715,6 +715,42 @@ function Frame:draw() end
 --- A program started with `spawn`. Opaque.
 ---@class gauchito.Process
 
+--- Sends `value`, any Lua value but nil, to a channel, and answers true at once: a channel holds
+--- what nobody read yet, with no limit. The reader gets the same value, a table as the same table.
+--- Answers nil and `closed` after `close`.
+---
+--- Errors: `send: nothing to send`.
+---@class gauchito.ChannelSendRequest
+---@field [1] "send"
+---@field [2] gauchito.Channel
+---@field [3] any
+
+--- Answers the oldest value sent to a channel, waiting for one if there is none. Answers nil once
+--- the channel is closed and empty. Only one coroutine at a time can wait on a channel; a cancelled
+--- one leaves the next value for whoever reads after it.
+---
+--- Errors: `recv: another coroutine is reading`.
+---
+--- ```lua
+--- local answers = gauchito.chan()
+--- coroutine.yield(coroutine.create(function()
+---     coroutine.yield({ 'send', answers, { ok = true } })
+--- end))
+--- local answer = coroutine.yield({ 'recv', answers })
+--- ```
+---@class gauchito.ChannelRecvRequest
+---@field [1] "recv"
+---@field [2] gauchito.Channel
+
+--- Closes a channel and answers true. What was sent before stays to be read; a reader waiting on an
+--- empty channel gets nil.
+---@class gauchito.ChannelCloseRequest
+---@field [1] "close"
+---@field [2] gauchito.Channel
+
+--- A queue between coroutines, made with `gauchito.chan()`. Opaque.
+---@class gauchito.Channel
+
 --- Answers the paths under `dir`, relative to it, siblings sorted by name, and a folder ends in
 --- `/`. Every entry shows unless an option leaves it out: `ignore` applies ignore files
 --- (`.gitignore` in a repo, `.ignore` anywhere, git's global and exclude files), `skip_hidden` drops
@@ -792,7 +828,7 @@ function Frame:draw() end
 ---
 --- Errors: `unknown request: ...`, for a misspelled name, a table with no name, or a function from
 --- `coroutine.wrap`.
----@alias gauchito.Request gauchito.InputRequest | gauchito.PostRequest | gauchito.CancelRequest | gauchito.SuspendRequest | gauchito.SleepRequest | gauchito.ReadRequest | gauchito.WriteRequest | gauchito.StatRequest | gauchito.MkdirRequest | gauchito.RenameRequest | gauchito.CopyRequest | gauchito.RemoveRequest | gauchito.EditorconfigRequest | gauchito.ChangedRequest | gauchito.RunRequest | gauchito.SpawnRequest | gauchito.SendRequest | gauchito.RecvRequest | gauchito.CloseRequest | gauchito.KillRequest | gauchito.WalkRequest | gauchito.SearchRequest | gauchito.MatchRequest | gauchito.GrepRequest | thread
+---@alias gauchito.Request gauchito.InputRequest | gauchito.PostRequest | gauchito.CancelRequest | gauchito.SuspendRequest | gauchito.SleepRequest | gauchito.ReadRequest | gauchito.WriteRequest | gauchito.StatRequest | gauchito.MkdirRequest | gauchito.RenameRequest | gauchito.CopyRequest | gauchito.RemoveRequest | gauchito.EditorconfigRequest | gauchito.ChangedRequest | gauchito.RunRequest | gauchito.SpawnRequest | gauchito.SendRequest | gauchito.RecvRequest | gauchito.CloseRequest | gauchito.KillRequest | gauchito.ChannelSendRequest | gauchito.ChannelRecvRequest | gauchito.ChannelCloseRequest | gauchito.WalkRequest | gauchito.SearchRequest | gauchito.MatchRequest | gauchito.GrepRequest | thread
 
 --- The editor's API. The config sees this, Lua's string, table, utf8, math and coroutine, os.time,
 --- os.clock and os.date, and the base functions except print, warn, load, loadfile, dofile and
@@ -870,6 +906,10 @@ function gauchito.buf.new(bytes) end
 --- A new namespace for marks.
 ---@return gauchito.Namespace
 function gauchito.ns() end
+
+--- A new channel, for one coroutine to wait on what others send it.
+---@return gauchito.Channel
+function gauchito.chan() end
 
 --- Makes selections.
 gauchito.selection = {}
