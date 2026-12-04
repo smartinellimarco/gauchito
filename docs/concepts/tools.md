@@ -29,6 +29,40 @@ coroutine.yield({ 'run', 'sh', '-c', 'git diff | wc -l' })
 
 Programs you start are killed when `gau` quits.
 
+## Talking to a program
+
+`run` waits for the program to exit. A language server, a REPL or anything that answers while it
+keeps running is started with `spawn`, which answers its handle at once:
+
+```lua
+local cat = coroutine.yield({ 'spawn', 'cat', stderr = '/tmp/cat.log' })
+coroutine.yield({ 'send', cat, 'hola\n' })
+local line = coroutine.yield({ 'recv', cat, upto = '\n' })   -- 'hola\n'
+coroutine.yield({ 'close', cat })
+```
+
+| Request | What |
+|---|---|
+| `spawn` | the program and its arguments, as in `run`; `cwd` as in `run`; `stderr`, optional, a file its stderr goes to the end of, nowhere without it |
+| `send` | writes a string, a buffer or `{ buf, from, to }` to its stdin, and answers `true` once it is all written |
+| `recv` | reads its stdout up to and with `upto`, or exactly `n` bytes; `nil` once its output ends |
+| `close` | closes its stdin, after the sends asked before it |
+
+`gau` knows nothing about what the bytes mean. A protocol that sends a header with the length of
+the body is read in two steps:
+
+```lua
+local header = coroutine.yield({ 'recv', server, upto = '\r\n\r\n' })
+local body = coroutine.yield({ 'recv', server, n = tonumber(header:match('Content%-Length: (%d+)')) })
+```
+
+Only one coroutine at a time can `recv` from a program, so one coroutine reads it and passes on
+what it reads. A cancelled `recv` keeps what it already read for the next one, and a cancelled
+`send` still writes all of its text, so the program never gets half a message. After `close`, a
+`send` answers `nil` and `'closed'`.
+
+A spawned program is killed when `gau` quits, or once nothing holds its handle.
+
 ## Searching a buffer
 
 ```lua

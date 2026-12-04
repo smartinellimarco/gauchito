@@ -11,6 +11,7 @@ mod read;
 mod run;
 mod search;
 mod sleep;
+mod spawn;
 mod stamp;
 mod stat;
 mod suspend;
@@ -25,7 +26,7 @@ use ropey::Rope;
 use gauchito_core::disk::{self, Stamp};
 use gauchito_core::{Buffer, fuzzy};
 
-use crate::objects::LuaBuffer;
+use crate::objects::{LuaBuffer, LuaProcess};
 use crate::{Event, ScriptRuntime};
 
 use stamp::LuaStamp;
@@ -44,6 +45,8 @@ pub(crate) enum Answer {
     // None: the file isn't there.
     Stamp(Option<Stamp>),
     Ran(Output),
+    Process(LuaProcess),
+    Received(Vec<u8>),
     Paths(Vec<String>),
     Spans(Vec<(usize, usize)>),
     Matches(Vec<fuzzy::Hit>, usize),
@@ -84,6 +87,10 @@ impl ScriptRuntime {
             "editorconfig" => editorconfig::ask(self, co, &request),
             "changed" => changed::ask(self, co, &request),
             "run" => run::ask(self, co, &request),
+            "spawn" => spawn::spawn(&request),
+            "send" => spawn::send(self, co, &request),
+            "recv" => spawn::recv(self, co, &request),
+            "close" => spawn::close(self, co, &request),
             "walk" => walk::ask(self, co, &request),
             "search" => search::ask(self, co, &request),
             "match" => r#match::ask(self, co, &request),
@@ -107,6 +114,8 @@ impl Answer {
             }
             Answer::Stamp(stamp) => stamp::value(lua, stamp)?.into_lua_multi(lua),
             Answer::Ran(output) => run::output_table(lua, output)?.into_lua_multi(lua),
+            Answer::Process(process) => process.into_lua_multi(lua),
+            Answer::Received(bytes) => lua.create_string(&bytes)?.into_lua_multi(lua),
             Answer::Paths(paths) => paths.into_lua_multi(lua),
             Answer::Spans(spans) => search::spans_table(lua, spans)?.into_lua_multi(lua),
             Answer::Matches(hits, total) => (r#match::hits_table(lua, hits)?, total).into_lua_multi(lua),

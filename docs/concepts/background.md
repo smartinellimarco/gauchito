@@ -57,8 +57,10 @@ finish. If something waits for its result, post it before returning.
 ## Cancelling
 
 `coroutine.yield({ 'cancel', co })` stops a background coroutine: whatever it waits on is
-abandoned, a program it started is killed, and the coroutine is closed. A write it started still
-finishes, so no file is left half written.
+abandoned, a program it waits on with `run` is killed, and the coroutine is closed. A write it
+started still finishes, so no file is left half written, and so does a `send`, so no program gets
+half a message. A program started with `spawn` lives as long as its handle, whatever coroutine
+started it.
 
 Use this instead of Lua's `coroutine.close`: `gau` doesn't hear about that one, and the work it
 was waiting on would go on. A coroutine can't cancel itself, and cancelling the main function

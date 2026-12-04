@@ -10,6 +10,7 @@ mod r#match;
 mod read;
 mod run;
 mod search;
+mod spawn;
 mod stat;
 mod suspend;
 mod walk;

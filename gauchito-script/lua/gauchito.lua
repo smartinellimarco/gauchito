@@ -660,6 +660,55 @@ function Frame:draw() end
 ---@field input? gauchito.Text
 ---@field cwd? string
 
+--- Starts a program that keeps running, with no shell in between, and answers its handle at once.
+--- Talk to it with `send`, `recv` and `close`. Its stderr goes to the end of the file `stderr`
+--- names, or nowhere. It dies with gau, or once nothing holds its handle. A program that can't
+--- start, or a `stderr` that can't be opened, answers nil and the system's message.
+---
+--- Errors: `spawn: no program to run`.
+---
+--- ```lua
+--- local server = coroutine.yield({ 'spawn', 'rust-analyzer', stderr = '/tmp/ra.log' })
+--- ```
+---@class gauchito.SpawnRequest
+---@field [1] "spawn"
+---@field [2] string program, then its arguments
+---@field cwd? string
+---@field stderr? string path
+
+--- Writes `text` to a spawned program's stdin and answers true once it is all written. A send runs
+--- to the end even if its coroutine is cancelled, so the program never gets half of one, and sends
+--- reach it in the order they were asked. Answers nil and `closed` after `close`, or the system's
+--- message when the program is gone.
+---@class gauchito.SendRequest
+---@field [1] "send"
+---@field [2] gauchito.Process
+---@field [3] gauchito.Text
+
+--- Reads a spawned program's stdout: up to and with `upto`, or exactly `n` bytes. Answers nil once
+--- the output ends first, and what came of an unfinished answer is lost. A cancelled `recv` keeps
+--- what it read for the next one. Only one coroutine at a time can read a program.
+---
+--- Errors: `recv: either a non empty upto or n`; `recv: another coroutine is reading`.
+---
+--- ```lua
+--- local header = coroutine.yield({ 'recv', server, upto = '\r\n\r\n' })
+--- local body = coroutine.yield({ 'recv', server, n = tonumber(header:match('Content%-Length: (%d+)')) })
+--- ```
+---@class gauchito.RecvRequest
+---@field [1] "recv"
+---@field [2] gauchito.Process
+---@field upto? string
+---@field n? integer
+
+--- Closes a spawned program's stdin once the sends asked before it are written, and answers true.
+---@class gauchito.CloseRequest
+---@field [1] "close"
+---@field [2] gauchito.Process
+
+--- A program started with `spawn`. Opaque.
+---@class gauchito.Process
+
 --- Answers the paths under `dir`, relative to it, siblings sorted by name, and a folder ends in
 --- `/`. Every entry shows unless an option leaves it out: `ignore` applies ignore files
 --- (`.gitignore` in a repo, `.ignore` anywhere, git's global and exclude files), `skip_hidden` drops
@@ -737,7 +786,7 @@ function Frame:draw() end
 ---
 --- Errors: `unknown request: ...`, for a misspelled name, a table with no name, or a function from
 --- `coroutine.wrap`.
----@alias gauchito.Request gauchito.InputRequest | gauchito.PostRequest | gauchito.CancelRequest | gauchito.SuspendRequest | gauchito.SleepRequest | gauchito.ReadRequest | gauchito.WriteRequest | gauchito.StatRequest | gauchito.MkdirRequest | gauchito.RenameRequest | gauchito.CopyRequest | gauchito.RemoveRequest | gauchito.EditorconfigRequest | gauchito.ChangedRequest | gauchito.RunRequest | gauchito.WalkRequest | gauchito.SearchRequest | gauchito.MatchRequest | gauchito.GrepRequest | thread
+---@alias gauchito.Request gauchito.InputRequest | gauchito.PostRequest | gauchito.CancelRequest | gauchito.SuspendRequest | gauchito.SleepRequest | gauchito.ReadRequest | gauchito.WriteRequest | gauchito.StatRequest | gauchito.MkdirRequest | gauchito.RenameRequest | gauchito.CopyRequest | gauchito.RemoveRequest | gauchito.EditorconfigRequest | gauchito.ChangedRequest | gauchito.RunRequest | gauchito.SpawnRequest | gauchito.SendRequest | gauchito.RecvRequest | gauchito.CloseRequest | gauchito.WalkRequest | gauchito.SearchRequest | gauchito.MatchRequest | gauchito.GrepRequest | thread
 
 --- The editor's API. The config sees this, Lua's string, table, utf8, math and coroutine, os.time,
 --- os.clock and os.date, and the base functions except print, warn, load, loadfile, dofile and
