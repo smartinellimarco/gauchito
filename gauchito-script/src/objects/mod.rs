@@ -8,6 +8,7 @@ mod selection;
 mod splice;
 mod text;
 mod version;
+mod watch;
 
 pub(crate) use buffer::LuaBuffer;
 pub(crate) use channel::LuaChannel;
@@ -19,3 +20,4 @@ pub(crate) use selection::LuaSelection;
 pub(crate) use splice::LuaSplice;
 pub(crate) use text::Text;
 pub(crate) use version::LuaVersion;
+pub(crate) use watch::LuaWatch;

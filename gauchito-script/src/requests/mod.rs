@@ -17,6 +17,7 @@ mod stamp;
 mod stat;
 mod suspend;
 mod walk;
+mod watch;
 mod write;
 
 use std::process::Output;
@@ -27,7 +28,7 @@ use ropey::Rope;
 use gauchito_core::disk::{self, Stamp};
 use gauchito_core::{Buffer, fuzzy};
 
-use crate::objects::{LuaBuffer, LuaChannel, LuaProcess};
+use crate::objects::{LuaBuffer, LuaChannel, LuaProcess, LuaWatch};
 use crate::{Event, ScriptRuntime};
 
 use stamp::LuaStamp;
@@ -49,6 +50,8 @@ pub(crate) enum Answer {
     Process(LuaProcess),
     Received(Vec<u8>),
     Value(LuaValue),
+    Watch(LuaWatch),
+    Changes(Vec<(std::path::PathBuf, disk::Change)>),
     Paths(Vec<String>),
     Spans(Vec<(usize, usize)>),
     Matches(Vec<fuzzy::Hit>, usize),
@@ -93,10 +96,13 @@ impl ScriptRuntime {
             "send" if on_channel(&request)? => channel::send(self, &request),
             "send" => spawn::send(self, co, &request),
             "recv" if on_channel(&request)? => channel::recv(co, &request),
+            "recv" if on_watch(&request)? => watch::recv(self, co, &request),
             "recv" => spawn::recv(self, co, &request),
             "close" if on_channel(&request)? => channel::close(self, &request),
+            "close" if on_watch(&request)? => watch::close(&request),
             "close" => spawn::close(self, co, &request),
             "kill" => spawn::kill(&request),
+            "watch" => watch::watch(&request),
             "walk" => walk::ask(self, co, &request),
             "search" => search::ask(self, co, &request),
             "match" => r#match::ask(self, co, &request),
@@ -111,6 +117,15 @@ fn on_channel(request: &LuaTable) -> LuaResult<bool> {
 
     match target {
         LuaValue::UserData(target) => Ok(target.is::<LuaChannel>()),
+        _ => Ok(false),
+    }
+}
+
+fn on_watch(request: &LuaTable) -> LuaResult<bool> {
+    let target: LuaValue = request.get(2)?;
+
+    match target {
+        LuaValue::UserData(target) => Ok(target.is::<LuaWatch>()),
         _ => Ok(false),
     }
 }
@@ -132,6 +147,8 @@ impl Answer {
             Answer::Process(process) => process.into_lua_multi(lua),
             Answer::Received(bytes) => lua.create_string(&bytes)?.into_lua_multi(lua),
             Answer::Value(value) => value.into_lua_multi(lua),
+            Answer::Watch(watch) => watch.into_lua_multi(lua),
+            Answer::Changes(batch) => watch::changes_table(lua, batch)?.into_lua_multi(lua),
             Answer::Paths(paths) => paths.into_lua_multi(lua),
             Answer::Spans(spans) => search::spans_table(lua, spans)?.into_lua_multi(lua),
             Answer::Matches(hits, total) => (r#match::hits_table(lua, hits)?, total).into_lua_multi(lua),

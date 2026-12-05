@@ -15,6 +15,7 @@ mod spawn;
 mod stat;
 mod suspend;
 mod walk;
+mod watch;
 mod write;
 
 fn answered(source: &str) -> String {

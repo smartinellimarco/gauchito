@@ -19,9 +19,9 @@ path, since you already have it:
 
 | Message | From | Means | What a config usually does |
 |---|---|---|---|
-| `'missing'` | `read`, `walk`, `rename`, `copy`, `remove` | nothing exists at that path | treat it as a new file, or an empty list |
+| `'missing'` | `read`, `walk`, `watch`, `rename`, `copy`, `remove` | nothing exists at that path | treat it as a new file, or an empty list |
 | `'is not a file'` | `read` | the path is a folder or something else | show it |
-| `'is not a folder'` | `walk` | the path is a file | show it |
+| `'is not a folder'` | `walk`, `watch` | the path is a file | show it |
 | `'not utf-8'` | `read` with `buffer = true`, `gauchito.buf.new`, `buf:replace`, `gauchito.clipboard.set` | the bytes aren't UTF-8 text | show it; the buffer is unchanged |
 | `'changed on disk'` | `write` | the file isn't what `expected` said; with `expected = false`, a file appeared | reload, ask the user, or write with `force = true` |
 | `'read only'` | `write` | no permission to write it | show it |

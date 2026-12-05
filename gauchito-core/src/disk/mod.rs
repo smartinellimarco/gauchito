@@ -15,7 +15,7 @@ pub use read::{locate, read, resolve};
 pub use save::{make_folder, save};
 pub use stamp::{Stamp, stamp};
 pub use walk::{Filter, walk};
-pub use watch::Watcher;
+pub use watch::{Change, TreeWatcher, Watcher};
 
 #[cfg(test)]
 mod tests;

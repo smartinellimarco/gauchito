@@ -112,6 +112,32 @@ Waiting on `changed` in the main loop would block keys, so it runs in a backgrou
 [External file changes](../recipes/external-changes.md)). It tells you of a change with no key in
 between; `stat` only when you ask.
 
+### Watching a whole folder
+
+`changed` says that a file or a folder changed, not what changed inside it. To hear of every file
+created, changed or removed under a folder and its subfolders, as a language server asks for,
+`watch` it:
+
+```lua
+local w = coroutine.yield({ 'watch', gauchito.cwd, exclude = { '.git', 'target' } })
+
+while true do
+    local changes = coroutine.yield({ 'recv', w })   -- { { path = '/abs/src/a.rs', kind = 'created' }, ... }
+    if not changes then break end
+end
+```
+
+| Request | What |
+|---|---|
+| `watch` | starts watching `dir` and answers a handle at once; `exclude` leaves out every path with a part of that name |
+| `recv` | answers the changes since the last `recv`, in order, waiting for the first: each `{ path, kind }`, `kind` being `'created'`, `'changed'` or `'removed'`; `nil` after `close` |
+| `close` | stops watching |
+
+A rename is its old path removed and its new one created. Your own writes show too: a save is
+several changes, the backup and the new file among them. Paths are absolute, as the system names
+them, so `/tmp` may come as `/private/tmp`. As with a program, only one coroutine at a time can
+`recv` from a watch, and the watch stops once nothing holds its handle.
+
 ## Making, moving and removing
 
 ```lua

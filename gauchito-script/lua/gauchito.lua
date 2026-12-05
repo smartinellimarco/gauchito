@@ -762,6 +762,40 @@ function Frame:draw() end
 --- A queue between coroutines, made with `gauchito.chan()`. Opaque.
 ---@class gauchito.Channel
 
+--- Watches `dir` and every folder under it, and answers a handle at once; read what changed with
+--- `recv`. A path with a part named in `exclude`, like `.git` or `target`, is left out. Fails with
+--- `missing`, `is not a folder`, or the system's message.
+---
+--- ```lua
+--- local w = coroutine.yield({ 'watch', gauchito.cwd, exclude = { '.git', 'target' } })
+--- ```
+---@class gauchito.WatchRequest
+---@field [1] "watch"
+---@field [2] string dir
+---@field exclude? string[] names
+
+--- Answers what changed under a watched folder since the last `recv`, waiting for the first change,
+--- in the order they happened; nil after `close`. A rename is its old path removed and its new one
+--- created. Writes of your own show too. Only one coroutine at a time can read a watch.
+---
+--- Errors: `recv: another coroutine is reading`.
+---@class gauchito.WatchRecvRequest
+---@field [1] "recv"
+---@field [2] gauchito.Watch
+
+--- Stops watching, and answers true; a `recv` waiting on it answers nil.
+---@class gauchito.WatchCloseRequest
+---@field [1] "close"
+---@field [2] gauchito.Watch
+
+--- One change under a watched folder.
+---@class gauchito.Change
+---@field path string absolute, as the system names it
+---@field kind "created" | "changed" | "removed"
+
+--- A folder watched with `watch`. Opaque.
+---@class gauchito.Watch
+
 --- Answers the paths under `dir`, relative to it, siblings sorted by name, and a folder ends in
 --- `/`. Every entry shows unless an option leaves it out: `ignore` applies ignore files
 --- (`.gitignore` in a repo, `.ignore` anywhere, git's global and exclude files), `skip_hidden` drops
@@ -839,7 +873,7 @@ function Frame:draw() end
 ---
 --- Errors: `unknown request: ...`, for a misspelled name, a table with no name, or a function from
 --- `coroutine.wrap`.
----@alias gauchito.Request gauchito.InputRequest | gauchito.PostRequest | gauchito.CancelRequest | gauchito.SuspendRequest | gauchito.SleepRequest | gauchito.ReadRequest | gauchito.WriteRequest | gauchito.StatRequest | gauchito.MkdirRequest | gauchito.RenameRequest | gauchito.CopyRequest | gauchito.RemoveRequest | gauchito.EditorconfigRequest | gauchito.ChangedRequest | gauchito.RunRequest | gauchito.SpawnRequest | gauchito.SendRequest | gauchito.RecvRequest | gauchito.CloseRequest | gauchito.KillRequest | gauchito.ChannelSendRequest | gauchito.ChannelRecvRequest | gauchito.ChannelCloseRequest | gauchito.WalkRequest | gauchito.SearchRequest | gauchito.MatchRequest | gauchito.GrepRequest | thread
+---@alias gauchito.Request gauchito.InputRequest | gauchito.PostRequest | gauchito.CancelRequest | gauchito.SuspendRequest | gauchito.SleepRequest | gauchito.ReadRequest | gauchito.WriteRequest | gauchito.StatRequest | gauchito.MkdirRequest | gauchito.RenameRequest | gauchito.CopyRequest | gauchito.RemoveRequest | gauchito.EditorconfigRequest | gauchito.ChangedRequest | gauchito.RunRequest | gauchito.SpawnRequest | gauchito.SendRequest | gauchito.RecvRequest | gauchito.CloseRequest | gauchito.KillRequest | gauchito.ChannelSendRequest | gauchito.ChannelRecvRequest | gauchito.ChannelCloseRequest | gauchito.WatchRequest | gauchito.WatchRecvRequest | gauchito.WatchCloseRequest | gauchito.WalkRequest | gauchito.SearchRequest | gauchito.MatchRequest | gauchito.GrepRequest | thread
 
 --- The editor's API. The config sees this, Lua's string, table, utf8, math and coroutine, os.time,
 --- os.clock and os.date, and the base functions except print, warn, load, loadfile, dofile and

@@ -48,3 +48,64 @@ impl Watcher {
         self.counts.values().sum()
     }
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Change {
+    Created,
+    Changed,
+    Removed,
+}
+
+pub struct TreeWatcher {
+    _inner: notify::RecommendedWatcher,
+}
+
+impl TreeWatcher {
+    pub fn new(
+        dir: &Path,
+        exclude: Vec<String>,
+        on_change: impl Fn(PathBuf, Change) + Send + 'static,
+    ) -> anyhow::Result<TreeWatcher> {
+        let mut inner = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+            let Ok(event) = event else {
+                return;
+            };
+
+            for path in event.paths {
+                let excluded =
+                    path.components().any(|part| exclude.iter().any(|name| part.as_os_str() == name.as_str()));
+
+                if excluded {
+                    continue;
+                }
+
+                if let Some(change) = change_of(&event.kind, &path) {
+                    on_change(path, change);
+                }
+            }
+        })?;
+
+        inner.watch(dir, notify::RecursiveMode::Recursive)?;
+
+        Ok(TreeWatcher { _inner: inner })
+    }
+}
+
+fn change_of(kind: &notify::EventKind, path: &Path) -> Option<Change> {
+    use notify::EventKind;
+    use notify::event::ModifyKind;
+
+    match kind {
+        EventKind::Create(_) => Some(Change::Created),
+        EventKind::Remove(_) => Some(Change::Removed),
+        EventKind::Modify(ModifyKind::Name(_)) => {
+            if path.exists() {
+                return Some(Change::Created);
+            }
+
+            Some(Change::Removed)
+        }
+        EventKind::Modify(_) | EventKind::Any | EventKind::Other => Some(Change::Changed),
+        EventKind::Access(_) => None,
+    }
+}
