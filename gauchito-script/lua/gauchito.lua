@@ -865,6 +865,12 @@ function gauchito.mouse(on) end
 ---@type string
 gauchito.cwd = nil
 
+--- Where gau's files go, absolute. `config` holds `init.lua`; `state` and `cache` are
+--- `$XDG_STATE_HOME/gauchito` and `$XDG_CACHE_HOME/gauchito`, or `~/.local/state/gauchito` and
+--- `~/.cache/gauchito`. gau makes none of them: `mkdir` with `parents = true` before writing there.
+---@type { home: string, config: string, state: string, cache: string }
+gauchito.dirs = nil
+
 --- The system clipboard, one for the whole run. On X11 and Wayland the text stays available while
 --- gau runs, and after it only if a clipboard manager took it.
 gauchito.clipboard = {}

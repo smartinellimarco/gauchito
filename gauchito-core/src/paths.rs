@@ -19,3 +19,22 @@ pub fn config_dir() -> PathBuf {
 pub fn init_file() -> PathBuf {
     config_dir().join("init.lua")
 }
+
+pub fn home_dir() -> PathBuf {
+    dirs::home_dir().expect("no home directory")
+}
+
+pub fn state_dir() -> PathBuf {
+    xdg("XDG_STATE_HOME", ".local/state")
+}
+
+pub fn cache_dir() -> PathBuf {
+    xdg("XDG_CACHE_HOME", ".cache")
+}
+
+fn xdg(var: &str, under_home: &str) -> PathBuf {
+    match std::env::var_os(var) {
+        Some(dir) => PathBuf::from(dir).join("gauchito"),
+        None => home_dir().join(under_home).join("gauchito"),
+    }
+}

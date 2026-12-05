@@ -132,6 +132,23 @@ true` makes the missing folders on the way, as for `write`.
 Each takes the same lock as a write, on the folder of every path it touches, so a rename never
 lands in the middle of a save. Like a write, one that started finishes even if `gau` quits.
 
+## Where gau keeps its files
+
+`gauchito.dirs` holds the folders a config writes its own files to, all absolute:
+
+| Field | What |
+|---|---|
+| `home` | the user's home |
+| `config` | where `init.lua` is |
+| `state` | `$XDG_STATE_HOME/gauchito`, or `~/.local/state/gauchito`: logs, history, what should survive a restart |
+| `cache` | `$XDG_CACHE_HOME/gauchito`, or `~/.cache/gauchito`: what can be made again |
+
+`gau` makes none of them. Make the one you use before writing to it:
+
+```lua
+coroutine.yield({ 'mkdir', gauchito.dirs.state, parents = true })
+```
+
 ## File locking
 
 Each read and write holds a lock on the file's folder while it touches the disk, so reads and writes

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use mlua::prelude::*;
 
 use gauchito_core::marks::Namespace;
-use gauchito_core::{Buffer, Selection, Splice};
+use gauchito_core::{Buffer, Selection, Splice, paths};
 
 use crate::Host;
 use crate::objects::{LuaBuffer, LuaChannel, LuaFrame, LuaMatcher, LuaNamespace, LuaSelection, LuaSplice, Text};
@@ -46,6 +46,13 @@ pub(crate) fn env(lua: &Lua, argv: Vec<String>, host: Rc<Host>) -> LuaResult<Lua
     gauchito.set("argv", argv)?;
     let cwd = std::env::current_dir()?;
     gauchito.set("cwd", cwd.to_string_lossy().into_owned())?;
+
+    let dirs = lua.create_table()?;
+    dirs.set("home", paths::home_dir().to_string_lossy().into_owned())?;
+    dirs.set("config", paths::config_dir().to_string_lossy().into_owned())?;
+    dirs.set("state", paths::state_dir().to_string_lossy().into_owned())?;
+    dirs.set("cache", paths::cache_dir().to_string_lossy().into_owned())?;
+    gauchito.set("dirs", dirs)?;
 
     let buf = lua.create_table()?;
     let new_buf = lua.create_function(|_, bytes: Option<LuaString>| {

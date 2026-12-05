@@ -131,3 +131,18 @@ fn json_that_doesnt_parse_is_nil_and_a_message_and_a_function_cant_be_encoded() 
     assert!(failed.starts_with("nil|EOF while parsing"), "{failed}");
     assert!(error.unwrap_err().to_string().contains("json.encode: "));
 }
+
+#[test]
+fn dirs_are_where_gau_keeps_its_files() {
+    let (rt, _keys) = runtime(vec![]);
+
+    let home: String = eval(&rt, "return gauchito.dirs.home");
+    let config: String = eval(&rt, "return gauchito.dirs.config");
+    let state: String = eval(&rt, "return gauchito.dirs.state");
+    let cache: String = eval(&rt, "return gauchito.dirs.cache");
+
+    assert_eq!(home, gauchito_core::paths::home_dir().to_string_lossy());
+    assert_eq!(config, gauchito_core::paths::config_dir().to_string_lossy());
+    assert!(state.ends_with("/gauchito"), "{state}");
+    assert!(cache.ends_with("/gauchito"), "{cache}");
+}
