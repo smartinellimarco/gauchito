@@ -928,6 +928,29 @@ function gauchito.ns() end
 ---@return gauchito.Channel
 function gauchito.chan() end
 
+gauchito.toml = {}
+
+--- Arrays come marked as `gauchito.json.decode` marks them. Text that doesn't parse answers nil
+--- and the parser's message.
+---@param text string
+---@return table?
+---@return string? err
+function gauchito.toml.decode(text) end
+
+--- Helix's languages.toml as `gauchito.toml.decode` reads it, a new table on each call (about
+--- 3 ms). `gau` carries a copy pinned to one Helix commit, under the MPL-2.0; the header of
+--- `gauchito-script/languages.toml` says which. `gau` applies none of it.
+---@return { language: table[], ["language-server"]: table<string, table>, grammar: table[] }
+function gauchito.languages() end
+
+--- Whether `path` matches the glob `pattern`, as Helix's `file-types` globs match: `*` crosses `/`.
+---
+--- Errors: `glob: ...` for a pattern that doesn't parse.
+---@param pattern string
+---@param path string
+---@return boolean
+function gauchito.glob(pattern, path) end
+
 gauchito.json = {}
 
 --- Stands for JSON's null, which nil can't be inside a table. `decode` gives it, `encode` takes it.

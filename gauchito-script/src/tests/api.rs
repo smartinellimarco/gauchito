@@ -146,3 +146,50 @@ fn dirs_are_where_gau_keeps_its_files() {
     assert!(state.ends_with("/gauchito"), "{state}");
     assert!(cache.ends_with("/gauchito"), "{cache}");
 }
+
+#[test]
+fn languages_is_helix_s_table_as_its_toml_says_it() {
+    let (rt, _keys) = runtime(vec![]);
+    let seen: String = eval(
+        &rt,
+        r#"
+            local t = gauchito.languages()
+            local rust
+            for _, language in ipairs(t.language) do
+                if language.name == 'rust' then rust = language end
+            end
+            return table.concat({
+                rust['file-types'][1],
+                rust['language-servers'][1],
+                rust.roots[1],
+                t['language-server']['rust-analyzer'].command,
+                tostring(#t.language > 300),
+            }, '|')
+        "#,
+    );
+
+    assert_eq!(seen, "rs|rust-analyzer|Cargo.toml|rust-analyzer|true");
+}
+
+#[test]
+fn toml_decode_reads_a_config_and_a_bad_one_is_nil_and_a_message() {
+    let (rt, _keys) = runtime(vec![]);
+
+    let check: String = eval(
+        &rt,
+        "return gauchito.toml.decode('[language-server.rust-analyzer.config]\\ncheck.command = \"clippy\"')['language-server']['rust-analyzer'].config.check.command",
+    );
+    let failed: String = eval(&rt, "local v, err = gauchito.toml.decode('a = ') return tostring(v) .. '|' .. err");
+
+    assert_eq!(check, "clippy");
+    assert!(failed.starts_with("nil|"), "{failed}");
+}
+
+#[test]
+fn glob_matches_a_path_as_helix_s_file_types_globs_do() {
+    let (rt, _keys) = runtime(vec![]);
+
+    assert!(eval::<bool>(&rt, "return gauchito.glob('*SConstruct', 'src/SConstruct')"));
+    assert!(eval::<bool>(&rt, "return gauchito.glob('.python_history', '.python_history')"));
+    assert!(!eval::<bool>(&rt, "return gauchito.glob('*.rs', 'main.py')"));
+}

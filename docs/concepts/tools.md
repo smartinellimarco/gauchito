@@ -83,6 +83,35 @@ Two things a Lua table can't say have a mark of their own:
 
 `decode` marks every array it makes, so what it gives encodes back to the same JSON.
 
+## TOML
+
+`gauchito.toml.decode` turns TOML text into a table, as `gauchito.json.decode` does with JSON, and
+answers `nil` and the parser's message when it doesn't parse. Arrays come marked as with JSON.
+
+## Languages
+
+`gauchito.languages()` answers Helix's `languages.toml` as a table, the way
+`gauchito.toml.decode` reads it: `language` is the list of languages, each with its `file-types`,
+`roots`, `comment-token`, `indent`, `language-servers` and the rest, and `language-server` holds
+each server's `command`, `args` and `config`. It is the table the editors' community keeps; `gau`
+carries a copy pinned to one Helix commit, and the header of `gauchito-script/languages.toml` says
+which. Each call reads it again, about 3 ms, so keep the table.
+
+`gau` applies none of it. Which language a file is, which server runs for it and what overrides
+what are the config's. Some file types are globs; `gauchito.glob(pattern, path)` says whether a
+path matches one, the way Helix matches them:
+
+```lua
+gauchito.glob('*SConstruct', 'src/SConstruct')   -- true
+```
+
+To layer the user's own Helix file on top, read it and decode it:
+
+```lua
+local bytes = coroutine.yield({ 'read', gauchito.dirs.home .. '/.config/helix/languages.toml' })
+local mine = bytes and gauchito.toml.decode(bytes)
+```
+
 ## Searching a buffer
 
 ```lua

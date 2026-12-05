@@ -5,19 +5,28 @@ the file's language, what the text already does, and the project's `.editorconfi
 applies them in layers, each one overriding the one before:
 
 ```lua
--- per language, by extension
-local languages = {
-    lua = { indent = '    ', tab_width = 4 },
-    go = { indent = '\t', tab_width = 4 },
-}
+-- Helix's languages.toml, which gau carries
+local LANGUAGES = gauchito.languages().language
+
+-- A file type is an extension, a whole file name, or { glob = ... }
+local function language_of(path)
+    local name = path:match('[^/]+$')
+    local extension = name:match('%.([^.]+)$')
+    for _, language in ipairs(LANGUAGES) do
+        for _, kind in ipairs(language['file-types'] or {}) do
+            if type(kind) == 'table' and gauchito.glob(kind.glob, path) then return language end
+            if kind == extension or kind == name then return language end
+        end
+    end
+end
 
 local function options(path)
     -- the config's defaults
     local opts = { indent = '\t', tab_width = 8, newline = '\n' }
 
     -- the file's language
-    local lang = path and languages[path:match('%.(%w+)$')]
-    if lang then opts.indent, opts.tab_width = lang.indent, lang.tab_width end
+    local lang = path and language_of(path)
+    if lang and lang.indent then opts.indent, opts.tab_width = lang.indent.unit, lang.indent['tab-width'] end
 
     -- what the file already does
     local guess = buf:indent()

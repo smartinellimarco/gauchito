@@ -156,6 +156,21 @@ pub(crate) fn env(lua: &Lua, argv: Vec<String>, host: Rc<Host>) -> LuaResult<Lua
     gauchito.set("width", width)?;
 
     gauchito.set("json", json(lua)?)?;
+    gauchito.set("toml", toml(lua)?)?;
+
+    let languages = lua.create_function(|lua, ()| {
+        let value: toml::Value = toml::from_str(LANGUAGES).map_err(LuaError::external)?;
+
+        lua.to_value(&value)
+    })?;
+    gauchito.set("languages", languages)?;
+
+    let glob = lua.create_function(|_, (pattern, path): (String, String)| {
+        let glob = globset::Glob::new(&pattern).map_err(|e| LuaError::runtime(format!("glob: {e}")))?;
+
+        Ok(glob.compile_matcher().is_match(path))
+    })?;
+    gauchito.set("glob", glob)?;
 
     let mouse_host = host.clone();
     let mouse = lua.create_function(move |_, on: bool| {
@@ -203,6 +218,24 @@ impl Clusters {
             None => true,
         }
     }
+}
+
+const LANGUAGES: &str = include_str!("../languages.toml");
+
+fn toml(lua: &Lua) -> LuaResult<LuaTable> {
+    let toml = lua.create_table()?;
+
+    let decode = lua.create_function(|lua, text: String| {
+        let value: toml::Value = match toml::from_str(&text) {
+            Ok(value) => value,
+            Err(e) => return Ok((LuaNil, Some(e.to_string()))),
+        };
+
+        Ok((lua.to_value(&value)?, None))
+    })?;
+    toml.set("decode", decode)?;
+
+    Ok(toml)
 }
 
 fn json(lua: &Lua) -> LuaResult<LuaTable> {
