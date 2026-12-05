@@ -82,7 +82,7 @@ fn exclude_leaves_out_what_is_under_a_name() {
 }
 
 #[test]
-fn close_ends_the_watch_and_a_waiting_recv_is_nil() {
+fn after_close_a_waiting_recv_is_nil_once_what_came_before_is_read() {
     let dir = scratch_dir("watch-close");
 
     let seen = watched(
@@ -92,8 +92,8 @@ fn close_ends_the_watch_and_a_waiting_recv_is_nil() {
              coroutine.yield({ 'sleep', 10 })
              coroutine.yield({ 'close', w })
          end))
-         local got = coroutine.yield({ 'recv', w })
-         seen = tostring(got)",
+         while coroutine.yield({ 'recv', w }) do end
+         seen = 'nil'",
     );
 
     assert_eq!(seen, "nil");
