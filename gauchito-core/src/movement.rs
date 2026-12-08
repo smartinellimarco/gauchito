@@ -76,10 +76,6 @@ pub fn move_right_inline(text: &RopeSlice, head: usize) -> usize {
     if head >= line_end(text, line_of(text, head)) { head } else { move_grapheme(text, head, 1) }
 }
 
-pub fn move_line_start(text: &RopeSlice, head: usize) -> usize {
-    line_start(text, line_of(text, head))
-}
-
 pub fn move_line_end(text: &RopeSlice, head: usize) -> usize {
     line_end(text, line_of(text, head))
 }
@@ -94,10 +90,6 @@ pub fn move_first_non_whitespace(text: &RopeSlice, head: usize) -> usize {
             .take_while(|&c| char_class(c, "") == CharClass::Whitespace)
             .map(char::len_utf8)
             .sum::<usize>()
-}
-
-pub fn move_doc_end(text: &RopeSlice, _head: usize) -> usize {
-    text.len()
 }
 
 pub fn move_to_line(text: &RopeSlice, line: usize) -> usize {

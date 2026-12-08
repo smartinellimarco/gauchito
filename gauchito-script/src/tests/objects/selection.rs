@@ -23,7 +23,7 @@ fn a_selection_reads_sorted_merged_ranges_and_a_one_based_primary() {
 }
 
 #[test]
-fn an_edit_by_a_selection_moves_its_cursor_and_nobody_elses() {
+fn a_cursor_set_past_what_it_typed_stays_there_and_nobody_elses_moves() {
     let (rt, _keys) = runtime(vec![]);
     let seen = eval::<String>(
         &rt,
@@ -34,7 +34,8 @@ fn an_edit_by_a_selection_moves_its_cursor_and_nobody_elses() {
             local theirs = gauchito.selection.new(buf)
             mine:set({ { anchor = 2, head = 2 } })
             theirs:set({ { anchor = 2, head = 2 } })
-            buf:apply({ gauchito.splice.new(2, 2, "XY") }, mine)
+            local _, edits = buf:apply({ gauchito.splice.new(2, 2, "XY") })
+            mine:set({ { anchor = edits[1].new_to, head = edits[1].new_to } })
             buf:apply({ gauchito.splice.new(0, 0, "!") })
             return mine.ranges[1].head .. ' ' .. theirs.ranges[1].head
             "#,

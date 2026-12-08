@@ -54,7 +54,7 @@ local function trim()
             splices[#splices + 1] = gauchito.splice.new(buf:bol(n) + #trimmed, buf:eol(n), '')
         end
     end
-    buf:apply(splices, sel)
+    buf:apply(splices)
 end
 ```
 

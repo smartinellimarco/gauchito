@@ -66,8 +66,8 @@
 ---@field anchor integer
 ---@field head integer
 
---- The ranges of one author over one buffer. The ranges are live: every edit moves them, by the
---- rule in `Buffer:apply`.
+--- The ranges of one window or user over one buffer. The ranges are live: every edit moves them, by
+--- the rule in `Buffer:apply`.
 ---
 --- Reading `ranges` gives them as they are now, as plain numbers: whole graphemes, sorted, with
 --- ranges that overlap merged into one, as Helix does. Two that only touch stay apart, and two that
@@ -77,8 +77,10 @@
 --- ```lua
 --- local sel = gauchito.selection.new(buf)
 --- sel:set({ { anchor = 0, head = 0 }, { anchor = 6, head = 6 } })
---- buf:apply({ gauchito.splice.new(0, 0, 'x'), gauchito.splice.new(6, 6, 'x') }, sel)
---- -- both cursors end up after their x: 1 and 8
+--- local _, edits = buf:apply({ gauchito.splice.new(0, 0, 'x'), gauchito.splice.new(6, 6, 'x') })
+--- -- both cursors stay before their x: 0 and 7
+--- sel:set({ { anchor = edits[1].new_to, head = edits[1].new_to }, { anchor = edits[2].new_to, head = edits[2].new_to } })
+--- -- now after it: 1 and 8
 --- ```
 ---@class gauchito.Selection
 ---@field buf gauchito.Buffer the buffer it lives on, a new handle on each read: compare `.id`
@@ -135,8 +137,8 @@ local Buffer = {}
 ---
 --- Every position on the buffer holds on to a byte: a left one to the byte before it, a right one to
 --- the byte after it, and a cursor as a left one. Text put in exactly at a position goes after a left
---- one and before a right one; a cursor of `by` that a splice lands on goes after what it put in. A
---- position whose byte is deleted sits where that byte was, until an undo brings it back.
+--- one and before a right one, so a cursor stays before what was typed at it until `sel:set` moves
+--- it. A position whose byte is deleted sits where that byte was, until an undo brings it back.
 ---
 --- The version moves once, unless `splices` is empty. `undo` and `map` take versions.
 ---
@@ -144,13 +146,13 @@ local Buffer = {}
 ---
 --- ```lua
 --- local head = sel.ranges[sel.primary].head
---- buf:apply({ gauchito.splice.new(head, head, 'x') }, sel)
+--- local _, edits = buf:apply({ gauchito.splice.new(head, head, 'x') })
+--- sel:set({ { anchor = edits[1].new_to, head = edits[1].new_to } })
 --- ```
 ---@param splices gauchito.Splice[]
----@param by? gauchito.Selection whose edit it is; nobody's when left out
 ---@return gauchito.Version? version of the batch, nil when `splices` is empty
 ---@return gauchito.Edit[] edits what changed, empty when nothing did
-function Buffer:apply(splices, by) end
+function Buffer:apply(splices) end
 
 --- Takes the batches of `versions` out of the text as it is now, in one batch. Anything edited since
 --- stays: what someone else typed inside these batches is kept, and what they deleted stays deleted.
@@ -213,10 +215,6 @@ function Buffer:replace(bytes) end
 ---@return integer
 function Buffer:len() end
 
---- The last position, the same as `len()`.
----@return integer
-function Buffer:doc_end() end
-
 --- How many lines a cursor can be on, counting the empty one after a final line break.
 ---@return integer
 function Buffer:line_count() end
@@ -272,17 +270,6 @@ function Buffer:left_inline(pos) end
 ---@param pos integer
 ---@return integer
 function Buffer:right_inline(pos) end
-
---- The start of the line `pos` is on.
----@param pos integer
----@return integer
-function Buffer:line_start_of(pos) end
-
---- After the last char of the line `pos` is on, before its line break. Vim's normal mode stops one
---- grapheme earlier: step `left` from here.
----@param pos integer
----@return integer
-function Buffer:line_end_of(pos) end
 
 --- The first char of the line that isn't a space or a tab, or the end of the line.
 ---@param pos integer

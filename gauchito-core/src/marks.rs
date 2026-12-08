@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
 
 use crate::fragments::{Anchor, Fragments};
-use crate::splice::{Author, Gravity};
+use crate::splice::Gravity;
 use crate::stab::Stab;
 
 #[derive(Debug, Default)]
@@ -44,12 +44,6 @@ pub struct Read {
     pub data: Option<Rc<Data>>,
 }
 
-#[derive(Clone, Copy)]
-struct End {
-    anchor: Anchor,
-    gravity: Gravity,
-}
-
 struct Lane {
     ns: Weak<()>,
     ids: HashSet<MarkId>,
@@ -58,8 +52,8 @@ struct Lane {
 
 pub(crate) struct Mark {
     ns: usize,
-    from: End,
-    to: End,
+    from: Anchor,
+    to: Anchor,
     data: Option<Rc<Data>>,
 }
 
@@ -68,7 +62,6 @@ pub struct Marks {
     next: usize,
     pub(crate) marks: HashMap<MarkId, Mark>,
     by_ns: HashMap<usize, Lane>,
-    by_author: HashMap<Author, HashSet<MarkId>>,
 }
 
 impl Marks {
@@ -81,17 +74,10 @@ impl Marks {
 
         for spec in specs {
             let id = MarkId(self.next);
-            let from = End { anchor: text.anchor(spec.from, holds(spec.gravity.0)), gravity: spec.gravity.0 };
-            let to = End { anchor: text.anchor(spec.to, holds(spec.gravity.1)), gravity: spec.gravity.1 };
+            let from = text.anchor(spec.from, spec.gravity.0);
+            let to = text.anchor(spec.to, spec.gravity.1);
 
             self.next += 1;
-
-            for gravity in [spec.gravity.0, spec.gravity.1] {
-                if let Gravity::Author(author) = gravity {
-                    self.by_author.entry(author).or_default().insert(id);
-                }
-            }
-
             self.marks.insert(id, Mark { ns: ns.key(), from, to, data: spec.data.map(Rc::new) });
             lane.ids.insert(id);
             made.push(id);
@@ -133,10 +119,9 @@ impl Marks {
         let stab = lane.stab.get_or_insert_with(|| {
             let ids: Vec<MarkId> = lane.ids.iter().copied().collect();
 
-            Stab::new(ids, |id| text.key(marks[&id].from.anchor), |id| text.key(marks[&id].to.anchor))
+            Stab::new(ids, |id| text.key(marks[&id].from), |id| text.key(marks[&id].to))
         });
-        let ids =
-            stab.find(|id| text.place(marks[&id].from.anchor) < to, |id| text.place(marks[&id].to.anchor) >= from);
+        let ids = stab.find(|id| text.place(marks[&id].from) < to, |id| text.place(marks[&id].to) >= from);
         let mut found: Vec<Read> = Vec::new();
 
         for read in self.read(text, &ids) {
@@ -159,36 +144,7 @@ impl Marks {
     pub(crate) fn ends(&self, text: &Fragments, id: MarkId) -> (usize, usize) {
         let mark = &self.marks[&id];
 
-        (text.place(mark.from.anchor), text.place(mark.to.anchor))
-    }
-
-    pub(crate) fn carried(&self, text: &Fragments, author: Author) -> Vec<(MarkId, bool, usize)> {
-        let mut ends = Vec::new();
-
-        for &id in self.by_author.get(&author).into_iter().flatten() {
-            let mark = &self.marks[&id];
-            let (from, to) = self.ends(text, id);
-
-            if mark.from.gravity == Gravity::Author(author) {
-                ends.push((id, false, from));
-            }
-
-            if mark.to.gravity == Gravity::Author(author) {
-                ends.push((id, true, to));
-            }
-        }
-
-        ends
-    }
-
-    pub(crate) fn hold(&mut self, id: MarkId, to: bool, anchor: Anchor) {
-        let mark = self.marks.get_mut(&id).expect("a carried end is a live mark");
-
-        if to {
-            mark.to.anchor = anchor;
-        } else {
-            mark.from.anchor = anchor;
-        }
+        (text.place(mark.from), text.place(mark.to))
     }
 
     fn check(&self, ns: &Namespace, ids: &[MarkId]) -> Result<(), MarkId> {
@@ -217,14 +173,6 @@ impl Marks {
             lane.ids.remove(&id);
             lane.stab = None;
         }
-
-        for gravity in [mark.from.gravity, mark.to.gravity] {
-            if let Gravity::Author(author) = gravity
-                && let Some(ids) = self.by_author.get_mut(&author)
-            {
-                ids.remove(&id);
-            }
-        }
     }
 
     fn drop_ns(&mut self, ns: usize) {
@@ -242,13 +190,6 @@ impl Marks {
         for ns in dead {
             self.drop_ns(ns);
         }
-    }
-}
-
-fn holds(gravity: Gravity) -> Gravity {
-    match gravity {
-        Gravity::Right => Gravity::Right,
-        _ => Gravity::Left,
     }
 }
 

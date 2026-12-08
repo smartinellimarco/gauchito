@@ -128,9 +128,10 @@ const EDITOR: &str = r#"
                 if key.code == 'esc' then
                     return
                 elseif key.code == 'char' then
-                    buf:apply({ gauchito.splice.new(head, head, key.ch) }, sel)
+                    local _, edits = buf:apply({ gauchito.splice.new(head, head, key.ch) })
+                    sel:set({ { anchor = edits[1].new_to, head = edits[1].new_to } })
                 elseif key.code == 'backspace' then
-                    buf:apply({ gauchito.splice.new(buf:left(head), head, '') }, sel)
+                    buf:apply({ gauchito.splice.new(buf:left(head), head, '') })
                 elseif key.code == 'left' then
                     local p = buf:left(head)
                     sel:set({ { anchor = p, head = p } })

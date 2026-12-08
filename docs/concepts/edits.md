@@ -91,14 +91,15 @@ That is its **gravity**, and it is all a position needs to stay on the same text
 - deleting the byte it holds on to leaves it where that byte was, at the start of whatever replaced
   it, and an undo that brings the byte back brings the position back with it
 
-Gravity is set in three places:
+Gravity comes from three places:
 
 | What | Where gravity comes from | Default |
 |---|---|---|
-| selection ranges | `'left'`, and the second argument of `buf:apply`: the cursors of the selection making the edit that the edit lands on go after what it put in | an edit with no selection leaves every cursor before the new text |
+| selection ranges | always `'left'` | text typed at a cursor leaves it before the new text |
 | marks | `gravity = { start, end }` when the mark is made | `{ 'right', 'left' }`: text typed at either edge stays out |
 | a stored number | the third argument of `buf:map(pos, v, gravity)` | none, it is required |
 
-So inserting at a cursor by its own selection leaves the cursor after the inserted text, while
-another window's cursor at the same spot stays before it. See [Selections](selections.md),
+So inserting at a cursor leaves every cursor at that spot before the inserted text. The config
+moves the one that typed with `sel:set`, to where the edits say the text ended, and another
+window's cursor at the same spot stays before it. See [Selections](selections.md),
 [Marks](marks.md) and [Stale results](background.md#stale-results).

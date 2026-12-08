@@ -3,7 +3,7 @@ use ropey::RopeSlice;
 use crate::buffer::Buffer;
 use crate::grapheme::{ceil_grapheme_boundary, floor_grapheme_boundary};
 use crate::marks::{MarkId, Namespace, Spec};
-use crate::splice::{Author, Gravity};
+use crate::splice::Gravity;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Span {
@@ -23,22 +23,17 @@ impl Span {
 
 pub struct Selection {
     ns: Namespace,
-    author: Author,
     ranges: Vec<(MarkId, bool)>,
     primary: usize,
 }
 
 impl Selection {
     pub fn new(buf: &mut Buffer, pos: usize) -> Self {
-        let mut selection = Selection { ns: Namespace::new(), author: Author::next(), ranges: Vec::new(), primary: 0 };
+        let mut selection = Selection { ns: Namespace::new(), ranges: Vec::new(), primary: 0 };
 
         selection.set(buf, &[Span { anchor: pos, head: pos }], 0);
 
         selection
-    }
-
-    pub fn author(&self) -> Author {
-        self.author
     }
 
     pub fn spans(&self, buf: &Buffer) -> (Vec<Span>, usize) {
@@ -61,9 +56,8 @@ impl Selection {
         assert!(!spans.is_empty(), "a selection has at least one range");
 
         let (spans, primary) = normalize(spans.to_vec(), primary.min(spans.len() - 1));
-        let gravity = Gravity::Author(self.author);
-        let specs =
-            spans.iter().map(|s| Spec { from: s.lo(), to: s.hi(), gravity: (gravity, gravity), data: None }).collect();
+        let gravity = (Gravity::Left, Gravity::Left);
+        let specs = spans.iter().map(|s| Spec { from: s.lo(), to: s.hi(), gravity, data: None }).collect();
 
         buf.clear(&self.ns);
 

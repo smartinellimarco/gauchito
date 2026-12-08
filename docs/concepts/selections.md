@@ -64,8 +64,9 @@ time you read `sel.ranges`.
 ## Edits
 
 Every range follows the text through each edit, by the rule in
-[How positions move](edits.md#how-positions-move). The selection passed to `buf:apply` owns the
-edit: its cursors at the edit go after the new text, and every other selection's stay before it.
+[How positions move](edits.md#how-positions-move). Text typed exactly at a cursor goes after it, so
+every cursor there stays before the new text. Where the cursor that typed it goes is the config's
+choice: it reads where the text went in from the edits and sets its selection.
 
 ```lua
 local buf = gauchito.buf.new('hola mundo')
@@ -74,7 +75,9 @@ local theirs = gauchito.selection.new(buf)
 mine:set({ { anchor = 5, head = 5 } })
 theirs:set({ { anchor = 5, head = 5 } })
 
-buf:apply({ gauchito.splice.new(5, 5, 'XY') }, mine)
+local _, edits = buf:apply({ gauchito.splice.new(5, 5, 'XY') })
+mine.ranges[1].head     -- 5: nobody moved
+mine:set({ { anchor = edits[1].new_to, head = edits[1].new_to } })
 mine.ranges[1].head     -- 7: my cursor is past what I typed
 theirs.ranges[1].head   -- 5: their cursor didn't move
 ```

@@ -6,13 +6,13 @@ use mlua::prelude::*;
 
 use gauchito_core::marks::{Data, MarkId, Read, Spec};
 use gauchito_core::movement::{
-    CharClass, LINES, char_class, last_navigable_line, move_doc_end, move_first_non_whitespace, move_left,
-    move_left_inline, move_line_end, move_line_start, move_right, move_right_inline, move_to_line,
+    CharClass, LINES, char_class, last_navigable_line, move_first_non_whitespace, move_left, move_left_inline,
+    move_line_end, move_right, move_right_inline, move_to_line,
 };
 use gauchito_core::{Buffer, BufferId, Edit, Gravity, Indent, is_batch, style};
 use gauchito_ui::{byte_at, column_of};
 
-use super::{LuaNamespace, LuaSelection, LuaSplice, LuaVersion, Text};
+use super::{LuaNamespace, LuaSplice, LuaVersion, Text};
 use crate::api::Clusters;
 
 #[derive(Clone)]
@@ -323,31 +323,11 @@ impl LuaUserData for LuaBuffer {
             Ok(move_right_inline(&buf.text().slice(..), pos))
         });
 
-        methods.add_method("line_start_of", |_, this, pos: usize| {
-            let buf = this.0.borrow();
-            let pos = LuaBuffer::boundary(&buf, pos)?;
-
-            Ok(move_line_start(&buf.text().slice(..), pos))
-        });
-
-        methods.add_method("line_end_of", |_, this, pos: usize| {
-            let buf = this.0.borrow();
-            let pos = LuaBuffer::boundary(&buf, pos)?;
-
-            Ok(move_line_end(&buf.text().slice(..), pos))
-        });
-
         methods.add_method("first_non_ws", |_, this, pos: usize| {
             let buf = this.0.borrow();
             let pos = LuaBuffer::boundary(&buf, pos)?;
 
             Ok(move_first_non_whitespace(&buf.text().slice(..), pos))
-        });
-
-        methods.add_method("doc_end", |_, this, ()| {
-            let buf = this.0.borrow();
-
-            Ok(move_doc_end(&buf.text().slice(..), 0))
         });
 
         methods.add_method("col_of", |lua, this, (pos, tw): (usize, usize)| {
@@ -365,37 +345,28 @@ impl LuaUserData for LuaBuffer {
             Ok(byte_at(&buf.text().slice(..), line, col, tw, Clusters::of(lua)))
         });
 
-        methods.add_method(
-            "apply",
-            |lua, this, (splices, by): (Vec<LuaUserDataRef<LuaSplice>>, Option<LuaUserDataRef<LuaSelection>>)| {
-                let mut batch = Vec::new();
+        methods.add_method("apply", |lua, this, splices: Vec<LuaUserDataRef<LuaSplice>>| {
+            let mut batch = Vec::new();
 
-                for splice in &splices {
-                    batch.push(splice.0.clone());
-                }
+            for splice in &splices {
+                batch.push(splice.0.clone());
+            }
 
-                let mut buf = this.0.borrow_mut();
+            let mut buf = this.0.borrow_mut();
 
-                for splice in &batch {
-                    LuaBuffer::boundary(&buf, splice.p())?;
-                    LuaBuffer::boundary(&buf, splice.q())?;
-                }
+            for splice in &batch {
+                LuaBuffer::boundary(&buf, splice.p())?;
+                LuaBuffer::boundary(&buf, splice.q())?;
+            }
 
-                if !is_batch(&batch) {
-                    return Err(LuaError::runtime("buf:apply: the splices of a batch overlap"));
-                }
+            if !is_batch(&batch) {
+                return Err(LuaError::runtime("buf:apply: the splices of a batch overlap"));
+            }
 
-                let mut author = None;
+            let done = buf.apply(&batch);
 
-                if let Some(sel) = by {
-                    author = Some(sel.selection.borrow().author());
-                }
-
-                let done = buf.apply(&batch, author);
-
-                changed(lua, buf.id, done)
-            },
-        );
+            changed(lua, buf.id, done)
+        });
 
         methods.add_method("undo", |lua, this, versions: Vec<LuaUserDataRef<LuaVersion>>| {
             let mut buf = this.0.borrow_mut();

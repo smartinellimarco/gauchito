@@ -5,7 +5,7 @@ use ropey::Rope;
 
 use crate::fragments::{Fragments, Missing};
 use crate::marks::{MarkId, Marks, Namespace, Read, Spec};
-use crate::splice::{Author, Edit, Gravity, Splice};
+use crate::splice::{Edit, Gravity, Splice};
 
 static NEXT_BUFFER_ID: AtomicUsize = AtomicUsize::new(1);
 
@@ -69,22 +69,17 @@ impl Buffer {
         self.version
     }
 
-    pub fn apply(&mut self, batch: &[Splice], by: Option<Author>) -> Option<(u64, Vec<Edit>)> {
+    pub fn apply(&mut self, batch: &[Splice]) -> Option<(u64, Vec<Edit>)> {
         assert!(is_batch(batch), "the splices of a batch don't overlap");
 
         if batch.is_empty() {
             return None;
         }
 
-        let carried = self.carried(by);
         let cuts = self.cut(batch);
 
         self.version += 1;
         self.fragments.edit(self.version, &cuts);
-
-        for (id, to, pos) in carried {
-            self.carry(id, to, pos, &cuts);
-        }
 
         Some((self.version, edits(cuts)))
     }
@@ -114,7 +109,7 @@ impl Buffer {
         let new = utf8(bytes)?;
         let old = self.text.to_string();
 
-        Ok(self.apply(&crate::diff::splices(&old, new), None))
+        Ok(self.apply(&crate::diff::splices(&old, new)))
     }
 
     pub fn mark(&mut self, ns: &Namespace, specs: Vec<Spec>) -> Vec<MarkId> {
@@ -152,31 +147,6 @@ impl Buffer {
         }
 
         cuts
-    }
-
-    fn carried(&self, by: Option<Author>) -> Vec<(MarkId, bool, usize)> {
-        match by {
-            Some(author) => self.marks.carried(&self.fragments, author),
-            None => Vec::new(),
-        }
-    }
-
-    fn carry(&mut self, id: MarkId, to: bool, pos: usize, cuts: &[(Splice, String)]) {
-        let first = cuts.partition_point(|(splice, _)| splice.p() > pos);
-
-        for (i, (splice, _)) in cuts.iter().enumerate().skip(first) {
-            if splice.q() < pos {
-                return;
-            }
-
-            if !splice.text().is_empty() {
-                let anchor = self.fragments.after_insert(self.version, i, splice.text().len());
-
-                self.marks.hold(id, to, anchor);
-
-                return;
-            }
-        }
     }
 }
 

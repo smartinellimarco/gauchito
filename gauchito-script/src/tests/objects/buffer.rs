@@ -21,7 +21,7 @@ fn the_buffer_queries_read_lines_and_ends_the_way_the_motions_expect() {
                 buf:bol(1), buf:bol(9), buf:eol(0),
                 buf:line_at(0), buf:line_at(6), buf:line_at(9),
                 buf:char_class(0), buf:char_class(3), buf:char_class(9),
-                buf:doc_end(),
+                buf:len(),
             }, ' ')
             "#,
     );
@@ -207,14 +207,13 @@ fn an_undo_brings_back_the_text_and_the_marks_it_cut() {
         &rt,
         r#"
             buf = gauchito.buf.new('hola mundo')
-            local sel = gauchito.selection.new(buf)
             local ns = gauchito.ns()
             local id = buf:mark(ns, { { from = 5, to = 10 } })[1]
-            local v = buf:apply({ gauchito.splice.new(4, 10, '') }, sel)
+            local v = buf:apply({ gauchito.splice.new(4, 10, '') })
             local cut = buf:marks(ns, { id })[1]
-            local back = buf:undo({ v }, sel)
+            local back = buf:undo({ v })
             local m = buf:marks(ns, { id })[1]
-            local redo = buf:undo({ back }, sel)
+            local redo = buf:undo({ back })
             return table.concat({ cut.from, cut.to, buf:slice(0, buf:len()), m.from, m.to, tostring(redo ~= nil) }, '|')
             "#,
     );
@@ -228,10 +227,9 @@ fn an_undo_leaves_what_someone_else_typed() {
         &rt,
         r#"
             buf = gauchito.buf.new('hola mundo')
-            local mine, theirs = gauchito.selection.new(buf), gauchito.selection.new(buf)
-            local v = buf:apply({ gauchito.splice.new(5, 5, 'XX') }, mine)
-            buf:apply({ gauchito.splice.new(6, 6, '!') }, theirs)
-            buf:undo({ v }, mine)
+            local v = buf:apply({ gauchito.splice.new(5, 5, 'XX') })
+            buf:apply({ gauchito.splice.new(6, 6, '!') })
+            buf:undo({ v })
             return buf:slice(0, buf:len())
             "#,
     );

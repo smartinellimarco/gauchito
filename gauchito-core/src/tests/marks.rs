@@ -28,7 +28,7 @@ fn a_mark_grows_at_its_edges_only_when_asked() {
 
     mark(&mut buf, &ns, vec![spec(1, 3, KEEP), spec(1, 3, GROW)]);
 
-    buf.apply(&[Splice::new(3, 3, "X".into()), Splice::new(1, 1, "X".into())], None);
+    buf.apply(&[Splice::new(3, 3, "X".into()), Splice::new(1, 1, "X".into())]);
 
     assert_eq!(buf.text().to_string(), "hXolXa");
     assert_eq!(ranges(&mut buf, &ns, 0, 10), [(1, 5), (2, 4)]);
@@ -41,10 +41,10 @@ fn an_emptied_mark_stays_and_text_typed_into_it_doesnt_grow_it() {
 
     mark(&mut buf, &ns, vec![spec(1, 3, KEEP), spec(1, 3, GROW)]);
 
-    buf.apply(&[Splice::new(1, 3, String::new())], None);
+    buf.apply(&[Splice::new(1, 3, String::new())]);
     assert_eq!(ranges(&mut buf, &ns, 0, 10), [(1, 1), (1, 1)]);
 
-    buf.apply(&[Splice::new(1, 1, "XY".into())], None);
+    buf.apply(&[Splice::new(1, 1, "XY".into())]);
     assert_eq!(ranges(&mut buf, &ns, 0, 10), [(1, 1), (1, 3)]);
 }
 
@@ -68,7 +68,7 @@ fn a_mark_with_both_ends_off_the_window_is_found() {
     mark(&mut buf, &noise, around);
     mark(&mut buf, &ns, vec![spec(10, 90_000, KEEP)]);
 
-    buf.apply(&[Splice::new(0, 0, "abc".into())], None);
+    buf.apply(&[Splice::new(0, 0, "abc".into())]);
 
     assert_eq!(ranges(&mut buf, &ns, 50_000, 50_040), [(13, 90_003)]);
 }
@@ -110,7 +110,7 @@ fn marks_reads_by_id_in_the_order_asked() {
     let ids = mark(&mut buf, &ns, vec![spec(1, 2, KEEP), spec(5, 8, KEEP)]);
     let theirs = mark(&mut buf, &other, vec![spec(0, 1, KEEP)]);
 
-    buf.apply(&[Splice::new(0, 0, "ab".into())], None);
+    buf.apply(&[Splice::new(0, 0, "ab".into())]);
 
     let read: Vec<_> = buf.marks(&ns, &[ids[1], ids[0]]).unwrap().iter().map(|r| (r.from, r.to)).collect();
 

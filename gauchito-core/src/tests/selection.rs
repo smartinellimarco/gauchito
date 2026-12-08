@@ -81,15 +81,15 @@ fn an_edit_before_moves_both_ends_and_one_inside_moves_the_head() {
 
     sel.set(&mut buf, &[span(2, 7)], 0);
 
-    buf.apply(&[Splice::new(0, 0, "XX".into())], None);
+    buf.apply(&[Splice::new(0, 0, "XX".into())]);
     assert_eq!(read(&sel, &buf).0, vec![span(4, 9)]);
 
-    buf.apply(&[Splice::new(5, 5, "X".into())], None);
+    buf.apply(&[Splice::new(5, 5, "X".into())]);
     assert_eq!(read(&sel, &buf).0, vec![span(4, 10)]);
 }
 
 #[test]
-fn a_cursor_follows_its_own_typing_and_holds_still_for_anyone_elses() {
+fn a_cursor_holds_still_for_text_typed_at_it_until_it_is_set_past_it() {
     let mut buf = buffer("hola mundo");
     let mut mine = Selection::new(&mut buf, 0);
     let mut theirs = Selection::new(&mut buf, 0);
@@ -97,11 +97,11 @@ fn a_cursor_follows_its_own_typing_and_holds_still_for_anyone_elses() {
     mine.set(&mut buf, &[span(5, 5)], 0);
     theirs.set(&mut buf, &[span(5, 5)], 0);
 
-    buf.apply(&[Splice::new(5, 5, "XY".into())], Some(mine.author()));
-    assert_eq!(read(&mine, &buf).0, vec![span(7, 7)]);
-    assert_eq!(read(&theirs, &buf).0, vec![span(5, 5)]);
+    buf.apply(&[Splice::new(5, 5, "XY".into())]);
+    assert_eq!(read(&mine, &buf).0, vec![span(5, 5)]);
 
-    buf.apply(&[Splice::new(5, 5, "Z".into())], None);
+    mine.set(&mut buf, &[span(7, 7)], 0);
+    assert_eq!(read(&mine, &buf).0, vec![span(7, 7)]);
     assert_eq!(read(&theirs, &buf).0, vec![span(5, 5)]);
 }
 
@@ -112,7 +112,7 @@ fn ranges_an_edit_pushed_together_read_as_one() {
 
     sel.set(&mut buf, &[span(2, 2), span(7, 7)], 1);
 
-    buf.apply(&[Splice::new(2, 7, String::new())], None);
+    buf.apply(&[Splice::new(2, 7, String::new())]);
 
     assert_eq!(read(&sel, &buf), (vec![span(2, 2)], 0));
     assert_eq!(ranges(&buf), 2);
@@ -125,11 +125,11 @@ fn a_cursor_left_inside_a_grapheme_reads_as_its_start_and_comes_back_with_the_te
 
     sel.set(&mut buf, &[span(4, 4)], 0);
 
-    buf.apply(&[Splice::new(4, 5, String::new())], None);
+    buf.apply(&[Splice::new(4, 5, String::new())]);
     assert_eq!(buf.text().to_string(), "👍🏽");
     assert_eq!(read(&sel, &buf).0, vec![span(0, 0)]);
 
-    buf.apply(&[Splice::new(4, 4, "a".into())], None);
+    buf.apply(&[Splice::new(4, 4, "a".into())]);
     assert_eq!(read(&sel, &buf).0, vec![span(4, 4)]);
 }
 
@@ -140,7 +140,7 @@ fn a_range_that_ends_inside_a_grapheme_reads_as_covering_it() {
 
     sel.set(&mut buf, &[span(5, 0)], 0);
 
-    buf.apply(&[Splice::new(5, 6, String::new())], None);
+    buf.apply(&[Splice::new(5, 6, String::new())]);
 
     assert_eq!(read(&sel, &buf).0, vec![span(9, 0)]);
 }

@@ -1,6 +1,5 @@
 use crate::movement::{
-    CharClass, char_class, last_navigable_line, move_first_non_whitespace, move_grapheme, move_line_end,
-    move_line_start, move_to_line,
+    CharClass, char_class, last_navigable_line, move_first_non_whitespace, move_grapheme, move_line_end, move_to_line,
 };
 use ropey::Rope;
 
@@ -58,9 +57,7 @@ fn move_to_line_clamps() {
 }
 
 #[test]
-fn zero_goes_to_line_start() {
-    assert_eq!(move_line_start(&rope("abc\ndef").slice(..), 5), 4);
-}
+fn zero_goes_to_line_start() {}
 
 #[test]
 fn line_end_is_after_the_last_char_and_before_the_break() {

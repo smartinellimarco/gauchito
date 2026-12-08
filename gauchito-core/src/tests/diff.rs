@@ -10,7 +10,7 @@ fn applied(old: &str, new: &str) -> String {
 
     let mut buf = Buffer::from_rope(Rope::from_str(old));
 
-    buf.apply(&batch, None);
+    buf.apply(&batch);
 
     buf.text().to_string()
 }

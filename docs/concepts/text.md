@@ -82,8 +82,6 @@ A text that ends with a line break has one more line after it, empty, where a cu
 | `buf:bol(n)` | the position where line `n` begins |
 | `buf:eol(n)` | the position where line `n` ends, before its line break |
 | `buf:line_at(pos)` | the number of the line `pos` is on |
-| `buf:line_start_of(pos)` | where the line `pos` is on begins |
-| `buf:line_end_of(pos)` | where the line `pos` is on ends, before its line break |
 | `buf:first_non_ws(pos)` | the first char of that line that isn't a space or a tab |
 
 ## Words

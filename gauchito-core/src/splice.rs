@@ -1,23 +1,9 @@
-use std::sync::atomic::{AtomicUsize, Ordering};
-
 use ropey::Rope;
-
-static NEXT_AUTHOR: AtomicUsize = AtomicUsize::new(1);
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct Author(usize);
-
-impl Author {
-    pub fn next() -> Self {
-        Author(NEXT_AUTHOR.fetch_add(1, Ordering::Relaxed))
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Gravity {
     Left,
     Right,
-    Author(Author),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -44,13 +44,13 @@ fn a_key_stays_cheap_with_a_long_history() {
     for i in 0..20_000 {
         let at = (i * 7919) % buf.text().len();
 
-        buf.apply(&[Splice::new(at, at, "x".into())], None);
+        buf.apply(&[Splice::new(at, at, "x".into())]);
     }
 
     let took = each(1_000, |i| {
         let at = (i * 104_729) % buf.text().len();
 
-        buf.apply(&[Splice::new(at, at, "y".into())], None);
+        buf.apply(&[Splice::new(at, at, "y".into())]);
     });
 
     report("a key after 20k edits", took, Duration::from_micros(50));
@@ -69,7 +69,7 @@ fn a_thousand_cursors_type_together() {
         let (spans, _) = sel.spans(&buf);
         let batch: Vec<Splice> = spans.iter().map(|s| Splice::new(s.head, s.head, "x".into())).collect();
 
-        buf.apply(&batch, Some(sel.author()));
+        buf.apply(&batch);
     });
 
     report("a key with 1000 cursors", took, Duration::from_millis(20));
@@ -88,7 +88,7 @@ fn fifty_thousand_marks() {
     let took = each(1_000, |i| {
         let at = (i * 7919) % buf.text().len();
 
-        buf.apply(&[Splice::new(at, at, "x".into())], None);
+        buf.apply(&[Splice::new(at, at, "x".into())]);
     });
 
     report("a key with 50k marks", took, Duration::from_micros(50));
@@ -117,7 +117,7 @@ fn undo_and_map_stay_cheap_with_a_long_history() {
     for i in 0..20_000 {
         let at = (i * 7919) % buf.text().len();
 
-        versions.extend(buf.apply(&[Splice::new(at, at + 3, "xy".into())], None).map(|(v, _)| v));
+        versions.extend(buf.apply(&[Splice::new(at, at + 3, "xy".into())]).map(|(v, _)| v));
     }
 
     let took = each(100, |i| {

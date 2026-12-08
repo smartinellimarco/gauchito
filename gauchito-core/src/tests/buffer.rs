@@ -2,7 +2,7 @@ use ropey::Rope;
 
 use crate::buffer::{Buffer, is_batch};
 use crate::marks::{MarkId, Namespace, Spec};
-use crate::splice::{Author, Gravity, Splice};
+use crate::splice::{Gravity, Splice};
 
 fn pin(buf: &mut Buffer, ns: &Namespace, at: usize, gravity: Gravity) -> MarkId {
     buf.mark(ns, vec![Spec { from: at, to: at, gravity: (gravity, gravity), data: None }])[0]
@@ -14,7 +14,7 @@ fn apply_edits_the_text_moves_the_pins_and_the_version() {
     let ns = Namespace::new();
     let pin = pin(&mut buf, &ns, 4, Gravity::Right);
 
-    buf.apply(&[Splice::new(1, 1, "XY".into())], None);
+    buf.apply(&[Splice::new(1, 1, "XY".into())]);
 
     assert_eq!(buf.text().to_string(), "hXYello");
     assert_eq!(buf.ends(pin).0, 6);
@@ -25,8 +25,8 @@ fn apply_edits_the_text_moves_the_pins_and_the_version() {
 fn a_batch_moves_the_version_once() {
     let mut buf = Buffer::new();
 
-    buf.apply(&[Splice::new(0, 0, "ab".into())], None);
-    buf.apply(&[Splice::new(2, 2, "d".into()), Splice::new(1, 1, "c".into())], None);
+    buf.apply(&[Splice::new(0, 0, "ab".into())]);
+    buf.apply(&[Splice::new(2, 2, "d".into()), Splice::new(1, 1, "c".into())]);
     assert_eq!(buf.text().to_string(), "acbd");
     assert_eq!(buf.version(), 2);
 }
@@ -35,7 +35,7 @@ fn a_batch_moves_the_version_once() {
 fn an_empty_batch_changes_nothing() {
     let mut buf = Buffer::new();
 
-    buf.apply(&[], None);
+    buf.apply(&[]);
     assert_eq!(buf.version(), 0);
 }
 
@@ -54,8 +54,8 @@ fn a_batch_takes_any_order_and_no_overlap() {
 fn every_offset_of_a_batch_speaks_about_the_text_before_it() {
     let mut buf = Buffer::new();
 
-    buf.apply(&[Splice::new(0, 0, "hola mundo".into())], None);
-    buf.apply(&[Splice::new(2, 2, "!".into()), Splice::new(7, 7, "?".into())], None);
+    buf.apply(&[Splice::new(0, 0, "hola mundo".into())]);
+    buf.apply(&[Splice::new(2, 2, "!".into()), Splice::new(7, 7, "?".into())]);
     assert_eq!(buf.text().to_string(), "ho!la mu?ndo");
 }
 
@@ -63,18 +63,17 @@ fn every_offset_of_a_batch_speaks_about_the_text_before_it() {
 fn inserts_at_one_spot_keep_the_order_they_came_in_and_follow_a_cut_there() {
     let mut buf = Buffer::new();
 
-    buf.apply(&[Splice::new(0, 0, "hola".into())], None);
-    buf.apply(&[Splice::new(2, 2, "a".into()), Splice::new(2, 4, String::new()), Splice::new(2, 2, "b".into())], None);
+    buf.apply(&[Splice::new(0, 0, "hola".into())]);
+    buf.apply(&[Splice::new(2, 2, "a".into()), Splice::new(2, 4, String::new()), Splice::new(2, 2, "b".into())]);
     assert_eq!(buf.text().to_string(), "hoab");
 }
 
 #[test]
 fn replace_moves_the_pins_with_the_edits_and_leaves_the_rest() {
     let mut buf = Buffer::from_utf8(b"uno\ndos\ntres\n").unwrap();
-    let me = Author::next();
     let ns = Namespace::new();
-    let on_tres = pin(&mut buf, &ns, 8, Gravity::Author(me));
-    let on_uno = pin(&mut buf, &ns, 1, Gravity::Author(me));
+    let on_tres = pin(&mut buf, &ns, 8, Gravity::Left);
+    let on_uno = pin(&mut buf, &ns, 1, Gravity::Left);
 
     buf.replace(b"cero\nuno\ndos\ntres\n").unwrap();
 

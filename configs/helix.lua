@@ -527,6 +527,32 @@ do
         return { (buf:undo(versions)) }
     end
 
+    -- The host leaves a cursor before text typed at it. Every end of `by` that a change with text
+    -- landed on goes after that text, and the others go where the host moved them.
+    local function carry(buf, by, before, primary, v0, changes, order, spans)
+        local function moved(pos)
+            local lo, hi = 1, #order
+            while lo <= hi do
+                local mid = (lo + hi) // 2
+                if changes[order[mid]][1] <= pos then
+                    lo = mid + 1
+                else
+                    hi = mid - 1
+                end
+            end
+            for j = hi, 1, -1 do
+                local i = order[j]
+                if changes[i][2] < pos then break end
+                if #changes[i][3] > 0 then return spans[i][2] end
+            end
+            return buf:map(pos, v0, 'left')
+        end
+        for i, r in ipairs(before) do
+            before[i] = { anchor = moved(r.anchor), head = moved(r.head) }
+        end
+        by:set(before, primary)
+    end
+
     -- `changes` are { from, to, text } over the text before any of them, in any order, by `by` (a
     -- selection, or nobody). Answers where each text went in, in the order given.
     function History:edit(changes, by)
@@ -549,7 +575,9 @@ do
         for i, c in ipairs(changes) do
             splices[i] = gauchito.splice.new(c[1], c[2], c[3])
         end
-        table.insert(self.open.versions, (self.buf:apply(splices, by)))
+        local before, primary, v0 = by and by.ranges, by and by.primary, self.buf.version
+        table.insert(self.open.versions, (self.buf:apply(splices)))
+        if by then carry(self.buf, by, before, primary, v0, changes, order, spans) end
         if first then
             local r = self.open.before[self.open.primary]
             local lo, hi = math.min(r.anchor, r.head), math.max(r.anchor, r.head)
@@ -993,7 +1021,7 @@ do
     function TextObject.surrounding(buf, pos, opener, closer, skip)
         skip = skip or 0
         if opener == closer then
-            local bol, eol = buf:line_start_of(pos), buf:line_end_of(pos)
+            local bol, eol = buf:bol(buf:line_at(pos)), buf:eol(buf:line_at(pos))
             if eol == bol then return nil end
             local left
             local at = math.min(pos, buf:left(eol))
@@ -2286,11 +2314,11 @@ both(
     'extend_to_line_start',
     'Goto line start',
     'Extend to line start',
-    function(buf, r) return buf:line_start_of(cursor(buf, r)) end
+    function(buf, r) return buf:bol(buf:line_at(cursor(buf, r))) end
 )
 both('goto_line_end', 'extend_to_line_end', 'Goto line end', 'Extend to line end', function(buf, r)
     local c = cursor(buf, r)
-    return math.max(buf:left(buf:line_end_of(c)), buf:line_start_of(c))
+    return math.max(buf:left(buf:eol(buf:line_at(c))), buf:bol(buf:line_at(c)))
 end)
 both(
     'goto_first_nonwhitespace',
@@ -2300,7 +2328,7 @@ both(
     function(buf, r)
         local c = cursor(buf, r)
         local first = buf:first_non_ws(c)
-        if first == buf:line_end_of(c) then return c end
+        if first == buf:eol(buf:line_at(c)) then return c end
         return first
     end
 )
@@ -2309,7 +2337,7 @@ both(
     'extend_to_line_end_newline',
     'Goto newline at line end',
     'Extend to line end',
-    function(buf, r) return buf:line_end_of(cursor(buf, r)) end
+    function(buf, r) return buf:eol(buf:line_at(cursor(buf, r))) end
 )
 
 local function goto_line(cx, extend)
@@ -2347,10 +2375,10 @@ local function goto_column(extend)
         local buf = doc.buf
         each(function(r)
             local c = cursor(buf, r)
-            local bol = buf:line_start_of(c)
+            local bol = buf:bol(buf:line_at(c))
             local pos = bol
             for _ = 2, cx.count do
-                if pos >= buf:line_end_of(c) then break end
+                if pos >= buf:eol(buf:line_at(c)) then break end
                 pos = buf:right(pos)
             end
             return put_cursor(buf, r, pos, extend)
@@ -2746,7 +2774,7 @@ local function paste(cx, before, values)
         local value = (values[i] or values[#values]):rep(cx.count)
         local pos
         if before then
-            pos = lines and buf:line_start_of(from(r)) or from(r)
+            pos = lines and buf:bol(buf:line_at(from(r))) or from(r)
         elseif lines then
             local _, last = lines_of(buf, r)
             pos = line_start(buf, last + 1)
@@ -3711,7 +3739,7 @@ command('delete_char_backward', 'Delete previous char', function()
     for i, r in ipairs(doc.sel.ranges) do
         local c = cursor(buf, r)
         local p = buf:left(c)
-        local bol = buf:line_start_of(c)
+        local bol = buf:bol(buf:line_at(c))
         local lead = buf:slice(bol, c)
         if doc.unit ~= '\t' and c > bol and lead:match('^ +$') then
             local w = #doc.unit
@@ -3760,8 +3788,8 @@ command('kill_to_line_start', 'Delete till start of line', function()
     for i, r in ipairs(doc.sel.ranges) do
         local c = cursor(buf, r)
         local first = buf:first_non_ws(c)
-        local start = (c > first) and first or buf:line_start_of(c)
-        if c == buf:line_start_of(c) then start = buf:left(c) end
+        local start = (c > first) and first or buf:bol(buf:line_at(c))
+        if c == buf:bol(buf:line_at(c)) then start = buf:left(c) end
         changes[i] = { start, c, '' }
     end
     edit(changes)
@@ -3771,7 +3799,7 @@ command('kill_to_line_end', 'Delete till end of line', function()
     local changes = {}
     for i, r in ipairs(doc.sel.ranges) do
         local c = cursor(buf, r)
-        local e = buf:line_end_of(c)
+        local e = buf:eol(buf:line_at(c))
         if e == c then e = buf:right(c) end
         changes[i] = { c, e, '' }
     end
@@ -4692,7 +4720,7 @@ command('goto_file', 'Goto files/URLs in selections', function()
         local path = fragment(r)
         if #path <= 1 then
             local c = cursor(buf, r)
-            local line, bol = buf:line(buf:line_at(c)), buf:line_start_of(c)
+            local line, bol = buf:line(buf:line_at(c)), buf:bol(buf:line_at(c))
             for s, word, e in line:gmatch('()([%w_%./~%-]+)()') do
                 if bol + s - 1 <= c and c < bol + e - 1 then path = word end
             end

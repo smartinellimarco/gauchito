@@ -7,7 +7,7 @@ local history = { steps = {}, redo = {}, open = {} }
 
 -- every edit goes through here instead of buf:apply
 local function edit(splices)
-    local v = buf:apply(splices, sel)
+    local v = buf:apply(splices)
     if v then table.insert(history.open, v) end
 end
 

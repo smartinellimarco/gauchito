@@ -10,7 +10,12 @@ local function insert(text)
     for _, r in ipairs(sel.ranges) do
         splices[#splices + 1] = gauchito.splice.new(r.head, r.head, text)
     end
-    buf:apply(splices, sel)
+    local _, edits = buf:apply(splices)
+    local ranges = {}
+    for i, e in ipairs(edits) do
+        ranges[i] = { anchor = e.new_to, head = e.new_to }
+    end
+    if #ranges > 0 then sel:set(ranges, sel.primary) end
 end
 
 local function backspace()
@@ -21,12 +26,14 @@ local function backspace()
         if from == to and from > 0 then from = buf:left(to) end
         splices[#splices + 1] = gauchito.splice.new(from, to, '')
     end
-    buf:apply(splices, sel)
+    buf:apply(splices)
 end
 ```
 
-Every cursor ends up after its own insert, since the selection owns the edit. If deleting the text
-between two cursors leaves them on the same spot, they become one.
+Text typed at a cursor goes after it, so `insert` moves each cursor to where its text ended: the
+edits come left to right, one per splice, in the order `sel.ranges` lists the cursors. A delete
+needs nothing, since a cursor on deleted text stays where the text was. If deleting the text between
+two cursors leaves them on the same spot, they become one.
 
 ## Adding a cursor below
 
