@@ -177,7 +177,8 @@ pub(crate) fn env(lua: &Lua, argv: Vec<String>, host: Rc<Host>) -> LuaResult<Lua
 
     gauchito.set("mouse", mouse)?;
 
-    let frame = lua.create_function(move |_, ()| LuaFrame::new(host.clone()))?;
+    let frame_host = host.clone();
+    let frame = lua.create_function(move |_, ()| LuaFrame::new(frame_host.clone()))?;
 
     gauchito.set("frame", frame)?;
 
@@ -201,6 +202,11 @@ pub(crate) fn env(lua: &Lua, argv: Vec<String>, host: Rc<Host>) -> LuaResult<Lua
 
     env.set("os", os)?;
     env.set("gauchito", gauchito)?;
+
+    let base = env.clone();
+    let require = lua.create_function(move |lua, name: String| host.modules.require(lua, &base, name))?;
+
+    env.set("require", require)?;
 
     Ok(env)
 }

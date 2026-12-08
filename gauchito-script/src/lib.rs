@@ -3,6 +3,7 @@ mod clipboard;
 mod files;
 mod host;
 mod inbox;
+mod modules;
 mod objects;
 mod ports;
 mod requests;
@@ -42,6 +43,11 @@ impl ScriptRuntime {
 
     pub fn load_config(&self, path: &Path) -> anyhow::Result<()> {
         let source = std::fs::read_to_string(path).with_context(|| format!("no config at {}", path.display()))?;
+        let path = std::path::absolute(path)?;
+
+        if let Some(dir) = path.parent() {
+            self.host.modules.root(dir.to_path_buf());
+        }
 
         self.load(&source)
     }
@@ -65,6 +71,7 @@ impl ScriptRuntime {
         }
 
         *self.host.screen.borrow_mut() = screen;
+        self.host.modules.close();
         self.read_input();
 
         let Some(main) = self.main.borrow_mut().take() else {

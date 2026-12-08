@@ -1,7 +1,7 @@
 # gauchito
 
-gauchito is a host for building text editors. The editor is a single Lua file, the config, which
-the host program `gau` runs.
+gauchito is a host for building text editors. The editor is a Lua file, the config, which the host
+program `gau` runs, with the modules it keeps next to it.
 
 ## Motivation
 
