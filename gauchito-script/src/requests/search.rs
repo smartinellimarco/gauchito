@@ -5,7 +5,6 @@ use super::Answer;
 use crate::ScriptRuntime;
 use crate::objects::LuaBuffer;
 
-// The worker gets a clone of the rope, which costs a pointer, so typing goes on meanwhile.
 pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
     let buf: LuaUserDataRef<LuaBuffer> = request.get(2)?;
     let pattern: String = request.get(3)?;

@@ -7,7 +7,6 @@ use gauchito_core::{Buffer, Selection, Span};
 
 use super::LuaBuffer;
 
-// A live selection: its pins sit in the buffer, and what Lua reads is spans as they are now.
 pub(crate) struct LuaSelection {
     pub(crate) buf: Rc<RefCell<Buffer>>,
     pub(crate) selection: RefCell<Selection>,
@@ -52,7 +51,6 @@ impl LuaUserData for LuaSelection {
         });
     }
 
-    // Setting takes the old ranges out of the buffer.
     fn add_methods<M: LuaUserDataMethods<Self>>(methods: &mut M) {
         methods.add_method("set", |_, this, (ranges, primary): (Vec<LuaTable>, Option<usize>)| {
             if ranges.is_empty() {

@@ -7,7 +7,6 @@ use gauchito_ui::{Input, KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, 
 use super::Answer;
 use crate::{Event, Reader, ScriptRuntime};
 
-// The next event, of kind `only` when given; nothing once `timeout` ms pass first.
 pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
     let only: Option<String> = request.get("only")?;
     let timeout: Option<u64> = request.get("timeout")?;

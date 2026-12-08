@@ -15,6 +15,7 @@ pub fn best(items: &[String], paths: bool, query: &str, n: usize, cancelled: &At
     let pattern = Pattern::parse(query, CaseMatching::Smart, Normalization::Smart);
     let mut buf = Vec::new();
     let mut scored = Vec::new();
+
     for (index, item) in items.iter().enumerate() {
         if cancelled.load(Ordering::Relaxed) {
             break;
@@ -24,9 +25,12 @@ pub fn best(items: &[String], paths: bool, query: &str, n: usize, cancelled: &At
             scored.push((score, index));
         }
     }
+
     let total = scored.len();
+
     scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
     scored.truncate(n);
+
     let hits = scored
         .into_iter()
         .map(|(_, index)| {

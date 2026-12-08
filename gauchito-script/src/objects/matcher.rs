@@ -2,7 +2,6 @@ use std::sync::Arc;
 
 use mlua::prelude::*;
 
-// The items live in the host, so a big list crosses into Rust once and never on each key.
 pub(crate) struct LuaMatcher {
     pub(crate) items: Arc<Vec<String>>,
     pub(crate) paths: bool,

@@ -8,7 +8,6 @@ use super::stamp::{self, stamp_of};
 use crate::ScriptRuntime;
 use crate::objects::Text;
 
-// Never cancelled: stopping halfway is the half-written file this exists to prevent.
 pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
     let path: String = request.get(2)?;
     let text = Text::read(request.get(3)?, "write")?;
@@ -34,7 +33,6 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
     Ok(None)
 }
 
-// Runs on a blocking thread.
 fn write(path: &str, text: &Text, expected: Option<Stamp>, force: bool, parents: bool) -> anyhow::Result<Stamp> {
     let real = disk::resolve(Path::new(path))?;
 

@@ -61,11 +61,10 @@ impl Answer {
 }
 
 impl ScriptRuntime {
-    // What touches the world, in the order `gauchito.lua` lists it. None: `co` waits for its answer.
-    // Some: it goes on at once. A coroutine yielded starts in the background.
     pub(crate) fn ask(&self, co: LuaThread, request: LuaValue) -> LuaResult<Option<Answer>> {
         if let LuaValue::Thread(other) = request {
             self.host.ready.borrow_mut().push_back((other, Answer::nothing()));
+
             return Ok(Some(Answer::nothing()));
         }
 

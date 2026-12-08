@@ -2,8 +2,6 @@ use mlua::prelude::*;
 
 use gauchito_core::{Buffer, BufferId, Missing};
 
-// Opaque on purpose: Lua compares it and nothing else, so it can become a CRDT frontier. It names
-// its buffer, so a version of one is never taken for a version of another.
 pub(crate) struct LuaVersion {
     pub(crate) buf: BufferId,
     pub(crate) n: u64,

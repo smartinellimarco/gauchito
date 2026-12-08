@@ -23,7 +23,6 @@ impl LuaBuffer {
         LuaBuffer(Rc::new(RefCell::new(buf)))
     }
 
-    // Ropey 2 panics on offsets inside a char; a script gets a Lua error instead.
     pub(crate) fn boundary(buf: &Buffer, pos: usize) -> LuaResult<usize> {
         if pos > buf.text().len() || !buf.text().is_char_boundary(pos) {
             return Err(LuaError::runtime(format!("position {pos} is not a char boundary")));
@@ -32,7 +31,6 @@ impl LuaBuffer {
         Ok(pos)
     }
 
-    // A tab has to reach a stop.
     pub(crate) fn tab_width(width: usize) -> LuaResult<usize> {
         if width == 0 {
             return Err(LuaError::runtime("tab width must be at least 1"));
@@ -55,7 +53,6 @@ impl LuaBuffer {
         Ok(t)
     }
 
-    // Without one a mark doesn't grow: text typed at either edge stays out.
     fn read_gravity(ends: Option<LuaTable>) -> LuaResult<(Gravity, Gravity)> {
         let Some(ends) = ends else {
             return Ok((Gravity::Right, Gravity::Left));
@@ -88,7 +85,6 @@ impl LuaBuffer {
         Ok(Some(data))
     }
 
-    // `inside` holds the tables on the way down, so a table that holds itself is caught.
     fn plain(value: LuaValue, inside: &mut Vec<*const c_void>) -> LuaResult<Data> {
         match value {
             LuaValue::Boolean(b) => Ok(Data::Boolean(b)),
@@ -171,6 +167,7 @@ impl LuaUserData for LuaBuffer {
         methods.add_method("indent", |lua, this, ()| {
             let found = {
                 let buf = this.0.borrow();
+
                 style::indent(&buf.text().slice(..))
             };
             let Some(indent) = found else {
@@ -236,6 +233,7 @@ impl LuaUserData for LuaBuffer {
                 if c == '\n' {
                     break;
                 }
+
                 line.push(c);
             }
 
@@ -256,7 +254,6 @@ impl LuaUserData for LuaBuffer {
             Ok(move_line_end(&text, bol))
         });
 
-        // At EOF after a final newline the cursor sits on the empty last line, not the one before.
         methods.add_method("line_at", |_, this, pos: usize| {
             let buf = this.0.borrow();
             let len = buf.text().len();
@@ -452,7 +449,6 @@ impl LuaUserData for LuaBuffer {
             }
         });
 
-        // All or none: every mark is checked before any is made.
         methods.add_method("mark", |_, this, (ns, marks): (LuaUserDataRef<LuaNamespace>, Vec<LuaTable>)| {
             let mut specs = Vec::new();
 
@@ -510,6 +506,7 @@ impl LuaUserData for LuaBuffer {
 
             let found = {
                 let mut buf = this.0.borrow_mut();
+
                 buf.marks(&ns.0, &marks)
             };
             let reads = match found {
@@ -538,6 +535,7 @@ impl LuaUserData for LuaBuffer {
         methods.add_method("marks_in", |lua, this, (ns, from, to): (LuaUserDataRef<LuaNamespace>, usize, usize)| {
             let reads = {
                 let mut buf = this.0.borrow_mut();
+
                 buf.marks_in(&ns.0, from, to)
             };
             let mut tables = Vec::new();

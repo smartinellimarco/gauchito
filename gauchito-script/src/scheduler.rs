@@ -5,11 +5,12 @@ use crate::{Event, ScriptRuntime};
 
 impl ScriptRuntime {
     pub(crate) fn step(&self, co: LuaThread, answer: Answer) {
-        // Closed while its answer waited here.
         if co.status() != LuaThreadStatus::Resumable {
             return;
         }
+
         let is_main = self.host.main.borrow().as_ref() == Some(&co);
+
         if let Err(e) = self.try_step(co, answer) {
             if is_main {
                 *self.host.error.borrow_mut() = Some(e.to_string());
@@ -19,7 +20,6 @@ impl ScriptRuntime {
         }
     }
 
-    // Runs `co` until it parks on a request or returns; a request that answers at once lets it go on.
     fn try_step(&self, co: LuaThread, answer: Answer) -> LuaResult<()> {
         let mut answer = answer;
 
@@ -31,6 +31,7 @@ impl ScriptRuntime {
                 if self.host.main.borrow().as_ref() == Some(&co) {
                     self.host.done.set(true);
                 }
+
                 return Ok(());
             }
 

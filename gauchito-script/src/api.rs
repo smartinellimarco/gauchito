@@ -11,7 +11,6 @@ use crate::Host;
 use crate::objects::{LuaBuffer, LuaFrame, LuaMatcher, LuaNamespace, LuaSelection, LuaSplice, Text};
 use crate::ports::{Channel, LuaPort};
 
-// The language as is; io, debug, package, load, dofile and loadfile are the host's to decide.
 const ALLOWED: &[&str] = &[
     "assert",
     "error",
@@ -39,16 +38,18 @@ const ALLOWED: &[&str] = &[
     "coroutine",
 ];
 
-// Everything the config can call, in the order `gauchito.lua` lists it.
 pub(crate) fn env(lua: &Lua, argv: Vec<String>, host: Rc<Host>) -> LuaResult<LuaTable> {
     let gauchito = lua.create_table()?;
 
     gauchito.set("version", env!("CARGO_PKG_VERSION"))?;
     gauchito.set("argv", argv)?;
+
     let cwd = std::env::current_dir()?;
+
     gauchito.set("cwd", cwd.to_string_lossy().into_owned())?;
 
     let dirs = lua.create_table()?;
+
     dirs.set("home", paths::home_dir().to_string_lossy().into_owned())?;
     dirs.set("config", paths::config_dir().to_string_lossy().into_owned())?;
     dirs.set("state", paths::state_dir().to_string_lossy().into_owned())?;
@@ -67,6 +68,7 @@ pub(crate) fn env(lua: &Lua, argv: Vec<String>, host: Rc<Host>) -> LuaResult<Lua
             Err(e) => Ok((None, Some(e.to_string()))),
         }
     })?;
+
     buf.set("new", new_buf)?;
     gauchito.set("buf", buf)?;
 
@@ -76,6 +78,7 @@ pub(crate) fn env(lua: &Lua, argv: Vec<String>, host: Rc<Host>) -> LuaResult<Lua
 
         Ok(LuaSelection { buf: buf.0.clone(), selection: RefCell::new(made) })
     })?;
+
     selection.set("new", new_selection)?;
     gauchito.set("selection", selection)?;
 
@@ -87,13 +90,16 @@ pub(crate) fn env(lua: &Lua, argv: Vec<String>, host: Rc<Host>) -> LuaResult<Lua
 
         Ok(LuaSplice(Splice::new(p, q, text)))
     })?;
+
     splice.set("new", new_splice)?;
     gauchito.set("splice", splice)?;
 
     let ns = lua.create_function(|_, ()| Ok(LuaNamespace(Namespace::new())))?;
+
     gauchito.set("ns", ns)?;
 
     let chan = lua.create_function(|_, ()| Ok(LuaPort::new(Channel::default())))?;
+
     gauchito.set("chan", chan)?;
 
     let clipboard = lua.create_table()?;
@@ -108,11 +114,13 @@ pub(crate) fn env(lua: &Lua, argv: Vec<String>, host: Rc<Host>) -> LuaResult<Lua
         let Ok(text) = String::from_utf8(bytes) else {
             return Ok((None, Some("not utf-8".to_string())));
         };
+
         match setter.clipboard.set(text) {
             Ok(()) => Ok((Some(true), None)),
             Err(e) => Ok((None, Some(e))),
         }
     })?;
+
     clipboard.set("get", get)?;
     clipboard.set("set", set)?;
     gauchito.set("clipboard", clipboard)?;
@@ -123,11 +131,13 @@ pub(crate) fn env(lua: &Lua, argv: Vec<String>, host: Rc<Host>) -> LuaResult<Lua
 
         if let Some(opts) = opts {
             let asked: Option<bool> = opts.get("paths")?;
+
             paths = asked == Some(true);
         }
 
         Ok(LuaMatcher { items: Arc::new(items), paths })
     })?;
+
     matcher.set("new", new_matcher)?;
     gauchito.set("matcher", matcher)?;
 
@@ -136,6 +146,7 @@ pub(crate) fn env(lua: &Lua, argv: Vec<String>, host: Rc<Host>) -> LuaResult<Lua
 
         Ok(gauchito_ui::width(&text, Clusters::of(lua)))
     })?;
+
     gauchito.set("width", width)?;
 
     gauchito.set("json", json(lua)?)?;
@@ -146,6 +157,7 @@ pub(crate) fn env(lua: &Lua, argv: Vec<String>, host: Rc<Host>) -> LuaResult<Lua
 
         lua.to_value(&value)
     })?;
+
     gauchito.set("languages", languages)?;
 
     let glob = lua.create_function(|_, (pattern, path): (String, String)| {
@@ -153,6 +165,7 @@ pub(crate) fn env(lua: &Lua, argv: Vec<String>, host: Rc<Host>) -> LuaResult<Lua
 
         Ok(glob.compile_matcher().is_match(path))
     })?;
+
     gauchito.set("glob", glob)?;
 
     let mouse_host = host.clone();
@@ -161,9 +174,11 @@ pub(crate) fn env(lua: &Lua, argv: Vec<String>, host: Rc<Host>) -> LuaResult<Lua
 
         screen.mouse(on).map_err(LuaError::external)
     })?;
+
     gauchito.set("mouse", mouse)?;
 
     let frame = lua.create_function(move |_, ()| LuaFrame::new(host.clone()))?;
+
     gauchito.set("frame", frame)?;
 
     lua.set_named_registry_value("gauchito", &gauchito)?;
@@ -173,10 +188,10 @@ pub(crate) fn env(lua: &Lua, argv: Vec<String>, host: Rc<Host>) -> LuaResult<Lua
 
     for name in ALLOWED {
         let value: LuaValue = globals.get(*name)?;
+
         env.set(*name, value)?;
     }
 
-    // Only the clock of os: the rest of it is the host's to decide.
     let lua_os: LuaTable = globals.get("os")?;
     let os = lua.create_table()?;
 
@@ -190,11 +205,9 @@ pub(crate) fn env(lua: &Lua, argv: Vec<String>, host: Rc<Host>) -> LuaResult<Lua
     Ok(env)
 }
 
-// Whether the terminal draws a grapheme in one cell group, as the screen said when the run started.
 pub(crate) struct Clusters(pub(crate) bool);
 
 impl Clusters {
-    // Without a screen nothing is drawn, so columns follow Unicode.
     pub(crate) fn of(lua: &Lua) -> bool {
         match lua.app_data_ref::<Clusters>() {
             Some(clusters) => clusters.0,
@@ -216,6 +229,7 @@ fn toml(lua: &Lua) -> LuaResult<LuaTable> {
 
         Ok((lua.to_value(&value)?, None))
     })?;
+
     toml.set("decode", decode)?;
 
     Ok(toml)
@@ -231,11 +245,13 @@ fn json(lua: &Lua) -> LuaResult<LuaTable> {
 
         Ok(t)
     })?;
+
     json.set("array", array)?;
 
     let encode = lua.create_function(|_, value: LuaValue| {
         serde_json::to_string(&value).map_err(|e| LuaError::runtime(format!("json.encode: {e}")))
     })?;
+
     json.set("encode", encode)?;
 
     let decode = lua.create_function(|lua, text: LuaString| {
@@ -246,6 +262,7 @@ fn json(lua: &Lua) -> LuaResult<LuaTable> {
 
         Ok((lua.to_value(&value)?, None))
     })?;
+
     json.set("decode", decode)?;
 
     Ok(json)

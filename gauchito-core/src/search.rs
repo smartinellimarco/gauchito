@@ -42,6 +42,7 @@ pub fn search(
     let chunks = Chunks { cursor: text.chunk_cursor(), len: text.len() };
     let input = Input::new(chunks).range(from..to);
     let mut found = Vec::new();
+
     for m in re.find_iter(input) {
         if cancelled.load(Ordering::Relaxed) {
             break;
@@ -49,6 +50,7 @@ pub fn search(
 
         found.push((m.start(), m.end()));
     }
+
     Ok(found)
 }
 

@@ -26,6 +26,7 @@ pub fn grep(
     let binary = if skip_binary { BinaryDetection::quit(b'\x00') } else { BinaryDetection::none() };
     let mut searcher = SearcherBuilder::new().binary_detection(binary).build();
     let mut hits = Vec::new();
+
     for entry in entries(dir, filter) {
         if cancelled.load(Ordering::Relaxed) {
             break;
@@ -55,5 +56,6 @@ pub fn grep(
             }),
         );
     }
+
     Ok(hits)
 }

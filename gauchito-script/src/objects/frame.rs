@@ -7,8 +7,6 @@ use gauchito_ui::{Color, CursorShape, Frame, Modifier, Style};
 use super::LuaBuffer;
 use crate::Host;
 
-// A frame of the screen, or a region of one. Lua passes plain values, this reads them, and the
-// canvas draws.
 pub(crate) struct LuaFrame {
     host: Rc<Host>,
     frame: Frame,
@@ -35,7 +33,6 @@ impl LuaFrame {
         }
     }
 
-    // A color is a name, '#rrggbb' or 0 to 255, and 'reset' is the terminal's.
     fn read_color(table: &LuaTable, name: &str) -> LuaResult<Option<Color>> {
         let value: LuaValue = table.get(name)?;
 
@@ -58,7 +55,6 @@ impl LuaFrame {
         }
     }
 
-    // True adds the modifier, false takes it off, nil leaves the style as it was.
     fn read_modifier(table: &LuaTable, name: &str, modifier: Modifier, style: Style) -> LuaResult<Style> {
         let on: Option<bool> = table.get(name)?;
 
@@ -109,7 +105,6 @@ impl LuaFrame {
     }
 }
 
-// What `f:line(x, y, buf, n, col, tw, spans, at)` takes, in that order.
 type LineArguments = (u16, u16, LuaUserDataRef<LuaBuffer>, usize, usize, usize, Option<LuaTable>, Option<usize>);
 
 impl LuaUserData for LuaFrame {

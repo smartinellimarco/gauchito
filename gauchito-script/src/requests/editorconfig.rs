@@ -2,8 +2,6 @@ use super::Answer;
 use crate::ScriptRuntime;
 use mlua::prelude::*;
 
-// The properties that apply to `path` as written, values lowercased as the spec reads them; which one
-// wins over what the file already uses is the config's call.
 pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
     let path: String = request.get(2)?;
 
@@ -16,7 +14,6 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
     Ok(None)
 }
 
-// Runs on a blocking thread.
 fn properties(path: &str) -> anyhow::Result<Vec<(String, String)>> {
     let mut properties = ec4rs::properties_of(path)?;
 

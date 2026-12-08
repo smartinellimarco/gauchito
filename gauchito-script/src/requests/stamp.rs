@@ -4,7 +4,6 @@ use gauchito_core::disk::Stamp;
 
 use super::Answer;
 
-// Opaque like the version: Lua compares it and nothing else. A file that isn't there is false.
 pub(super) struct LuaStamp(pub(super) Stamp);
 
 impl LuaUserData for LuaStamp {

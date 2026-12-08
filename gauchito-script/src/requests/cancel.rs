@@ -3,8 +3,6 @@ use mlua::prelude::*;
 use super::Answer;
 use crate::ScriptRuntime;
 
-// Stops what the target waits on and closes it. An answer already queued for it is dropped when its
-// turn comes, and a save goes on: a file is never left half written.
 pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
     let target: LuaThread = request.get(2)?;
 
@@ -16,6 +14,7 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
 
     let library: LuaTable = rt.lua.globals().get("coroutine")?;
     let close: LuaFunction = library.get("close")?;
+
     close.call::<LuaMultiValue>(&target)?;
 
     if rt.host.main.borrow().as_ref() == Some(&target) {

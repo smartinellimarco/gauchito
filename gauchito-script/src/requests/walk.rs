@@ -15,7 +15,6 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
     Ok(None)
 }
 
-// The options of `walk` and `grep`, which leave out nothing unless asked.
 pub(super) fn filter_of(request: &LuaTable) -> LuaResult<disk::Filter> {
     let depth: Option<usize> = request.get("depth")?;
     let ignore: Option<bool> = request.get("ignore")?;

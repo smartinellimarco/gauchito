@@ -11,7 +11,6 @@ use super::stamp::LuaStamp;
 use crate::ScriptRuntime;
 use crate::objects::LuaBuffer;
 
-// With `buffer`, the text comes back as a buffer made on the worker, and never crosses into Lua.
 pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
     let path: String = request.get(2)?;
     let buffer: Option<bool> = request.get("buffer")?;
@@ -36,14 +35,12 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
     Ok(None)
 }
 
-// Runs on a blocking thread.
 fn read(path: &str) -> anyhow::Result<(Vec<u8>, Stamp)> {
     let real = disk::resolve(Path::new(path))?;
 
     disk::locked(&real, || disk::read(&real))
 }
 
-// Runs on a blocking thread.
 fn open(path: &str) -> anyhow::Result<(Rope, Stamp)> {
     let (bytes, stamp) = read(path)?;
     let text = text_from_utf8(&bytes)?;

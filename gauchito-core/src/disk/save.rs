@@ -13,12 +13,15 @@ pub fn make_folder(path: &Path) -> anyhow::Result<()> {
 
 pub fn save(path: &Path, chunks: &[&[u8]], expected: Option<Stamp>, force: bool) -> anyhow::Result<Stamp> {
     check(path, expected, force)?;
+
     let backup = Backup::take(path)?;
+
     if let Err(e) = recheck(&backup, path, expected, force) {
         backup.abort(path);
 
         return Err(e);
     }
+
     match write(path, chunks) {
         Ok(written) => {
             backup.finish(path)?;
@@ -62,9 +65,11 @@ fn recheck(backup: &Backup, path: &Path, expected: Option<Stamp>, force: bool) -
     let Some(original) = backup.original(path) else {
         return Ok(());
     };
+
     if !force && stamp(original)? != expected {
         bail!("changed on disk");
     }
+
     Ok(())
 }
 

@@ -87,6 +87,7 @@ impl<T: Width> Seq<T> {
                     for &c in children {
                         if pos < self.nodes[c].width[0] {
                             next = Some(c);
+
                             break;
                         }
 

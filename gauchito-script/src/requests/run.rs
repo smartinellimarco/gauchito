@@ -7,8 +7,6 @@ use super::Answer;
 use crate::ScriptRuntime;
 use crate::objects::Text;
 
-// The program and its arguments go as they are, no shell in between. A program that exits with an
-// error still answers, with its code; only one that can't start fails.
 pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
     let argv: Vec<String> = request.sequence_values().skip(1).collect::<LuaResult<_>>()?;
     let input = match request.get::<LuaValue>("input")? {
@@ -26,15 +24,16 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
         .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        // Nothing the config started outlives gau.
         .kill_on_drop(true);
     if let Some(cwd) = cwd {
         command.current_dir(cwd);
     }
+
     let mut child = match command.spawn() {
         Ok(child) => child,
         Err(e) => {
             rt.host.answer(co, Answer::failed(format!("{program}: {e}")));
+
             return Ok(None);
         }
     };
@@ -42,8 +41,6 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
     let stdin = child.stdin.take();
 
     rt.host.wait(co, async move {
-        // Written while the output is read, so a program that writes before it has read all of its
-        // input can't stall on full pipes.
         let feed = async move {
             if let (Some(mut stdin), Some(input)) = (stdin, input) {
                 for chunk in input.chunks() {

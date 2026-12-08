@@ -2,8 +2,6 @@ use mlua::prelude::*;
 
 use super::LuaBuffer;
 
-// Text a request consumes: a string as given, or a buffer's text, whole or `{ buf, from, to }`,
-// taken as a clone of its rope, which costs a pointer, so it never has to cross into Lua.
 pub(crate) enum Text {
     Bytes(Vec<u8>),
     Rope(ropey::Rope, usize, usize),

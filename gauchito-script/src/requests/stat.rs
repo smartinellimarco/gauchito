@@ -6,7 +6,6 @@ use mlua::prelude::*;
 use super::{Answer, stamp};
 use crate::ScriptRuntime;
 
-// Under the folder's lock, so it never answers in the middle of a write.
 pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
     let path: String = request.get(2)?;
 
@@ -15,7 +14,6 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
     Ok(None)
 }
 
-// Runs on a blocking thread.
 fn stat(path: &str) -> anyhow::Result<Option<Stamp>> {
     let real = disk::resolve(Path::new(path))?;
 
