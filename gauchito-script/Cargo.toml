@@ -11,7 +11,7 @@ publish              = false
 anyhow        = { workspace = true }
 gauchito-core = { workspace = true }
 gauchito-ui   = { workspace = true }
-mlua          = { version = "0.12.2", features = ["lua54", "vendored", "async", "error-send", "serde"] }
+mlua          = { version = "0.12.2", features = ["lua54", "vendored", "error-send", "serde"] }
 ropey         = { workspace = true }
 tokio         = { workspace = true }
 ec4rs         = "1.2.0"
