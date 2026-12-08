@@ -1,7 +1,6 @@
 mod cancel;
 mod cancel_on_drop;
 mod changed;
-mod channel;
 mod editorconfig;
 mod entries;
 mod grep;
@@ -12,12 +11,10 @@ mod read;
 mod run;
 mod search;
 mod sleep;
-mod spawn;
 mod stamp;
 mod stat;
 mod suspend;
 mod walk;
-mod watch;
 mod write;
 
 pub(crate) use input::event_table;
@@ -25,7 +22,7 @@ pub(crate) use input::event_table;
 use mlua::prelude::*;
 
 use crate::ScriptRuntime;
-use crate::objects::{LuaChannel, LuaWatch};
+use crate::ports::{self, LuaPort};
 
 #[cfg(test)]
 pub(crate) use stamp::stamp_of;
@@ -97,40 +94,17 @@ impl ScriptRuntime {
             "editorconfig" => editorconfig::ask(self, co, &request),
             "changed" => changed::ask(self, co, &request),
             "run" => run::ask(self, co, &request),
-            "spawn" => spawn::spawn(&request),
-            "send" if on_channel(&request)? => channel::send(self, &request),
-            "send" => spawn::send(self, co, &request),
-            "recv" if on_channel(&request)? => channel::recv(co, &request),
-            "recv" if on_watch(&request)? => watch::recv(self, co, &request),
-            "recv" => spawn::recv(self, co, &request),
-            "close" if on_channel(&request)? => channel::close(self, &request),
-            "close" if on_watch(&request)? => watch::close(&request),
-            "close" => spawn::close(self, co, &request),
-            "kill" => spawn::kill(&request),
-            "watch" => watch::watch(&request),
+            "spawn" => ports::spawn(&request),
+            "send" => LuaPort::of(&request)?.send(self, co, &request),
+            "recv" => LuaPort::of(&request)?.recv(self, co, &request),
+            "close" => LuaPort::of(&request)?.close(self, co),
+            "kill" => LuaPort::of(&request)?.kill(),
+            "watch" => ports::watch(&request),
             "walk" => walk::ask(self, co, &request),
             "search" => search::ask(self, co, &request),
             "match" => r#match::ask(self, co, &request),
             "grep" => grep::ask(self, co, &request),
             _ => Err(LuaError::runtime(format!("unknown request: {name}"))),
         }
-    }
-}
-
-fn on_channel(request: &LuaTable) -> LuaResult<bool> {
-    let target: LuaValue = request.get(2)?;
-
-    match target {
-        LuaValue::UserData(target) => Ok(target.is::<LuaChannel>()),
-        _ => Ok(false),
-    }
-}
-
-fn on_watch(request: &LuaTable) -> LuaResult<bool> {
-    let target: LuaValue = request.get(2)?;
-
-    match target {
-        LuaValue::UserData(target) => Ok(target.is::<LuaWatch>()),
-        _ => Ok(false),
     }
 }
