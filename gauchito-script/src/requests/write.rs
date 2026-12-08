@@ -1,9 +1,7 @@
 use std::path::Path;
 
-use mlua::prelude::*;
-use tokio::task::spawn_blocking;
-
 use gauchito_core::disk::{self, Stamp};
+use mlua::prelude::*;
 
 use super::Answer;
 use super::stamp::{self, stamp_of};
@@ -31,25 +29,7 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
         known = stamp_of(expected, "write: expected")?;
     }
 
-    let host = rt.host.clone();
-
-    host.writing.set(host.writing.get() + 1);
-
-    tokio::task::spawn_local(async move {
-        let written = spawn_blocking(move || write(&path, &text, known, force, parents)).await;
-
-        host.writing.set(host.writing.get() - 1);
-
-        let answer = match written {
-            Ok(Ok(stamp)) => stamp::answer(Some(stamp)),
-            Ok(Err(e)) => Answer::failed(e.to_string()),
-            Err(e) => Answer::failed(e.to_string()),
-        };
-
-        // The answer first: its coroutine knows the new stamp before a watcher hears of it.
-        host.answer(co, answer);
-        host.recheck();
-    });
+    rt.host.write(co, move || write(&path, &text, known, force, parents), |stamp| stamp::answer(Some(stamp)));
 
     Ok(None)
 }
@@ -67,7 +47,7 @@ fn write(path: &str, text: &Text, expected: Option<Stamp>, force: bool, parents:
 
 impl ScriptRuntime {
     pub async fn writes_done(&self) {
-        while self.host.writing.get() > 0 {
+        while self.host.files.writing() {
             self.woken().await;
         }
     }

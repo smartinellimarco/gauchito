@@ -98,19 +98,9 @@ pub(crate) fn env(lua: &Lua, argv: Vec<String>, host: Rc<Host>) -> LuaResult<Lua
 
     let clipboard = lua.create_table()?;
     let getter = host.clone();
-    let get = lua.create_function(move |_, ()| {
-        let mut clipboard = match getter.take_clipboard() {
-            Ok(clipboard) => clipboard,
-            Err(e) => return Ok((None, Some(e))),
-        };
-        let text = clipboard.get_text();
-
-        getter.keep_clipboard(clipboard);
-
-        match text {
-            Ok(text) => Ok((Some(text), None)),
-            Err(e) => Ok((None, Some(e.to_string()))),
-        }
+    let get = lua.create_function(move |_, ()| match getter.clipboard.get() {
+        Ok(text) => Ok((Some(text), None)),
+        Err(e) => Ok((None, Some(e))),
     })?;
     let setter = host.clone();
     let set = lua.create_function(move |_, value: LuaValue| {
@@ -118,17 +108,9 @@ pub(crate) fn env(lua: &Lua, argv: Vec<String>, host: Rc<Host>) -> LuaResult<Lua
         let Ok(text) = String::from_utf8(bytes) else {
             return Ok((None, Some("not utf-8".to_string())));
         };
-        let mut clipboard = match setter.take_clipboard() {
-            Ok(clipboard) => clipboard,
-            Err(e) => return Ok((None, Some(e))),
-        };
-        let done = clipboard.set_text(text);
-
-        setter.keep_clipboard(clipboard);
-
-        match done {
+        match setter.clipboard.set(text) {
             Ok(()) => Ok((Some(true), None)),
-            Err(e) => Ok((None, Some(e.to_string()))),
+            Err(e) => Ok((None, Some(e))),
         }
     })?;
     clipboard.set("get", get)?;

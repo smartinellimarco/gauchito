@@ -12,7 +12,7 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
     let only: Option<String> = request.get("only")?;
     let timeout: Option<u64> = request.get("timeout")?;
 
-    if rt.host.reader.borrow().is_some() {
+    if rt.host.inbox.busy() {
         return Err(LuaError::runtime("input: another coroutine is reading"));
     }
 
@@ -20,14 +20,16 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
         let host = rt.host.clone();
         let timer = tokio::task::spawn_local(async move {
             tokio::time::sleep(Duration::from_millis(ms)).await;
-            if let Some(reader) = host.take_reader() {
-                host.answer(reader.co, Answer::nothing());
+
+            if let Some(co) = host.inbox.take_reader() {
+                host.answer(co, Answer::nothing());
             }
         });
+
         timer.abort_handle()
     });
 
-    *rt.host.reader.borrow_mut() = Some(Reader { co, only, timer });
+    rt.host.inbox.read(Reader { co, only, timer });
     rt.host.deliver();
 
     Ok(None)

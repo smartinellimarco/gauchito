@@ -1,23 +1,17 @@
-use mlua::prelude::*;
-use tokio::task::spawn_blocking;
-
 use super::Answer;
 use crate::ScriptRuntime;
+use mlua::prelude::*;
 
 // The properties that apply to `path` as written, values lowercased as the spec reads them; which one
 // wins over what the file already uses is the config's call.
 pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
     let path: String = request.get(2)?;
 
-    rt.host.wait(co, async move {
-        let found =
-            spawn_blocking(move || properties(&path)).await.expect("the work on a blocking thread never panics");
-
-        match found {
-            Ok(properties) => Answer::table(move |lua| properties_table(lua, properties)),
-            Err(e) => Answer::failed(e.to_string()),
-        }
-    });
+    rt.host.work(
+        co,
+        move |_| properties(&path),
+        |properties| Answer::table(move |lua| properties_table(lua, properties)),
+    );
 
     Ok(None)
 }

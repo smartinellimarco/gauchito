@@ -1,9 +1,7 @@
 use std::path::{Path, PathBuf};
 
-use mlua::prelude::*;
-use tokio::task::spawn_blocking;
-
 use gauchito_core::disk;
+use mlua::prelude::*;
 
 use super::Answer;
 use crate::ScriptRuntime;
@@ -56,24 +54,6 @@ fn parents(request: &LuaTable) -> LuaResult<bool> {
     Ok(parents == Some(true))
 }
 
-// Never cancelled, as a write: a copy stopped halfway leaves half a folder.
 fn finish(rt: &ScriptRuntime, co: LuaThread, work: impl FnOnce() -> anyhow::Result<()> + Send + 'static) {
-    let host = rt.host.clone();
-
-    host.writing.set(host.writing.get() + 1);
-
-    tokio::task::spawn_local(async move {
-        let done = spawn_blocking(work).await;
-
-        host.writing.set(host.writing.get() - 1);
-
-        let answer = match done {
-            Ok(Ok(())) => Answer::done(),
-            Ok(Err(e)) => Answer::failed(e.to_string()),
-            Err(e) => Answer::failed(e.to_string()),
-        };
-
-        host.answer(co, answer);
-        host.recheck();
-    });
+    rt.host.write(co, work, |()| Answer::done());
 }

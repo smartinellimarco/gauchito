@@ -2,7 +2,6 @@ use std::path::Path;
 
 use mlua::prelude::*;
 use ropey::Rope;
-use tokio::task::spawn_blocking;
 
 use gauchito_core::disk::{self, Stamp};
 use gauchito_core::{Buffer, text_from_utf8};
@@ -18,25 +17,21 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
     let buffer: Option<bool> = request.get("buffer")?;
     let buffer = buffer == Some(true);
 
-    rt.host.wait(co, async move {
-        if buffer {
-            let opened = spawn_blocking(move || open(&path)).await.expect("the work on a blocking thread never panics");
+    if buffer {
+        rt.host.work(
+            co,
+            move |_| open(&path),
+            |(text, stamp)| Answer::value((LuaBuffer::new(Buffer::from_rope(text)), LuaStamp(stamp))),
+        );
 
-            return match opened {
-                Ok((text, stamp)) => Answer::value((LuaBuffer::new(Buffer::from_rope(text)), LuaStamp(stamp))),
-                Err(e) => Answer::failed(e.to_string()),
-            };
-        }
+        return Ok(None);
+    }
 
-        let read = spawn_blocking(move || read(&path)).await.expect("the work on a blocking thread never panics");
-
-        match read {
-            Ok((bytes, stamp)) => {
-                Answer::of(move |lua| (lua.create_string(&bytes)?, LuaStamp(stamp)).into_lua_multi(lua))
-            }
-            Err(e) => Answer::failed(e.to_string()),
-        }
-    });
+    rt.host.work(
+        co,
+        move |_| read(&path),
+        |(bytes, stamp)| Answer::of(move |lua| (lua.create_string(&bytes)?, LuaStamp(stamp)).into_lua_multi(lua)),
+    );
 
     Ok(None)
 }

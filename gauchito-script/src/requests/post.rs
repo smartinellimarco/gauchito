@@ -7,8 +7,7 @@ use crate::{Event, ScriptRuntime};
 pub(super) fn ask(rt: &ScriptRuntime, request: &LuaTable) -> LuaResult<Option<Answer>> {
     let event: LuaTable = request.get(2)?;
 
-    rt.host.queue.borrow_mut().push_back(Event::Posted(event));
-    rt.host.deliver();
+    rt.host.post(Event::Posted(event));
 
     Ok(Some(Answer::nothing()))
 }

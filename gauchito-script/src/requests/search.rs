@@ -1,13 +1,7 @@
-use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
-
-use mlua::prelude::*;
-use tokio::task::spawn_blocking;
-
 use gauchito_core::search;
+use mlua::prelude::*;
 
 use super::Answer;
-use super::cancel_on_drop::CancelOnDrop;
 use crate::ScriptRuntime;
 use crate::objects::LuaBuffer;
 
@@ -35,19 +29,11 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
         (buf.text().clone(), from, to)
     };
 
-    rt.host.wait(co, async move {
-        let stop = Arc::new(AtomicBool::new(false));
-        let _cancel = CancelOnDrop(stop.clone());
-
-        let found = spawn_blocking(move || search::search(&rope, &pattern, from, to, &stop))
-            .await
-            .expect("the work on a blocking thread never panics");
-
-        match found {
-            Ok(spans) => Answer::table(move |lua| spans_table(lua, spans)),
-            Err(e) => Answer::failed(e.to_string()),
-        }
-    });
+    rt.host.work(
+        co,
+        move |stop| search::search(&rope, &pattern, from, to, stop),
+        |spans| Answer::table(move |lua| spans_table(lua, spans)),
+    );
 
     Ok(None)
 }

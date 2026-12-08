@@ -1,5 +1,4 @@
 mod cancel;
-mod cancel_on_drop;
 mod changed;
 mod editorconfig;
 mod entries;

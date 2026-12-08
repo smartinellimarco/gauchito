@@ -43,7 +43,7 @@ async fn changed(host: &Rc<Host>, path: String, since: Option<Stamp>) -> Answer 
     };
 
     loop {
-        let mut change = std::pin::pin!(host.changes.notified());
+        let mut change = std::pin::pin!(host.files.changes.notified());
         change.as_mut().enable();
 
         let looked = real.clone();
@@ -59,7 +59,7 @@ async fn changed(host: &Rc<Host>, path: String, since: Option<Stamp>) -> Answer 
             }
         };
 
-        if now != since && host.writing.get() == 0 {
+        if now != since && !host.files.writing() {
             return stamp::answer(now);
         }
 
@@ -76,7 +76,7 @@ struct Watching {
 impl Watching {
     fn new(host: &Rc<Host>, dir: &Path) -> LuaResult<Watching> {
         let dir = dir.to_path_buf();
-        let mut watcher = host.watcher.borrow_mut();
+        let mut watcher = host.files.watcher.borrow_mut();
 
         if watcher.is_none() {
             *watcher = Some(start_watcher(host.clone())?);
@@ -95,7 +95,7 @@ impl Watching {
 
 impl Drop for Watching {
     fn drop(&mut self) {
-        if let Some(watcher) = self.host.watcher.borrow_mut().as_mut() {
+        if let Some(watcher) = self.host.files.watcher.borrow_mut().as_mut() {
             watcher.unwatch(&self.dir);
         }
     }
@@ -111,7 +111,7 @@ fn start_watcher(host: Rc<Host>) -> LuaResult<disk::Watcher> {
     .map_err(LuaError::external)?;
     tokio::task::spawn_local(async move {
         while rx.recv().await.is_some() {
-            host.recheck();
+            host.files.recheck();
         }
     });
     Ok(watcher)

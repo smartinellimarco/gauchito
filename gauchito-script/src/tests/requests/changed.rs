@@ -253,10 +253,10 @@ fn cancelling_a_wait_on_changed_stops_watching_its_folder() {
         )
         .unwrap();
         settle(&rt).await;
-        assert_eq!(rt.host.watcher.borrow().as_ref().map(|watcher| watcher.watching()), Some(1));
+        assert_eq!(rt.host.files.watcher.borrow().as_ref().map(|watcher| watcher.watching()), Some(1));
 
         keys.send(key('x')).unwrap();
         settle(&rt).await;
-        assert_eq!(rt.host.watcher.borrow().as_ref().map(|watcher| watcher.watching()), Some(0));
+        assert_eq!(rt.host.files.watcher.borrow().as_ref().map(|watcher| watcher.watching()), Some(0));
     })
 }

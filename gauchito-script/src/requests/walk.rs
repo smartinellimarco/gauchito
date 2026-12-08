@@ -1,9 +1,7 @@
 use std::path::Path;
 
-use mlua::prelude::*;
-use tokio::task::spawn_blocking;
-
 use gauchito_core::disk;
+use mlua::prelude::*;
 
 use super::Answer;
 use crate::ScriptRuntime;
@@ -12,16 +10,7 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
     let dir: String = request.get(2)?;
     let filter = filter_of(request)?;
 
-    rt.host.wait(co, async move {
-        let walked = spawn_blocking(move || disk::walk(Path::new(&dir), filter))
-            .await
-            .expect("the work on a blocking thread never panics");
-
-        match walked {
-            Ok(paths) => Answer::value(paths),
-            Err(e) => Answer::failed(e.to_string()),
-        }
-    });
+    rt.host.work(co, move |_| disk::walk(Path::new(&dir), filter), Answer::value);
 
     Ok(None)
 }

@@ -1,5 +1,8 @@
 mod api;
+mod clipboard;
+mod files;
 mod host;
+mod inbox;
 mod objects;
 mod ports;
 mod requests;
@@ -18,7 +21,7 @@ use gauchito_ui::{Input, Screen};
 use host::Host;
 use requests::Answer;
 
-pub(crate) use host::{Event, Reader};
+pub(crate) use inbox::{Event, Reader};
 
 pub struct ScriptRuntime {
     lua: Lua,
@@ -83,10 +86,10 @@ impl ScriptRuntime {
         let host = self.host.clone();
         tokio::task::spawn_local(async move {
             while let Some(next) = input.recv().await {
-                host.queue.borrow_mut().push_back(Event::Input(next));
-                host.deliver();
+                host.post(Event::Input(next));
             }
-            host.closed.set(true);
+
+            host.inbox.close();
             host.deliver();
         });
     }

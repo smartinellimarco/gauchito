@@ -1,13 +1,7 @@
-use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
-
-use mlua::prelude::*;
-use tokio::task::spawn_blocking;
-
 use gauchito_core::fuzzy;
+use mlua::prelude::*;
 
 use super::Answer;
-use super::cancel_on_drop::CancelOnDrop;
 use crate::ScriptRuntime;
 use crate::objects::LuaMatcher;
 
@@ -19,16 +13,11 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
     let items = matcher.items.clone();
     let paths = matcher.paths;
 
-    rt.host.wait(co, async move {
-        let stop = Arc::new(AtomicBool::new(false));
-        let _cancel = CancelOnDrop(stop.clone());
-
-        let (hits, total) = spawn_blocking(move || fuzzy::best(&items, paths, &query, n, &stop))
-            .await
-            .expect("the work on a blocking thread never panics");
-
-        Answer::of(move |lua| (hits_table(lua, hits)?, total).into_lua_multi(lua))
-    });
+    rt.host.work(
+        co,
+        move |stop| Ok(fuzzy::best(&items, paths, &query, n, stop)),
+        |(hits, total)| Answer::of(move |lua| (hits_table(lua, hits)?, total).into_lua_multi(lua)),
+    );
 
     Ok(None)
 }

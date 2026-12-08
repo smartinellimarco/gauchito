@@ -14,8 +14,7 @@ impl ScriptRuntime {
             if is_main {
                 *self.host.error.borrow_mut() = Some(e.to_string());
             } else {
-                self.host.queue.borrow_mut().push_back(Event::Failure(e.to_string()));
-                self.host.deliver();
+                self.host.post(Event::Failure(e.to_string()));
             }
         }
     }
