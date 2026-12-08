@@ -151,10 +151,9 @@ fn a_mouse_event_says_what_happened_and_where() {
              end",
         )
         .unwrap();
-        for (kind, modifiers) in [
-            (MouseEventKind::Down(MouseButton::Left), Modifiers::CONTROL),
-            (MouseEventKind::ScrollUp, Modifiers::NONE),
-        ] {
+        for (kind, modifiers) in
+            [(MouseEventKind::Down(MouseButton::Left), Modifiers::CONTROL), (MouseEventKind::ScrollUp, Modifiers::NONE)]
+        {
             let mouse = MouseEvent { kind, column: 4, row: 2, modifiers };
             keys.0.send(Input::Mouse(mouse)).unwrap();
         }

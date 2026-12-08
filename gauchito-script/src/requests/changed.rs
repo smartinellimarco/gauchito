@@ -8,7 +8,7 @@ use tokio::task::spawn_blocking;
 use gauchito_core::disk::{self, Stamp};
 
 use super::Answer;
-use super::stamp::stamp_of;
+use super::stamp::{self, stamp_of};
 use crate::{Host, ScriptRuntime};
 
 // Answers once the file's stamp differs from `since`, right away if it already does.
@@ -34,12 +34,12 @@ async fn changed(host: &Rc<Host>, path: String, since: Option<Stamp>) -> Answer 
 
     let (is_dir, real) = match resolved {
         Ok(resolved) => resolved,
-        Err(e) => return Answer::Failed(e.to_string()),
+        Err(e) => return Answer::failed(e.to_string()),
     };
     let watched = if is_dir { real.as_path() } else { real.parent().unwrap_or(&real) };
     let _watching = match Watching::new(host, watched) {
         Ok(watching) => watching,
-        Err(e) => return Answer::Failed(e.to_string()),
+        Err(e) => return Answer::failed(e.to_string()),
     };
 
     loop {
@@ -60,7 +60,7 @@ async fn changed(host: &Rc<Host>, path: String, since: Option<Stamp>) -> Answer 
         };
 
         if now != since && host.writing.get() == 0 {
-            return Answer::Stamp(now);
+            return stamp::answer(now);
         }
 
         change.await;

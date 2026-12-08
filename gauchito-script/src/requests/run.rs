@@ -34,7 +34,7 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
     let mut child = match command.spawn() {
         Ok(child) => child,
         Err(e) => {
-            rt.host.answer(co, Answer::Failed(format!("{program}: {e}")));
+            rt.host.answer(co, Answer::failed(format!("{program}: {e}")));
             return Ok(None);
         }
     };
@@ -56,15 +56,15 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
         let (_, output) = tokio::join!(feed, child.wait_with_output());
 
         match output {
-            Ok(output) => Answer::Ran(output),
-            Err(e) => Answer::Failed(e.to_string()),
+            Ok(output) => Answer::table(move |lua| output_table(lua, output)),
+            Err(e) => Answer::failed(e.to_string()),
         }
     });
 
     Ok(None)
 }
 
-pub(super) fn output_table(lua: &Lua, output: Output) -> LuaResult<LuaTable> {
+fn output_table(lua: &Lua, output: Output) -> LuaResult<LuaTable> {
     let t = lua.create_table()?;
 
     t.set("code", output.status.code())?;

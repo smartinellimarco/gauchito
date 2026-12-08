@@ -14,15 +14,15 @@ pub(super) fn send(rt: &ScriptRuntime, request: &LuaTable) -> LuaResult<Option<A
     }
 
     if channel.closed {
-        return Ok(Some(Answer::Failed("closed".into())));
+        return Ok(Some(Answer::failed("closed")));
     }
 
     match channel.waiting() {
-        Some(reader) => rt.host.answer(reader, Answer::Value(value)),
+        Some(reader) => rt.host.answer(reader, Answer::value(value)),
         None => channel.values.push_back(value),
     }
 
-    Ok(Some(Answer::Done))
+    Ok(Some(Answer::done()))
 }
 
 pub(super) fn recv(co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
@@ -30,11 +30,11 @@ pub(super) fn recv(co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer
     let mut channel = channel.0.borrow_mut();
 
     if let Some(value) = channel.values.pop_front() {
-        return Ok(Some(Answer::Value(value)));
+        return Ok(Some(Answer::value(value)));
     }
 
     if channel.closed {
-        return Ok(Some(Answer::Nothing));
+        return Ok(Some(Answer::nothing()));
     }
 
     if channel.busy() {
@@ -53,8 +53,8 @@ pub(super) fn close(rt: &ScriptRuntime, request: &LuaTable) -> LuaResult<Option<
     channel.closed = true;
 
     if let Some(reader) = channel.waiting() {
-        rt.host.answer(reader, Answer::Nothing);
+        rt.host.answer(reader, Answer::nothing());
     }
 
-    Ok(Some(Answer::Done))
+    Ok(Some(Answer::done()))
 }

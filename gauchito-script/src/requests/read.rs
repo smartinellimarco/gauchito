@@ -5,10 +5,12 @@ use ropey::Rope;
 use tokio::task::spawn_blocking;
 
 use gauchito_core::disk::{self, Stamp};
-use gauchito_core::text_from_utf8;
+use gauchito_core::{Buffer, text_from_utf8};
 
 use super::Answer;
+use super::stamp::LuaStamp;
 use crate::ScriptRuntime;
+use crate::objects::LuaBuffer;
 
 // With `buffer`, the text comes back as a buffer made on the worker, and never crosses into Lua.
 pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
@@ -21,16 +23,18 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
             let opened = spawn_blocking(move || open(&path)).await.expect("the work on a blocking thread never panics");
 
             return match opened {
-                Ok((text, stamp)) => Answer::Opened(text, stamp),
-                Err(e) => Answer::Failed(e.to_string()),
+                Ok((text, stamp)) => Answer::value((LuaBuffer::new(Buffer::from_rope(text)), LuaStamp(stamp))),
+                Err(e) => Answer::failed(e.to_string()),
             };
         }
 
         let read = spawn_blocking(move || read(&path)).await.expect("the work on a blocking thread never panics");
 
         match read {
-            Ok((bytes, stamp)) => Answer::Read(bytes, stamp),
-            Err(e) => Answer::Failed(e.to_string()),
+            Ok((bytes, stamp)) => {
+                Answer::of(move |lua| (lua.create_string(&bytes)?, LuaStamp(stamp)).into_lua_multi(lua))
+            }
+            Err(e) => Answer::failed(e.to_string()),
         }
     });
 

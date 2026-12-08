@@ -68,9 +68,9 @@ fn finish(rt: &ScriptRuntime, co: LuaThread, work: impl FnOnce() -> anyhow::Resu
         host.writing.set(host.writing.get() - 1);
 
         let answer = match done {
-            Ok(Ok(())) => Answer::Done,
-            Ok(Err(e)) => Answer::Failed(e.to_string()),
-            Err(e) => Answer::Failed(e.to_string()),
+            Ok(Ok(())) => Answer::done(),
+            Ok(Err(e)) => Answer::failed(e.to_string()),
+            Err(e) => Answer::failed(e.to_string()),
         };
 
         host.answer(co, answer);

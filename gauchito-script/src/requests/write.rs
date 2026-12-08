@@ -6,7 +6,7 @@ use tokio::task::spawn_blocking;
 use gauchito_core::disk::{self, Stamp};
 
 use super::Answer;
-use super::stamp::stamp_of;
+use super::stamp::{self, stamp_of};
 use crate::ScriptRuntime;
 use crate::objects::Text;
 
@@ -41,9 +41,9 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
         host.writing.set(host.writing.get() - 1);
 
         let answer = match written {
-            Ok(Ok(stamp)) => Answer::Stamp(Some(stamp)),
-            Ok(Err(e)) => Answer::Failed(e.to_string()),
-            Err(e) => Answer::Failed(e.to_string()),
+            Ok(Ok(stamp)) => stamp::answer(Some(stamp)),
+            Ok(Err(e)) => Answer::failed(e.to_string()),
+            Err(e) => Answer::failed(e.to_string()),
         };
 
         // The answer first: its coroutine knows the new stamp before a watcher hears of it.

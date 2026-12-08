@@ -9,5 +9,5 @@ pub(super) fn ask(rt: &ScriptRuntime) -> LuaResult<Option<Answer>> {
 
     screen.suspend().map_err(LuaError::external)?;
 
-    Ok(Some(Answer::Nothing))
+    Ok(Some(Answer::nothing()))
 }

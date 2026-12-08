@@ -24,7 +24,7 @@ pub(super) fn spawn(request: &LuaTable) -> LuaResult<Option<Answer>> {
     let stderr = match stderr {
         Some(path) => match OpenOptions::new().create(true).append(true).open(&path) {
             Ok(file) => Stdio::from(file),
-            Err(e) => return Ok(Some(Answer::Failed(format!("{path}: {e}")))),
+            Err(e) => return Ok(Some(Answer::failed(format!("{path}: {e}")))),
         },
         None => Stdio::null(),
     };
@@ -36,8 +36,8 @@ pub(super) fn spawn(request: &LuaTable) -> LuaResult<Option<Answer>> {
     }
 
     match command.spawn() {
-        Ok(child) => Ok(Some(Answer::Process(LuaProcess::new(child)))),
-        Err(e) => Ok(Some(Answer::Failed(format!("{program}: {e}")))),
+        Ok(child) => Ok(Some(Answer::value(LuaProcess::new(child)))),
+        Err(e) => Ok(Some(Answer::failed(format!("{program}: {e}")))),
     }
 }
 
@@ -60,9 +60,9 @@ pub(super) fn send(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> Lua
 
     rt.host.wait(co, async move {
         match answer.await {
-            Ok(Ok(())) => Answer::Done,
-            Ok(Err(e)) => Answer::Failed(e),
-            Err(_) => Answer::Failed("closed".into()),
+            Ok(Ok(())) => Answer::done(),
+            Ok(Err(e)) => Answer::failed(e),
+            Err(_) => Answer::failed("closed"),
         }
     });
 
@@ -98,13 +98,13 @@ pub(super) fn recv(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> Lua
                 let rest = reading.pending.split_off(end);
                 let found = std::mem::replace(&mut reading.pending, rest);
 
-                return Answer::Received(found);
+                return Answer::of(move |lua| lua.create_string(&found)?.into_lua_multi(lua));
             }
 
             let reading = &mut *reading;
 
             match reading.stdout.read_buf(&mut reading.pending).await {
-                Ok(0) | Err(_) => return Answer::Nothing,
+                Ok(0) | Err(_) => return Answer::nothing(),
                 Ok(_) => {}
             }
         }
@@ -139,7 +139,7 @@ pub(super) fn close(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> Lu
     rt.host.wait(co, async move {
         stdin.lock().await.take();
 
-        Answer::Done
+        Answer::done()
     });
 
     Ok(None)
@@ -150,5 +150,5 @@ pub(super) fn kill(request: &LuaTable) -> LuaResult<Option<Answer>> {
 
     let _ = process.0.child.borrow_mut().start_kill();
 
-    Ok(Some(Answer::Done))
+    Ok(Some(Answer::done()))
 }

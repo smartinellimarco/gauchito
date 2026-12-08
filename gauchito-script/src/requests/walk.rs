@@ -18,8 +18,8 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
             .expect("the work on a blocking thread never panics");
 
         match walked {
-            Ok(paths) => Answer::Paths(paths),
-            Err(e) => Answer::Failed(e.to_string()),
+            Ok(paths) => Answer::value(paths),
+            Err(e) => Answer::failed(e.to_string()),
         }
     });
 

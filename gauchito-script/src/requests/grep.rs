@@ -28,15 +28,15 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
             .expect("the work on a blocking thread never panics");
 
         match found {
-            Ok(hits) => Answer::Lines(hits),
-            Err(e) => Answer::Failed(e.to_string()),
+            Ok(hits) => Answer::table(move |lua| lines_table(lua, hits)),
+            Err(e) => Answer::failed(e.to_string()),
         }
     });
 
     Ok(None)
 }
 
-pub(super) fn lines_table(lua: &Lua, hits: Vec<disk::Hit>) -> LuaResult<LuaTable> {
+fn lines_table(lua: &Lua, hits: Vec<disk::Hit>) -> LuaResult<LuaTable> {
     let list = lua.create_table()?;
 
     for hit in hits {

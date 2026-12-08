@@ -22,5 +22,5 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
         rt.host.done.set(true);
     }
 
-    Ok(Some(Answer::Nothing))
+    Ok(Some(Answer::nothing()))
 }

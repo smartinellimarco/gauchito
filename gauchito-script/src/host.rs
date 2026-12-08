@@ -10,7 +10,7 @@ use tokio::task::AbortHandle;
 use gauchito_core::disk;
 use gauchito_ui::{Input, Screen};
 
-use crate::requests::Answer;
+use crate::requests::{Answer, event_table};
 
 pub(crate) enum Event {
     Input(Input),
@@ -138,7 +138,7 @@ impl Host {
             return;
         };
 
-        self.answer(reader.co, Answer::Event(event));
+        self.answer(reader.co, Answer::table(move |lua| event_table(lua, event)));
     }
 
     pub(crate) fn take_reader(&self) -> Option<Reader> {

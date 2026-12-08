@@ -17,15 +17,15 @@ pub(super) fn watch(request: &LuaTable) -> LuaResult<Option<Answer>> {
 
     let real = match disk::resolve(Path::new(&dir)) {
         Ok(real) => real,
-        Err(e) => return Ok(Some(Answer::Failed(e.to_string()))),
+        Err(e) => return Ok(Some(Answer::failed(e.to_string()))),
     };
 
     if !real.exists() {
-        return Ok(Some(Answer::Failed("missing".into())));
+        return Ok(Some(Answer::failed("missing")));
     }
 
     if !real.is_dir() {
-        return Ok(Some(Answer::Failed("is not a folder".into())));
+        return Ok(Some(Answer::failed("is not a folder")));
     }
 
     let (sender, changes) = tokio::sync::mpsc::unbounded_channel();
@@ -34,11 +34,11 @@ pub(super) fn watch(request: &LuaTable) -> LuaResult<Option<Answer>> {
     });
 
     match watcher {
-        Ok(watcher) => Ok(Some(Answer::Watch(LuaWatch {
+        Ok(watcher) => Ok(Some(Answer::value(LuaWatch {
             watcher: RefCell::new(Some(watcher)),
             changes: Arc::new(Mutex::new(changes)),
         }))),
-        Err(e) => Ok(Some(Answer::Failed(e.to_string()))),
+        Err(e) => Ok(Some(Answer::failed(e.to_string()))),
     }
 }
 
@@ -51,7 +51,7 @@ pub(super) fn recv(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> Lua
 
     rt.host.wait(co, async move {
         let Some(first) = changes.recv().await else {
-            return Answer::Nothing;
+            return Answer::nothing();
         };
 
         let mut batch = vec![first];
@@ -60,7 +60,7 @@ pub(super) fn recv(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> Lua
             batch.push(next);
         }
 
-        Answer::Changes(batch)
+        Answer::table(move |lua| changes_table(lua, batch))
     });
 
     Ok(None)
@@ -71,10 +71,10 @@ pub(super) fn close(request: &LuaTable) -> LuaResult<Option<Answer>> {
 
     watch.watcher.borrow_mut().take();
 
-    Ok(Some(Answer::Done))
+    Ok(Some(Answer::done()))
 }
 
-pub(super) fn changes_table(lua: &Lua, batch: Vec<(PathBuf, Change)>) -> LuaResult<LuaTable> {
+fn changes_table(lua: &Lua, batch: Vec<(PathBuf, Change)>) -> LuaResult<LuaTable> {
     let list = lua.create_table()?;
 
     for (path, change) in batch {

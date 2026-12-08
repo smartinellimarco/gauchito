@@ -44,15 +44,15 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
             .expect("the work on a blocking thread never panics");
 
         match found {
-            Ok(spans) => Answer::Spans(spans),
-            Err(e) => Answer::Failed(e.to_string()),
+            Ok(spans) => Answer::table(move |lua| spans_table(lua, spans)),
+            Err(e) => Answer::failed(e.to_string()),
         }
     });
 
     Ok(None)
 }
 
-pub(super) fn spans_table(lua: &Lua, spans: Vec<(usize, usize)>) -> LuaResult<LuaTable> {
+fn spans_table(lua: &Lua, spans: Vec<(usize, usize)>) -> LuaResult<LuaTable> {
     let list = lua.create_table()?;
 
     for (from, to) in spans {

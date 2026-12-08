@@ -10,5 +10,5 @@ pub(super) fn ask(rt: &ScriptRuntime, request: &LuaTable) -> LuaResult<Option<An
     rt.host.queue.borrow_mut().push_back(Event::Posted(event));
     rt.host.deliver();
 
-    Ok(Some(Answer::Nothing))
+    Ok(Some(Answer::nothing()))
 }

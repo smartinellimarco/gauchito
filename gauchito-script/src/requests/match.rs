@@ -27,13 +27,13 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
             .await
             .expect("the work on a blocking thread never panics");
 
-        Answer::Matches(hits, total)
+        Answer::of(move |lua| (hits_table(lua, hits)?, total).into_lua_multi(lua))
     });
 
     Ok(None)
 }
 
-pub(super) fn hits_table(lua: &Lua, hits: Vec<fuzzy::Hit>) -> LuaResult<LuaTable> {
+fn hits_table(lua: &Lua, hits: Vec<fuzzy::Hit>) -> LuaResult<LuaTable> {
     let list = lua.create_table()?;
 
     for hit in hits {

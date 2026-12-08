@@ -21,7 +21,7 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
         let timer = tokio::task::spawn_local(async move {
             tokio::time::sleep(Duration::from_millis(ms)).await;
             if let Some(reader) = host.take_reader() {
-                host.answer(reader.co, Answer::Nothing);
+                host.answer(reader.co, Answer::nothing());
             }
         });
         timer.abort_handle()
@@ -33,7 +33,7 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
     Ok(None)
 }
 
-pub(super) fn event_table(lua: &Lua, event: Event) -> LuaResult<LuaTable> {
+pub(crate) fn event_table(lua: &Lua, event: Event) -> LuaResult<LuaTable> {
     match event {
         Event::Input(Input::Key(key)) => key_table(lua, key),
         Event::Input(Input::Mouse(mouse)) => mouse_table(lua, mouse),

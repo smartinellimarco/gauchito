@@ -14,8 +14,8 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
             spawn_blocking(move || properties(&path)).await.expect("the work on a blocking thread never panics");
 
         match found {
-            Ok(properties) => Answer::Properties(properties),
-            Err(e) => Answer::Failed(e.to_string()),
+            Ok(properties) => Answer::table(move |lua| properties_table(lua, properties)),
+            Err(e) => Answer::failed(e.to_string()),
         }
     });
 
@@ -39,7 +39,7 @@ fn properties(path: &str) -> anyhow::Result<Vec<(String, String)>> {
     Ok(pairs)
 }
 
-pub(super) fn properties_table(lua: &Lua, properties: Vec<(String, String)>) -> LuaResult<LuaTable> {
+fn properties_table(lua: &Lua, properties: Vec<(String, String)>) -> LuaResult<LuaTable> {
     let t = lua.create_table()?;
 
     for (key, value) in properties {

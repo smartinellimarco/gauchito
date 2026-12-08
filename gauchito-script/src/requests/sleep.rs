@@ -11,7 +11,7 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
     rt.host.wait(co, async move {
         tokio::time::sleep(Duration::from_millis(ms)).await;
 
-        Answer::Nothing
+        Answer::nothing()
     });
 
     Ok(None)

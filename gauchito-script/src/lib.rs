@@ -71,7 +71,7 @@ impl ScriptRuntime {
         };
         let main = self.lua.create_thread(main)?;
         *self.host.main.borrow_mut() = Some(main.clone());
-        self.step(main, Answer::Nothing);
+        self.step(main, Answer::nothing());
         Ok(())
     }
 

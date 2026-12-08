@@ -5,7 +5,7 @@ use tokio::task::spawn_blocking;
 
 use gauchito_core::disk::{self, Stamp};
 
-use super::Answer;
+use super::{Answer, stamp};
 use crate::ScriptRuntime;
 
 // Under the folder's lock, so it never answers in the middle of a write.
@@ -16,8 +16,8 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
         let stamp = spawn_blocking(move || stat(&path)).await.expect("the work on a blocking thread never panics");
 
         match stamp {
-            Ok(stamp) => Answer::Stamp(stamp),
-            Err(e) => Answer::Failed(e.to_string()),
+            Ok(stamp) => stamp::answer(stamp),
+            Err(e) => Answer::failed(e.to_string()),
         }
     });
 
