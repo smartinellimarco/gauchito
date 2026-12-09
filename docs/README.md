@@ -9,6 +9,11 @@ Editors fix their modes, keys, menus, undo grouping, indentation and what happen
 changes on disk. Changing one of those takes a feature request or a plugin API. `gau` makes none
 of those choices: the config defines all of them.
 
+A language model writes an editor well when the API under it is small and exact. Designing that
+API is the part a model does badly, and it is the part `gau` already did. You describe the editor
+you want, a model writes the config against these docs, and you get an editor that works the way
+you asked without spending your weekends configuring one.
+
 ## What `gau` provides
 
 - text storage that stays fast on huge files
@@ -27,8 +32,6 @@ save, what to do with unsaved changes, pickers, prompts, the status line. `gau` 
 panes, widgets, settings or defaults.
 
 ## Size comparison
-
-<!-- TODO: update these counts when helix.lua, micro.lua or the editors they follow change -->
 
 | Editor | Its own source | As a gauchito config |
 |---|---|---|
