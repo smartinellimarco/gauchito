@@ -75,8 +75,9 @@ local text = coroutine.yield({ 'recv', gauchito.stdio, upto = '\n' })
 coroutine.yield({ 'send', gauchito.stdio, text:upper() })
 ```
 
-The screen draws on the terminal, so a `send` while there is a screen is an error. There is no
-screen when stdout is a file or a pipe, as in `gau | less`. Keys come from the terminal, so a `recv`
+The screen draws on the terminal, so a `send` once `gau` has taken it is an error (see
+[The terminal](runtime.md#the-terminal)). It never takes it when stdout is a file or a pipe, as in
+`gau | less`, or when the config never asks for a frame, the mouse or a key. Keys come from the terminal, so a `recv`
 when stdin is the terminal is an error too; `echo hola | gau` reads `hola`.
 
 ## JSON

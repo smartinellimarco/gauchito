@@ -87,6 +87,14 @@ impl Screen for FakeScreen {
         self.1
     }
 
+    fn take(&mut self) -> anyhow::Result<()> {
+        Ok(())
+    }
+
+    fn taken(&self) -> bool {
+        true
+    }
+
     fn draw(&mut self, cells: &gauchito_ui::Cells, cursor: Option<Cursor>) -> anyhow::Result<()> {
         let content = cells.content();
         let reversed = (0..content.len()).filter(|at| content[*at].modifier.contains(gauchito_ui::Modifier::REVERSED));

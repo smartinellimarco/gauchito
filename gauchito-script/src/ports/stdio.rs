@@ -17,7 +17,7 @@ impl Stdio {
 
 impl Port for Stdio {
     fn send(&self, rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
-        if rt.host.screen.borrow().is_some() {
+        if rt.host.screen.borrow().as_ref().is_some_and(|screen| screen.taken()) {
             return Err(LuaError::runtime("send: the screen has the terminal"));
         }
 

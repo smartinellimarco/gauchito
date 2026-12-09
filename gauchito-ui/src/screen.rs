@@ -31,4 +31,6 @@ pub trait Screen {
     fn mouse(&mut self, on: bool) -> anyhow::Result<()>;
     fn suspend(&mut self) -> anyhow::Result<()>;
     fn clusters(&self) -> bool;
+    fn take(&mut self) -> anyhow::Result<()>;
+    fn taken(&self) -> bool;
 }

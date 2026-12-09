@@ -15,6 +15,12 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
         return Err(LuaError::runtime("input: another coroutine is reading"));
     }
 
+    let from_terminal = matches!(only.as_deref(), None | Some("key" | "mouse" | "resize"));
+
+    if from_terminal && let Some(screen) = rt.host.screen.borrow_mut().as_mut() {
+        screen.take().map_err(LuaError::external)?;
+    }
+
     let timer = timeout.map(|ms| {
         let host = rt.host.clone();
         let timer = tokio::task::spawn_local(async move {

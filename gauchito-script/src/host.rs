@@ -134,7 +134,11 @@ impl Host {
         let screen = RefMut::filter_map(self.screen.borrow_mut(), Option::as_mut);
 
         match screen {
-            Ok(screen) => Ok(screen),
+            Ok(mut screen) => {
+                screen.take().map_err(LuaError::external)?;
+
+                Ok(screen)
+            }
             Err(_) => Err(LuaError::runtime(format!("{what}: no terminal at the top level, or when stdout isn't one"))),
         }
     }

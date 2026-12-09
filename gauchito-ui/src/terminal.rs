@@ -1,18 +1,22 @@
+use std::cell::Cell;
 use std::io::{self, IsTerminal, Write, stdout};
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use crate::{Cursor, CursorShape, Input, Screen};
 use ratatui_core::buffer::Buffer;
 use ratatui_core::layout::{Position, Rect};
 use ratatui_termina::TerminaBackend;
-use termina::escape::csi::{
-    Csi, Cursor as Move, DecModeSetting, DecPrivateMode, DecPrivateModeCode, Device, Edit, EraseInLine, Mode,
-};
+use termina::escape::csi::{Csi, Cursor as Move, DecModeSetting, DecPrivateMode, DecPrivateModeCode, Device, Mode};
 use termina::event::KeyEventKind;
 use termina::style::CursorStyle;
-use termina::{Event, EventReader, OneBased, PlatformTerminal, Terminal as _};
+use termina::{Event, EventReader, PlatformTerminal, Terminal as _};
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::mpsc::UnboundedSender;
+
+const SAVE_CURSOR: &str = "\x1b7";
+const RESTORE_CURSOR: &str = "\x1b8";
+const ERASE_BELOW: &str = "\x1b[J";
 
 const MOUSE: [DecPrivateModeCode; 5] = [
     DecPrivateModeCode::MouseTracking,
@@ -22,20 +26,28 @@ const MOUSE: [DecPrivateModeCode; 5] = [
     DecPrivateModeCode::SGRMouse,
 ];
 
+type Drawn = ratatui_core::terminal::Terminal<TerminaBackend<PlatformTerminal>>;
+
 pub struct Terminal {
-    inner: ratatui_core::terminal::Terminal<TerminaBackend<PlatformTerminal>>,
+    idle: Option<PlatformTerminal>,
+    inner: Option<Drawn>,
+    input: UnboundedSender<Input>,
+    taken: Rc<Cell<bool>>,
     mouse: bool,
     clusters: bool,
     turned_on: bool,
 }
 
 pub struct Restore {
+    taken: Rc<Cell<bool>>,
     turned_on: bool,
 }
 
 impl Drop for Restore {
     fn drop(&mut self) {
-        let _ = leave(&mut stdout(), self.turned_on);
+        if self.taken.get() {
+            let _ = leave(&mut stdout(), self.turned_on);
+        }
     }
 }
 
@@ -80,16 +92,14 @@ fn leave(out: &mut impl Write, turned_on: bool) -> io::Result<()> {
 
 fn clusters(terminal: &mut PlatformTerminal) -> io::Result<(bool, bool)> {
     let query = Csi::Mode(Mode::QueryDecPrivateMode(DecPrivateMode::Code(DecPrivateModeCode::GraphemeClustering)));
-    let corner = Csi::Cursor(Move::Position { line: OneBased::from_zero_based(0), col: OneBased::from_zero_based(0) });
     let report = Csi::Cursor(Move::RequestActivePositionReport);
-    let clear = Csi::Edit(Edit::EraseInLine(EraseInLine::EraseLine));
     let attributes = Csi::Device(Device::RequestPrimaryDeviceAttributes);
 
-    write!(terminal, "{query}{corner}👍🏽{report}{corner}{clear}{attributes}")?;
+    write!(terminal, "{query}{SAVE_CURSOR}{report}👍🏽{report}{RESTORE_CURSOR}{ERASE_BELOW}{attributes}")?;
     terminal.flush()?;
 
     let mut setting = None;
-    let mut column = None;
+    let mut reports = Vec::new();
     let deadline = Instant::now() + Duration::from_secs(1);
 
     while let Some(left) = deadline.checked_duration_since(Instant::now()) {
@@ -99,16 +109,21 @@ fn clusters(terminal: &mut PlatformTerminal) -> io::Result<(bool, bool)> {
 
         match terminal.read(Event::is_escape)? {
             Event::Csi(Csi::Mode(Mode::ReportDecPrivateMode { setting: found, .. })) => setting = Some(found),
-            Event::Csi(Csi::Cursor(Move::ActivePositionReport { col, .. })) => column = Some(col.get()),
+            Event::Csi(Csi::Cursor(Move::ActivePositionReport { line, col })) => reports.push((line.get(), col.get())),
             Event::Csi(Csi::Device(Device::DeviceAttributes(_))) => break,
             _ => {}
         }
     }
 
+    let one_cluster = match reports.as_slice() {
+        [before, after] => before.0 == after.0 && before.1 + 2 == after.1,
+        _ => false,
+    };
+
     Ok(match setting {
         Some(DecModeSetting::Set | DecModeSetting::PermanentlySet) => (true, false),
         Some(DecModeSetting::Reset) => (true, true),
-        _ => (column == Some(3), false),
+        _ => (one_cluster, false),
     })
 }
 
@@ -123,16 +138,19 @@ pub fn new(input: UnboundedSender<Input>) -> anyhow::Result<Option<(Terminal, Re
 
     let (clusters, turned_on) = clusters(&mut terminal)?;
 
-    enter(&mut terminal, turned_on)?;
-    terminal.set_panic_hook(move |out| {
-        let _ = leave(out, turned_on);
-    });
+    terminal.enter_cooked_mode()?;
 
-    read_keys(terminal.event_reader(), input);
+    let taken = Rc::new(Cell::new(false));
+    let screen =
+        Terminal { idle: Some(terminal), inner: None, input, taken: taken.clone(), mouse: false, clusters, turned_on };
 
-    let inner = ratatui_core::terminal::Terminal::new(TerminaBackend::new(terminal))?;
+    Ok(Some((screen, Restore { taken, turned_on })))
+}
 
-    Ok(Some((Terminal { inner, mouse: false, clusters, turned_on }, Restore { turned_on })))
+impl Terminal {
+    fn drawn(&mut self) -> &mut Drawn {
+        self.inner.as_mut().expect("the terminal is taken before it is used")
+    }
 }
 
 impl Screen for Terminal {
@@ -140,44 +158,67 @@ impl Screen for Terminal {
         self.clusters
     }
 
+    fn take(&mut self) -> anyhow::Result<()> {
+        let Some(mut terminal) = self.idle.take() else { return Ok(()) };
+        let turned_on = self.turned_on;
+
+        terminal.enter_raw_mode()?;
+        enter(&mut terminal, turned_on)?;
+        terminal.set_panic_hook(move |out| {
+            let _ = leave(out, turned_on);
+        });
+        self.taken.set(true);
+
+        read_keys(terminal.event_reader(), self.input.clone());
+
+        self.inner = Some(ratatui_core::terminal::Terminal::new(TerminaBackend::new(terminal))?);
+
+        Ok(())
+    }
+
+    fn taken(&self) -> bool {
+        self.taken.get()
+    }
+
     fn size(&self) -> anyhow::Result<(u16, u16)> {
-        let size = self.inner.size()?;
+        let size = self.inner.as_ref().expect("the terminal is taken before it is used").size()?;
 
         Ok((size.width, size.height))
     }
 
     fn mouse(&mut self, on: bool) -> anyhow::Result<()> {
-        mouse(self.inner.backend_mut(), on)?;
+        mouse(self.drawn().backend_mut(), on)?;
         self.mouse = on;
 
         Ok(())
     }
 
     fn suspend(&mut self) -> anyhow::Result<()> {
-        let backend = self.inner.backend_mut();
+        let (turned_on, with_mouse) = (self.turned_on, self.mouse);
+        let backend = self.drawn().backend_mut();
 
-        leave(backend, self.turned_on)?;
+        leave(backend, turned_on)?;
         backend.terminal_mut().enter_cooked_mode()?;
 
         rustix::process::kill_current_process_group(rustix::process::Signal::TSTP)?;
 
         backend.terminal_mut().enter_raw_mode()?;
-        enter(backend, self.turned_on)?;
+        enter(backend, turned_on)?;
 
-        if self.mouse {
+        if with_mouse {
             mouse(backend, true)?;
         }
 
-        let size = self.inner.size()?;
+        let size = self.drawn().size()?;
 
-        self.inner.resize(Rect::new(0, 0, size.width, size.height))?;
-        self.inner.hide_cursor()?;
+        self.drawn().resize(Rect::new(0, 0, size.width, size.height))?;
+        self.drawn().hide_cursor()?;
 
         Ok(())
     }
 
     fn draw(&mut self, cells: &Buffer, cursor: Option<Cursor>) -> anyhow::Result<()> {
-        self.inner.draw(|frame| {
+        self.drawn().draw(|frame| {
             let area = cells.area.intersection(frame.area());
 
             for position in area.positions() {
@@ -190,7 +231,7 @@ impl Screen for Terminal {
         })?;
 
         if let Some(cursor) = cursor {
-            let backend = self.inner.backend_mut();
+            let backend = self.drawn().backend_mut();
 
             write!(backend, "{}", Csi::Cursor(Move::CursorStyle(cursor_style(cursor.shape))))?;
             backend.flush()?;

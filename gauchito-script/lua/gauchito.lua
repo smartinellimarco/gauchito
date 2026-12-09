@@ -483,6 +483,9 @@ function Frame:draw() end
 --- `only` takes the next event of that `kind` and leaves the others queued, in order. `timeout`
 --- answers nil when no event comes in that many milliseconds; with 0 and nothing queued, at once.
 ---
+--- Keys, the mouse and resizes come from the terminal, so asking for them takes it; with an `only`
+--- of any other kind, like one of your own posted events or `signal`, it is left alone.
+---
 --- Errors: `input: another coroutine is reading`.
 ---
 --- ```lua
@@ -926,8 +929,9 @@ function gauchito.matcher.new(items, opts) end
 ---@return integer
 function gauchito.width(text) end
 
---- A blank frame the size of the terminal. gau takes over the terminal before the config's function
---- runs, so in the config's top level it is an error, and so it is when stdout isn't a terminal.
+--- A blank frame the size of the terminal. The first frame, `gauchito.mouse` or `input` of a run
+--- takes the terminal; a config that asks for none never does. In the config's top level it is an
+--- error, and so it is when stdout isn't a terminal.
 ---
 --- Errors: `frame: no terminal at the top level, or when stdout isn't one`.
 ---@return gauchito.Frame
@@ -954,8 +958,8 @@ function gauchito.chan() end
 --- gau's own stdin and stdout, read and written as a spawned program is: `send` writes to stdout,
 --- `recv` reads stdin up to `upto` or `n` bytes, and `close` ends stdout.
 ---
---- The screen draws on the terminal, so a `send` while there is one is an error; there is none when
---- stdout is a file or a pipe. Keys come from the terminal, so a `recv` when stdin is the terminal
+--- The screen draws on the terminal, so a `send` once gau has taken it is an error. It never takes
+--- it when stdout is a file or a pipe, or when the config asks for no frame, mouse or key. Keys come from the terminal, so a `recv` when stdin is the terminal
 --- is an error too.
 ---
 --- Errors: `send: the screen has the terminal`; `recv: stdin is the terminal`.

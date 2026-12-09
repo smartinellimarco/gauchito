@@ -3,13 +3,12 @@
 ## The file and its function
 
 A config is one Lua file. `gau` runs it once, top to bottom, and it must return a function. Then
-`gau` takes over the terminal and calls that function. When the function returns, `gau` gives the
-terminal back and quits.
+`gau` calls that function, and quits when it returns.
 
 ```lua
-local count = 0          -- top level: runs once, before the terminal is taken
+local count = 0          -- top level: runs once
 
-return function()        -- runs once the terminal is ready; returning quits
+return function()        -- returning quits
     ...
 end
 ```
@@ -18,7 +17,7 @@ Define tables and functions at the top level and do things inside the function. 
 mouse need the terminal, so `gauchito.frame()` and `gauchito.mouse()` fail at the top level.
 
 If the file has a syntax error, `gau` prints it and never touches the terminal. If the function
-raises an error, `gau` restores the terminal, prints the error, and quits.
+raises an error, `gau` gives the terminal back if it took it, prints the error, and quits.
 
 ## Coroutines
 
@@ -103,11 +102,31 @@ looks like a few bytes, so Lua sees no reason to collect it after you drop it.
 
 ## The terminal
 
-While the function runs, `gau` owns the terminal: it switches to a separate screen, reads keys one
-by one, and hides the cursor until you place it. When the function returns or fails, everything
-goes back as it was.
+`gau` takes the terminal the first time the function asks for something only the terminal gives:
 
-In this mode ctrl-c, ctrl-z and ctrl-q are ordinary keys. Nothing quits or suspends unless the
+- `gauchito.frame()` or `gauchito.mouse()`
+- `{ 'input' }`, unless its `only` names a kind that doesn't come from the terminal, like one of
+  your own posted events or `'signal'`
+
+From then on `gau` owns it: it switches to a separate screen, reads keys one by one, and hides the
+cursor until you place it. When the function returns or fails, everything goes back as it was.
+
+A function that never asks for any of those never takes the terminal: it runs as a plain program,
+and what it sends to [`gauchito.stdio`](tools.md#standard-input-and-output) lands on the screen
+you started it from. That is how a config answers a flag like `--health` and quits:
+
+```lua
+return function()
+    if gauchito.argv[1] == '--version' then
+        coroutine.yield({ 'send', gauchito.stdio, 'mine 1.0\n' })
+        return
+    end
+    ...
+end
+```
+
+Until the terminal is taken, ctrl-c ends `gau` as it ends any program. Once it is taken, ctrl-c,
+ctrl-z and ctrl-q are ordinary keys. Nothing quits or suspends unless the
 config does it:
 
 - **Quitting** is returning from the function.
@@ -115,6 +134,9 @@ config does it:
   you type `fg` in the shell, with the screen blank, so draw again.
 - **Signals**: when the terminal window closes or the system asks `gau` to stop, an event arrives
   (see [Input](input.md)). `gau` keeps running until the function returns.
+
+`gau` asks the terminal how it draws wide characters once, when it starts, so
+[`gauchito.width`](drawing.md) answers the same before and after the terminal is taken.
 
 When `gau`'s output goes to a file or a pipe instead of a terminal, there is no screen and no
 keyboard, and `gauchito.frame()` fails. When its input comes from a pipe, keys are still read from
