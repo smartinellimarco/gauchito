@@ -1,0 +1,12 @@
+[workspace]
+git_only           = true
+publish            = false
+changelog_update   = false
+semver_check       = false
+git_release_enable = false
+git_tag_enable     = false
+git_tag_name       = "v{{ version }}"
+
+[[package]]
+name           = "gauchito-cli"
+git_tag_enable = true
