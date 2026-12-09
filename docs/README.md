@@ -32,7 +32,7 @@ panes, widgets, settings or defaults.
 
 | Editor | Its own source | As a gauchito config |
 |---|---|---|
-| Helix 25.07 | 87,789 lines of Rust | `helix.lua` and its modules in `lib/`, 4,918 lines of Lua |
+| Helix 25.07 | 87,789 lines of Rust | `helix.lua` and its modules in `lib/`, 5,035 lines of Lua |
 | micro | 22,429 lines of Go | `micro.lua` and its modules in `lib/`, 1,522 lines of Lua |
 
 The configs reproduce each editor's editing model: modes, keys, selections, undo, search, pickers,
