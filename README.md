@@ -7,6 +7,14 @@ A Lua API to build your own terminal editor. The binary is `gau`.
 
 ## Install
 
+With Homebrew, on macOS or Linux:
+
+```
+brew install smartinellimarco/tap/gauchito
+```
+
+From a checkout, with Rust:
+
 ```
 cargo install --path gauchito-cli
 ```
