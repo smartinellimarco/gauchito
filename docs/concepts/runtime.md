@@ -2,7 +2,7 @@
 
 ## The file and its function
 
-A config is a Lua file. `gau` runs it once, top to bottom, and it must return a function. Then
+A config is one Lua file. `gau` runs it once, top to bottom, and it must return a function. Then
 `gau` takes over the terminal and calls that function. When the function returns, `gau` gives the
 terminal back and quits.
 
@@ -19,31 +19,6 @@ mouse need the terminal, so `gauchito.frame()` and `gauchito.mouse()` fail at th
 
 If the file has a syntax error, `gau` prints it and never touches the terminal. If the function
 raises an error, `gau` restores the terminal, prints the error, and quits.
-
-## Modules
-
-A config can keep code in other files of its own folder. `require('lib.ui')` runs `lib/ui.lua`,
-next to the config, and answers what that file returns:
-
-```lua
--- lib/ui.lua
-local ui = {}
-function ui.pad(text, w) return text .. string.rep(' ', w - #text) end
-return ui
-
--- init.lua
-local ui = require('lib.ui')
-```
-
-- A name is letters, digits, `_` and `-`, with `.` between folders. It can't leave the config's
-  folder.
-- A module runs once. Asking for it again answers the same value.
-- A module has the same closed environment as the config and its own globals: a global it sets
-  is its own, and it sees none of the config's. What a module needs from the config comes in as
-  arguments.
-- `require` works only at the top level, before the terminal is taken, as that is when `gau` reads
-  the config. Inside the function it raises an error.
-- Only text is loaded, never compiled Lua.
 
 ## Coroutines
 
@@ -109,7 +84,7 @@ What is missing, and why:
 |---|---|
 | `io`, the rest of `os` | they reach files, programs and the environment, and `os.exit` would quit without restoring the terminal. Use requests |
 | `print`, `warn` | they write to the terminal, which belongs to the config. Draw your messages |
-| `package`, `load`, `loadfile`, `dofile` | they read code from anywhere on disk or from strings. `require` reads only the config's folder (see [Modules](#modules)) |
+| `require`, `package`, `load`, `loadfile`, `dofile` | they read code from disk or from strings. A config is one file; to reuse code, copy it in |
 | `debug` | it can reach into anything, the sandbox included |
 
 Calling a missing name fails with "attempt to call a nil value" when that line runs.

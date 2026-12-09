@@ -14,7 +14,6 @@ use gauchito_ui::Screen;
 use crate::clipboard::Clipboard;
 use crate::files::Files;
 use crate::inbox::{Event, Inbox, Next};
-use crate::modules::Modules;
 use crate::requests::{Answer, event_table};
 
 struct StopOnDrop(Arc<AtomicBool>);
@@ -30,7 +29,6 @@ pub(crate) struct Host {
     pub(crate) inbox: Inbox,
     pub(crate) files: Files,
     pub(crate) clipboard: Clipboard,
-    pub(crate) modules: Modules,
     pub(crate) screen: RefCell<Option<Box<dyn Screen>>>,
 
     pub(crate) tasks: RefCell<HashMap<*const c_void, AbortHandle>>,

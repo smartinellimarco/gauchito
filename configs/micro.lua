@@ -5,38 +5,64 @@
 -- multiple cursors, find with regexes, the command bar and the mouse. No double clicks, no splits,
 -- no macros, no colors.
 
-local ui = require('lib.ui')
+-- Pieces of a screen. Each draws into the frame or region it is given, from its corner, and knows
+-- nothing about modes, documents or keys; what they show and where is the config's.
+local ui = {}
+do
+    local width = gauchito.width
 
--- The lines of `view` from its top, into `f` past a gutter `opts.gutter` cells wide. Answers the
--- cell where byte `opts.at` landed, when it shows.
---
--- `opts.spans(n)` styles line `n`, `opts.left` is how many columns are scrolled off, and
--- `opts.number(g, n)` draws line `n`'s gutter into its region `g`.
-local function pane(f, view, opts)
-    local buf, gw = view.buf, opts.gutter or 0
-    local text = f:region(gw, 0, math.max(f.w - gw, 0), f.h)
-    local line = opts.at and buf:line_at(opts.at)
-    local top = view:top()
-    local cx, cy
-    for y = 0, f.h - 1 do
-        local n = top + y
-        if n >= buf:line_count() then break end
-        if opts.number then opts.number(f:region(0, y, gw, 1), n) end
-        local spans = opts.spans and opts.spans(n)
-        local x =
-            text:line(0, y, buf, n, opts.left or 0, view.tab_width, spans, n == line and opts.at or nil)
-        if x then
-            cx, cy = gw + x, y
-        end
+    -- Row `y` across `f` in `style`, with `left` from its left edge and `right` against the right
+    -- one. Where they meet, `left` shows.
+    function ui.bar(f, y, left, right, style)
+        f:region(0, y, f.w, 1):clear()
+        f:text(0, y, string.rep(' ', f.w), style)
+        if right then f:text(math.max(f.w - width(right), 0), y, right, style) end
+        f:text(0, y, left, style)
     end
-    return cx, cy
+
+    -- The lines of `view` from its top, into `f` past a gutter `opts.gutter` cells wide. Answers the
+    -- cell where byte `opts.at` landed, when it shows.
+    --
+    -- `opts.spans(n)` styles line `n`, `opts.left` is how many columns are scrolled off, and
+    -- `opts.number(g, n)` draws line `n`'s gutter into its region `g`.
+    function ui.pane(f, view, opts)
+        local buf, gw = view.buf, opts.gutter or 0
+        local text = f:region(gw, 0, math.max(f.w - gw, 0), f.h)
+        local line = opts.at and buf:line_at(opts.at)
+        local top = view:top()
+        local cx, cy
+        for y = 0, f.h - 1 do
+            local n = top + y
+            if n >= buf:line_count() then break end
+            if opts.number then opts.number(f:region(0, y, gw, 1), n) end
+            local spans = opts.spans and opts.spans(n)
+            local x =
+                text:line(0, y, buf, n, opts.left or 0, view.tab_width, spans, n == line and opts.at or nil)
+            if x then
+                cx, cy = gw + x, y
+            end
+        end
+        return cx, cy
+    end
 end
 
 -- Keys to commands, by name. A map is built from { keys, command } entries, where keys are the
 -- names of the keys that reach the command, separated by spaces.
 local keymap = {}
 do
-    keymap.name = require('lib.keys').name
+    local BASES = { space = 'space', enter = 'ret' }
+
+    -- Helix's notation, which its keymaps and vim's read alike: modifiers in the order S-, A-, C-,
+    -- and a char carries its own shift, so shift-a is `A` and shift-tab is `S-tab`.
+    function keymap.name(key)
+        local base = key.code == 'char' and (key.ch == '-' and 'minus' or key.ch)
+            or BASES[key.code]
+            or key.code:gsub('^f(%d)', 'F%1')
+        return (key.shift and key.code ~= 'char' and 'S-' or '')
+            .. (key.alt and 'A-' or '')
+            .. (key.ctrl and 'C-' or '')
+            .. base
+    end
 
     function keymap.map(entries)
         local map = {}
@@ -49,7 +75,131 @@ do
     end
 end
 
-local Prompt = require('lib.prompt')
+-- A line of text edited with readline's keys, after a `label`. It is fed one key at a time and says
+-- when the line is accepted or cancelled.
+--
+-- `history` is a list the prompt reads with up and down and adds an accepted line to.
+-- `complete(text)` gives what tab cycles through, put in place of the last word, and
+-- `change(text)` runs on every edit.
+local Prompt = {}
+do
+    Prompt.__index = Prompt
+
+    function Prompt.new(opts)
+        local text = opts.text or ''
+        local p = setmetatable({
+            label = opts.label or '',
+            text = text,
+            pos = #text,
+            history = opts.history or {},
+            complete = opts.complete,
+            change = opts.change,
+        }, Prompt)
+        p.hist = #p.history + 1
+        p.completions = p.complete and p.complete(p.text) or nil
+        return p
+    end
+
+    local function back(text, pos) return utf8.offset(text, -1, pos + 1) - 1 end
+    local function forward(text, pos) return utf8.offset(text, 2, pos + 1) - 1 end
+
+    function Prompt:edit(text, pos)
+        self.text, self.pos, self.choice = text, pos, nil
+        if self.change then self.change(text) end
+    end
+
+    function Prompt:browse(dir)
+        local at = self.hist + dir
+        if self.history[at] or at == #self.history + 1 then
+            self.hist = at
+            local text = self.history[at] or ''
+            self:edit(text, #text)
+        end
+    end
+
+    function Prompt:cycle(dir)
+        local list = self.completions or {}
+        if #list == 0 then return end
+        local choice = ((self.choice or 0) + dir - 1) % #list + 1
+        local text = (self.text:match('^(.*%s)') or '') .. list[choice]
+        self.text, self.pos, self.choice = text, #text, choice
+        if self.change then self.change(text) end
+    end
+
+    local KEYS = {
+        esc = 'cancel',
+        ['C-c'] = 'cancel',
+        ret = 'accept',
+        backspace = 'delete_back',
+        ['C-h'] = 'delete_back',
+        ['C-w'] = 'delete_word',
+        ['A-backspace'] = 'delete_word',
+        ['C-u'] = 'delete_start',
+        ['C-k'] = 'delete_end',
+        left = 'left',
+        ['C-b'] = 'left',
+        right = 'right',
+        ['C-f'] = 'right',
+        home = 'start',
+        ['C-a'] = 'start',
+        ['end'] = 'end',
+        ['C-e'] = 'end',
+        up = 'older',
+        ['C-p'] = 'older',
+        down = 'newer',
+        ['C-n'] = 'newer',
+        tab = 'next',
+        ['S-tab'] = 'previous',
+    }
+
+    local ACTIONS = {
+        delete_back = function(p)
+            if p.pos > 0 then
+                local start = back(p.text, p.pos)
+                p:edit(p.text:sub(1, start) .. p.text:sub(p.pos + 1), start)
+            end
+        end,
+        delete_word = function(p)
+            local start = p.text:sub(1, p.pos):find('[^%s]*%s*$') - 1
+            p:edit(p.text:sub(1, start) .. p.text:sub(p.pos + 1), start)
+        end,
+        delete_start = function(p) p:edit(p.text:sub(p.pos + 1), 0) end,
+        delete_end = function(p) p:edit(p.text:sub(1, p.pos), p.pos) end,
+        left = function(p)
+            if p.pos > 0 then p.pos = back(p.text, p.pos) end
+        end,
+        right = function(p)
+            if p.pos < #p.text then p.pos = forward(p.text, p.pos) end
+        end,
+        start = function(p) p.pos = 0 end,
+        ['end'] = function(p) p.pos = #p.text end,
+        older = function(p) p:browse(-1) end,
+        newer = function(p) p:browse(1) end,
+        next = function(p) p:cycle(1) end,
+        previous = function(p) p:cycle(-1) end,
+    }
+
+    function Prompt:feed(key)
+        local action = KEYS[keymap.name(key)]
+        if action == 'cancel' then return 'cancel' end
+        if action == 'accept' then
+            if self.text ~= '' then table.insert(self.history, self.text) end
+            return 'accept'
+        end
+        if action then
+            ACTIONS[action](self)
+        elseif key.ch and not key.ctrl and not key.alt then
+            self:edit(self.text:sub(1, self.pos) .. key.ch .. self.text:sub(self.pos + 1), self.pos + #key.ch)
+        end
+        self.completions = self.complete and self.complete(self.text) or nil
+    end
+
+    -- Into row 0 of `f`, across it, in `style`. Answers the cell of the cursor.
+    function Prompt:draw(f, style)
+        ui.bar(f, 0, self.label .. self.text, nil, style)
+        return gauchito.width(self.label) + gauchito.width(self.text:sub(1, self.pos)), 0
+    end
+end
 
 -- A linear undo history over one buffer and one selection. Edits go through `edit` and pile up in
 -- an open step until `commit`: the versions of its batches. Undoing a step undoes its batches and
@@ -218,7 +368,49 @@ do
     end
 end
 
-local File = require('lib.file')
+-- The file a buffer came from: its path, its stamp when it was last read or written (false for a
+-- file that isn't there yet), and the buffer's version then. With these the four states of the
+-- book's Files chapter fall out: modified is the version moving, and a change on disk is the stamp.
+-- Opening, saving and reloading never copy the text into Lua.
+local File = {}
+do
+    File.__index = File
+
+    -- A file that isn't there opens empty, and saving it expects it still isn't.
+    function File.open(path)
+        local buf, stamp = coroutine.yield({ 'read', path, buffer = true })
+        if not buf then
+            if stamp ~= 'missing' then return nil, stamp end
+            buf, stamp = gauchito.buf.new(), false
+        end
+        return setmetatable({ path = path, buf = buf, stamp = stamp, saved = buf.version }, File)
+    end
+
+    -- A buffer with no file yet; it gets one on its first save with a path.
+    function File.new(buf) return setmetatable({ buf = buf, stamp = false, saved = buf.version }, File) end
+
+    function File:modified() return self.buf.version ~= self.saved end
+
+    -- Writes the buffer to `path`, which becomes its path. It is refused with `changed on disk`
+    -- when someone else wrote the file since.
+    function File:save(path)
+        local version = self.buf.version
+        local expected = path == self.path and self.stamp or false
+        local stamp, err = coroutine.yield({ 'write', path, self.buf, expected = expected })
+        if not stamp then return nil, err end
+        self.path, self.stamp, self.saved = path, stamp, version
+        return true
+    end
+
+    -- Takes in the file as it is on disk through the edits that differ.
+    function File:reload()
+        local new, stamp = coroutine.yield({ 'read', self.path, buffer = true })
+        if not new then return nil, stamp end
+        self.buf:replace(new)
+        self.stamp, self.saved = stamp, self.buf.version
+        return true
+    end
+end
 
 -- micro's IsWordChar: letters, digits and `_`.
 local WORD = '_'
@@ -592,7 +784,7 @@ local function draw_text(f, gutter)
     for _, r in ipairs(d.sel.ranges) do
         if from(r) ~= to(r) then table.insert(spans, { from = from(r), to = to(r), style = REVERSE }) end
     end
-    return pane(f, d.view, {
+    return ui.pane(f, d.view, {
         gutter = gutter,
         left = d.left,
         at = h,
@@ -717,7 +909,7 @@ local function save(path)
     if buf:len() > 0 and not buf:ends_with_newline() then
         doc.history:edit({ { buf:len(), buf:len(), buf:line_ending() == 'crlf' and '\r\n' or '\n' } })
     end
-    local ok, err = doc.file:save({ path = path })
+    local ok, err = doc.file:save(path or doc.file.path)
     if not ok then
         message = err == 'changed on disk' and 'The file on disk has changed since it was opened' or err
         return false

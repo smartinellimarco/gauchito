@@ -1,7 +1,7 @@
 # gauchito
 
-gauchito is a host for building text editors. The editor is a Lua file, the config, which the host
-program `gau` runs, with the modules it keeps next to it.
+gauchito is a host for building text editors. The editor is a single Lua file, the config, which
+the host program `gau` runs.
 
 ## Motivation
 
@@ -32,8 +32,8 @@ panes, widgets, settings or defaults.
 
 | Editor | Its own source | As a gauchito config |
 |---|---|---|
-| Helix 25.07 | 87,789 lines of Rust | `helix.lua` and its modules in `lib/`, 5,035 lines of Lua |
-| micro | 22,429 lines of Go | `micro.lua` and its modules in `lib/`, 1,522 lines of Lua |
+| Helix 25.07 | 87,789 lines of Rust | `helix.lua`, 4,871 lines of Lua |
+| micro | 22,429 lines of Go | `micro.lua`, 1,430 lines of Lua |
 
 The configs reproduce each editor's editing model: modes, keys, selections, undo, search, pickers,
 prompts. They don't have syntax highlighting, language servers or splits yet.

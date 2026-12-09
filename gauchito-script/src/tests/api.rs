@@ -13,8 +13,20 @@ fn the_config_sees_the_language_and_none_of_the_host_libraries() {
     for name in ["string", "table", "utf8", "math", "coroutine", "pcall"] {
         assert!(eval::<bool>(&rt, &format!("return {name} ~= nil")), "{name}");
     }
-    for name in ["io", "debug", "package", "load", "dofile", "loadfile", "_G", "print", "warn", "os.execute", "os.exit"]
-    {
+    for name in [
+        "io",
+        "debug",
+        "package",
+        "require",
+        "load",
+        "dofile",
+        "loadfile",
+        "_G",
+        "print",
+        "warn",
+        "os.execute",
+        "os.exit",
+    ] {
         assert!(eval::<bool>(&rt, &format!("return {name} == nil")), "{name}");
     }
 }
