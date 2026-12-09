@@ -12,6 +12,7 @@ version    = "0.1.0"
 edition    = "2024"
 license    = "MIT"
 repository = "https://github.com/smartinellimarco/gauchito"
+homepage   = "https://github.com/smartinellimarco/gauchito"
 
 [workspace.dependencies]
 anyhow          = "1"
@@ -28,6 +29,9 @@ tokio           = { version = "1", features = ["full"] }
 lto           = true
 codegen-units = 1
 strip         = true
+
+[profile.dist]
+inherits = "release"
 
 [patch.crates-io]
 ratatui-core    = { git = "https://github.com/ratatui/ratatui", rev = "906f2352695b353aab7490f98b6ca19d260637d3" }

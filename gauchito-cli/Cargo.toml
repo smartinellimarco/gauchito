@@ -5,6 +5,7 @@ version.workspace    = true
 edition.workspace    = true
 license.workspace    = true
 repository.workspace = true
+homepage.workspace   = true
 publish              = false
 
 [[bin]]
@@ -17,3 +18,7 @@ gauchito-script    = { workspace = true }
 gauchito-ui        = { workspace = true }
 anyhow             = { workspace = true }
 tokio              = { workspace = true }
+
+[package.metadata.dist]
+dist    = true
+formula = "gauchito"
