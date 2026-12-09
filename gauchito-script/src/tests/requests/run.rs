@@ -54,3 +54,10 @@ fn a_program_that_cant_start_is_nil_and_a_message() {
     let seen = ran("{ 'run', 'gauchito-no-such-program' }");
     assert!(seen.starts_with("nil|gauchito-no-such-program: "), "{seen}");
 }
+
+#[test]
+fn a_program_run_sees_the_env_it_was_given() {
+    let seen = ran("{ 'run', 'sh', '-c', 'echo $GAU_TEST', env = { GAU_TEST = 'dos' } }");
+
+    assert!(seen.contains("dos"), "{seen}");
+}

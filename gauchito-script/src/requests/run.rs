@@ -29,6 +29,8 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
         command.current_dir(cwd);
     }
 
+    crate::ports::environment(&mut command, request)?;
+
     let mut child = match command.spawn() {
         Ok(child) => child,
         Err(e) => {

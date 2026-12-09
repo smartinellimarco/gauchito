@@ -9,7 +9,7 @@ use gauchito_core::{Buffer, Selection, Splice, paths};
 
 use crate::Host;
 use crate::objects::{LuaBuffer, LuaFrame, LuaMatcher, LuaNamespace, LuaSelection, LuaSplice, Text};
-use crate::ports::{Channel, LuaPort};
+use crate::ports::{Channel, LuaPort, Stdio};
 
 const ALLOWED: &[&str] = &[
     "assert",
@@ -101,6 +101,8 @@ pub(crate) fn env(lua: &Lua, argv: Vec<String>, host: Rc<Host>) -> LuaResult<Lua
     let chan = lua.create_function(|_, ()| Ok(LuaPort::new(Channel::default())))?;
 
     gauchito.set("chan", chan)?;
+
+    gauchito.set("stdio", LuaPort::new(Stdio::new()))?;
 
     let clipboard = lua.create_table()?;
     let getter = host.clone();

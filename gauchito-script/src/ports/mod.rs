@@ -1,5 +1,7 @@
 mod channel;
 mod process;
+mod stdio;
+mod stream;
 mod watch;
 
 use std::rc::Rc;
@@ -10,7 +12,8 @@ use crate::ScriptRuntime;
 use crate::requests::Answer;
 
 pub(crate) use channel::Channel;
-pub(crate) use process::spawn;
+pub(crate) use process::{environment, spawn};
+pub(crate) use stdio::Stdio;
 pub(crate) use watch::watch;
 
 pub(crate) trait Port {

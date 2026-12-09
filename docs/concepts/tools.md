@@ -16,6 +16,7 @@ local out = coroutine.yield({ 'run', 'stylua', '-', input = buf })
 | after `'run'` | the program, then each argument as its own string |
 | `input` | optional: what the program reads on stdin, a string, a buffer, or `{ buf, from, to }`; without it, stdin is empty |
 | `cwd` | optional: the folder to run it in |
+| `env` | optional: variables to set, as `{ NAME = 'value' }`, on top of the ones gau has |
 
 It answers when the program exits. A program that exits with an error still answers, with its
 `code`; `code` is `nil` when the program was killed. If the program can't start, for example
@@ -43,7 +44,7 @@ coroutine.yield({ 'close', cat })
 
 | Request | What |
 |---|---|
-| `spawn` | the program and its arguments, as in `run`; `cwd` as in `run`; `stderr`, optional, a file its stderr goes to the end of, nowhere without it |
+| `spawn` | the program and its arguments, as in `run`; `cwd` and `env` as in `run`; `stderr`, optional, a file its stderr goes to the end of, nowhere without it |
 | `send` | writes a string, a buffer or `{ buf, from, to }` to its stdin, and answers `true` once it is all written |
 | `recv` | reads its stdout up to and with `upto`, or exactly `n` bytes; `nil` once its output ends |
 | `close` | closes its stdin, after the sends asked before it |
@@ -63,6 +64,20 @@ what it reads. A cancelled `recv` keeps what it already read for the next one, a
 `send` answers `nil` and `'closed'`.
 
 A spawned program is also killed when `gau` quits, or once nothing holds its handle.
+
+## Standard input and output
+
+`gauchito.stdio` is gau's own stdin and stdout, with the same `send`, `recv` and `close` as a
+program started with `spawn`:
+
+```lua
+local text = coroutine.yield({ 'recv', gauchito.stdio, upto = '\n' })
+coroutine.yield({ 'send', gauchito.stdio, text:upper() })
+```
+
+The screen draws on the terminal, so a `send` while there is a screen is an error. There is no
+screen when stdout is a file or a pipe, as in `gau | less`. Keys come from the terminal, so a `recv`
+when stdin is the terminal is an error too; `echo hola | gau` reads `hola`.
 
 ## JSON
 

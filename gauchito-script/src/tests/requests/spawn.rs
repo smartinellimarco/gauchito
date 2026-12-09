@@ -154,3 +154,20 @@ fn a_program_that_cant_start_is_nil_and_a_message() {
 
     assert!(seen.starts_with("nil|gauchito-no-such-program: "), "{seen}");
 }
+
+#[test]
+fn a_spawned_program_sees_the_env_it_was_given_on_top_of_gaus() {
+    let seen = answered(
+        "local sh = coroutine.yield({ 'spawn', 'sh', '-c', 'echo $GAU_TEST $HOME', env = { GAU_TEST = 'uno' } })
+         seen = coroutine.yield({ 'recv', sh, upto = '\\n' })",
+    );
+
+    assert!(seen.starts_with("uno /"), "{seen}");
+}
+
+#[test]
+fn stdout_is_refused_while_the_screen_has_the_terminal() {
+    let message = failed("coroutine.yield({ 'send', gauchito.stdio, 'hola' })");
+
+    assert!(message.contains("send: the screen has the terminal"), "{message}");
+}

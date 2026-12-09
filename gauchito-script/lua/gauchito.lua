@@ -657,6 +657,7 @@ function Frame:draw() end
 ---@field [2] string program, then its arguments
 ---@field input? gauchito.Text
 ---@field cwd? string
+---@field env? table<string, string> variables set on top of gau's own
 
 --- Starts a program that keeps running, with no shell in between, and answers its handle at once.
 --- Talk to it with `send`, `recv` and `close`. Its stderr goes to the end of the file `stderr`
@@ -672,6 +673,7 @@ function Frame:draw() end
 ---@field [1] "spawn"
 ---@field [2] string program, then its arguments
 ---@field cwd? string
+---@field env? table<string, string> variables set on top of gau's own
 ---@field stderr? string path
 
 --- Writes `text` to a spawned program's stdin and answers true once it is all written. A send runs
@@ -948,6 +950,22 @@ function gauchito.ns() end
 --- A new channel, for one coroutine to wait on what others send it.
 ---@return gauchito.Channel
 function gauchito.chan() end
+
+--- gau's own stdin and stdout, read and written as a spawned program is: `send` writes to stdout,
+--- `recv` reads stdin up to `upto` or `n` bytes, and `close` ends stdout.
+---
+--- The screen draws on the terminal, so a `send` while there is one is an error; there is none when
+--- stdout is a file or a pipe. Keys come from the terminal, so a `recv` when stdin is the terminal
+--- is an error too.
+---
+--- Errors: `send: the screen has the terminal`; `recv: stdin is the terminal`.
+---
+--- ```lua
+--- coroutine.yield({ 'send', gauchito.stdio, 'hola\n' })
+--- local line = coroutine.yield({ 'recv', gauchito.stdio, upto = '\n' })
+--- ```
+---@type gauchito.Process
+gauchito.stdio = nil
 
 gauchito.toml = {}
 
