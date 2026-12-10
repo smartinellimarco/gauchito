@@ -254,6 +254,15 @@ do
         if self.change then self.change(text) end
     end
 
+    function Prompt:insert(text)
+        self:edit(self.text:sub(1, self.pos) .. text .. self.text:sub(self.pos + 1), self.pos + #text)
+    end
+
+    function Prompt:paste(text)
+        self:insert(text)
+        self.completions = self.complete and self.complete(self.text) or nil
+    end
+
     function Prompt:browse(dir)
         local at = self.hist + dir
         if self.history[at] or at == #self.history + 1 then
@@ -335,7 +344,7 @@ do
         if action then
             ACTIONS[action](self)
         elseif key.ch and not key.ctrl and not key.alt then
-            self:edit(self.text:sub(1, self.pos) .. key.ch .. self.text:sub(self.pos + 1), self.pos + #key.ch)
+            self:insert(key.ch)
         end
         self.completions = self.complete and self.complete(self.text) or nil
     end
@@ -405,6 +414,11 @@ do
             self.matches[i] = self.items[hit.index]
             self.positions[i] = hit.positions
         end
+    end
+
+    function Picker:paste(text)
+        self.query = self.query .. text
+        self:filter()
     end
 
     function Picker:move(to)
@@ -1963,8 +1977,9 @@ local function shown(name)
     return name
 end
 
--- The mouse acts only while the main loop waits, never in the middle of a command that reads keys.
-local on_mouse, idle
+-- The mouse and a paste act only while the main loop waits, never in the middle of a command that
+-- reads keys; a paste goes into an open prompt or picker instead.
+local on_mouse, on_paste, idle
 
 local function next_key()
     while #queue > 0 do
@@ -1990,6 +2005,15 @@ local function next_key()
         elseif event.kind == 'mouse' and idle and event.action ~= 'move' then
             on_mouse(event)
             if mode ~= 'insert' then commit() end
+            render()
+        elseif event.kind == 'paste' then
+            if prompting then
+                prompting:paste(event.text)
+            elseif picking then
+                picking:paste(event.text)
+            elseif idle then
+                on_paste(event.text)
+            end
             render()
         end
     end
@@ -4860,6 +4884,22 @@ on_mouse = function(m)
         local start = row_on_gutter(m.x, m.y)
         if start then set({ range(start, start) }, 1) end
     end
+end
+
+-- From paste_bracketed_value in helix-term/src/commands.rs: normal mode pastes before the
+-- selections, insert and select at each cursor, the line breaks as the document's, as its own undo
+-- step; select mode ends.
+on_paste = function(text)
+    text = text:gsub('\r\n?', '\n'):gsub('\n', doc.newline)
+    commit()
+    if mode == 'normal' then
+        paste({ count = 1 }, true, { text })
+    else
+        doc.indented = false
+        insert_text(function() return text end)
+    end
+    if mode == 'select' then mode = 'normal' end
+    commit()
 end
 
 return function()

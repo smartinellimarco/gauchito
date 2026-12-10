@@ -108,6 +108,15 @@ do
         if self.change then self.change(text) end
     end
 
+    function Prompt:insert(text)
+        self:edit(self.text:sub(1, self.pos) .. text .. self.text:sub(self.pos + 1), self.pos + #text)
+    end
+
+    function Prompt:paste(text)
+        self:insert(text)
+        self.completions = self.complete and self.complete(self.text) or nil
+    end
+
     function Prompt:browse(dir)
         local at = self.hist + dir
         if self.history[at] or at == #self.history + 1 then
@@ -189,7 +198,7 @@ do
         if action then
             ACTIONS[action](self)
         elseif key.ch and not key.ctrl and not key.alt then
-            self:edit(self.text:sub(1, self.pos) .. key.ch .. self.text:sub(self.pos + 1), self.pos + #key.ch)
+            self:insert(key.ch)
         end
         self.completions = self.complete and self.complete(self.text) or nil
     end
@@ -836,15 +845,19 @@ local function outside(d)
     return now
 end
 
--- The next key, or with `mouse` the next click, drag or scroll too. A prompt reads keys only, and
--- the mouse waits for it to end.
+-- The next key, or with `mouse` the next click, drag, scroll or paste too. A prompt reads keys
+-- only, and takes a paste into its line; the mouse waits for it to end.
 local function next_event(mouse)
     if quit then return { kind = 'key', code = 'esc', ctrl = false, alt = false, shift = false } end
     render()
     while true do
         local event = coroutine.yield({ 'input' })
         if event.kind == 'key' then return event end
-        if event.kind == 'mouse' then
+        if event.kind == 'paste' then
+            if mouse then return event end
+            if prompting then prompting:paste(event.text) end
+            render()
+        elseif event.kind == 'mouse' then
             if mouse and event.action ~= 'move' then return event end
         else
             if event.kind == 'signal' then
@@ -1202,9 +1215,12 @@ commands = {
         cut_lines()
         message = 'Cut line'
     end,
-    Paste = function()
-        local text = gauchito.clipboard.get()
-        if text then insert(text) end
+    Paste = function(text)
+        text = text or gauchito.clipboard.get()
+        if text then
+            insert(text)
+            message = 'Pasted clipboard'
+        end
     end,
     Undo = function()
         local rs, primary = doc.history:undo()
@@ -1381,20 +1397,24 @@ local function on_mouse(m)
     end
 end
 
+local function run(command, ...)
+    if not VERTICAL[command] then goal = nil end
+    if typing then
+        doc.history:commit()
+        typing = false
+    end
+    message = nil
+    -- A command that fails says so and leaves the editor, and what isn't saved, alone.
+    local ok, err = pcall(commands[command], ...)
+    if not ok then message = tostring(err) end
+    if doc and not quit then doc.history:commit() end
+end
+
 local function handle(key)
     doc.scrolled = false
     local command = keys[keymap.name(key)]
     if command then
-        if not VERTICAL[command] then goal = nil end
-        if typing then
-            doc.history:commit()
-            typing = false
-        end
-        message = nil
-        -- A command that fails says so and leaves the editor, and what isn't saved, alone.
-        local ok, err = pcall(commands[command])
-        if not ok then message = tostring(err) end
-        if doc and not quit then doc.history:commit() end
+        run(command)
     elseif key.ch and not key.ctrl and not key.alt then
         goal = nil
         typing = true
@@ -1421,6 +1441,10 @@ return function()
         local stamp = outside(d)
         if event.kind == 'mouse' then
             on_mouse(event)
+        elseif event.kind == 'paste' then
+            -- micro's BufPane takes a paste as its Paste action, with the terminal's line breaks.
+            doc.scrolled = false
+            run('Paste', (event.text:gsub('\r\n?', '\n')))
         else
             handle(event)
         end
