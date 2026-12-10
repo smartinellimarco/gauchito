@@ -3,16 +3,20 @@
 gauchito is a host for building text editors. The editor is a single Lua file, the config, which
 the host program `gau` runs.
 
+It is a work in progress: the Lua API changes without notice until 1.0.
+
 ## Motivation
 
-Editors fix their modes, keys, menus, undo grouping, indentation and what happens when a file
-changes on disk. Changing one of those takes a feature request or a plugin API. `gau` makes none
-of those choices: the config defines all of them.
+Every editor decides for you how undo groups edits, what a word is, how indentation is guessed and
+what happens when the file changes on disk. When one of those doesn't fit, what is left is a
+setting if there is one, a plugin if the API reaches that far, or a fork.
 
-A language model writes an editor well when the API under it is small and exact. Designing that
-API is the part a model does badly, and it is the part `gau` already did. You describe the editor
-you want, a model writes the config against these docs, and you get an editor that works the way
-you asked without spending your weekends configuring one.
+`gau` makes none of those decisions. It does the parts that are hard to get right and the same in
+every editor: storing text, keeping cursors on their text through every edit, undo, safe saves,
+drawing on a terminal. The config decides the rest, in Lua functions you read and change.
+
+The API is small and each call does one exact thing, so a config reads straight through, and a
+language model given these docs can write one or change one for you.
 
 ## What `gau` provides
 
@@ -31,25 +35,17 @@ Everything else: modes, keys, layout, vertical movement, what a word is, undo gr
 save, what to do with unsaved changes, pickers, prompts, the status line. `gau` has no keymap,
 panes, widgets, settings or defaults.
 
-## Size comparison
+## Examples
 
-| Editor | Its own source | As a gauchito config |
-|---|---|---|
-| Helix 25.07 | 87,789 lines of Rust | `helix.lua`, 4,899 lines of Lua |
-| micro | 22,429 lines of Go | `micro.lua`, 1,429 lines of Lua |
-
-The configs reproduce each editor's editing model: modes, keys, selections, undo, search, pickers,
-prompts. They don't have syntax highlighting, language servers or splits yet.
-
-## Status
-
-Work in progress. The Lua API changes without notice until 1.0.
+The [tutorial](tutorial.md) builds a small editor. `configs/` in the repository holds two large
+configs modeled on Helix's and micro's editing model: modes, keys, selections, undo, search,
+pickers and prompts. They have no syntax highlighting, language servers or splits.
 
 ## About these docs
 
 They assume you know Lua and nothing about editor internals. They have three parts:
 
-- **Tutorial**: to come.
+- **Tutorial**: a small editor, from an empty file to saving.
 - **Concepts**: how each part of `gau` works: text, edits, selections, marks, undo, input,
   drawing, files, background work and tools.
 - **Recipes**: one task per page, added to the tutorial's editor: keymaps, prompts, undo history,
@@ -57,4 +53,4 @@ They assume you know Lua and nothing about editor internals. They have three par
 
 The API reference is `gauchito-script/lua/gauchito.lua`, as LuaLS annotations: every call and
 request with its arguments, answers and errors. Point your language server at it for completion
-and types. These pages and that file are enough context for an LLM to write or change a config.
+and types.

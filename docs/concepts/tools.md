@@ -111,7 +111,7 @@ answers `nil` and the parser's message when it doesn't parse. Arrays come marked
 `roots`, `comment-token`, `indent`, `language-servers` and the rest, and `language-server` holds
 each server's `command`, `args` and `config`. It is the table the editors' community keeps; `gau`
 carries a copy pinned to one Helix commit, and the header of `gauchito-script/languages.toml` says
-which. Each call reads it again, about 3 ms, so keep the table.
+which. Each call parses it again, so keep the table.
 
 `gau` applies none of it. Which language a file is, which server runs for it and what overrides
 what are the config's. Some file types are globs; `gauchito.glob(pattern, path)` says whether a
