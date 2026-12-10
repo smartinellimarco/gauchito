@@ -31,7 +31,7 @@ local ids = buf:mark(matches, {
 | Call | What |
 |---|---|
 | `buf:mark(ns, list)` | makes the marks and answers their ids |
-| `buf:marks_in(ns, from, to)` | every mark of `ns` that overlaps `from` to `to`, sorted by position |
+| `buf:marks_in(ns, from, to)` | every mark of `ns` with text between `from` and `to`, or empty at `from` or after and before `to`, sorted by position |
 | `buf:marks(ns, ids)` | the marks with those ids, in that order |
 | `buf:unmark(ns, ids)` | removes those marks |
 | `buf:clear(ns)` | removes every mark of `ns` from the buffer |

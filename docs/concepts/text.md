@@ -91,8 +91,8 @@ A text that ends with a line break has one more line after it, empty, where a cu
 | Class | Chars |
 |---|---|
 | `'word'` | letters, digits, and every char in the string `word` you pass |
-| `'whitespace'` | spaces and tabs |
-| `'eol'` | line breaks, and the end of the text |
+| `'whitespace'` | spaces, tabs and the rest of Unicode's blank chars |
+| `'eol'` | `\n` and `\r`, and the end of the text |
 | `'punct'` | everything else |
 
 The config defines what a word is. With `word = '_'`, `foo_bar` is one word. Word motions are
@@ -101,7 +101,7 @@ loops over these classes (see [Words and lines](../recipes/text.md)).
 ## Columns
 
 On screen, chars don't all take one cell. A tab takes as many cells as needed to reach the next tab
-stop, `日` takes two, and an accent mark takes none. The **column** of a position is the cell where
+stop, `日` takes two, and an accent mark adds none to the letter it sits on. The **column** of a position is the cell where
 it shows, counted from the start of its line.
 
 The **tab width** is a config setting, so every call that deals with columns takes it as an
@@ -114,6 +114,11 @@ argument, `tw`:
 | `gauchito.width(text)` | how many cells a string takes |
 
 For `\tab` with a tab width of 4, `buf:col_of(1, 4)` is 4: the tab fills columns 0 to 3.
+
+`col_of` and `byte_of` count the cells [`f:line`](drawing.md#drawing-a-line-of-the-buffer) draws,
+where a control char takes two (`^A`) and an invisible one its code number (`<200b>`).
+`gauchito.width` counts the cells `f:text` draws, which leaves control chars out and gives
+invisible ones no room. For a line with neither, both agree.
 
 ## Indentation and line endings
 

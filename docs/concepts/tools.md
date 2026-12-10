@@ -158,7 +158,7 @@ Everything is listed unless an option leaves it out:
 
 | Option | Leaves out |
 |---|---|
-| `ignore = true` | what the project's `.gitignore` and `.ignore` files, and git's global ignore file, ignore |
+| `ignore = true` | what `.ignore` files ignore, and, inside a git repository, what its `.gitignore` files, `.git/info/exclude` and git's global ignore file ignore |
 | `skip_hidden = true` | names starting with `.` |
 | `exclude = { ... }` | entries with those names, and everything inside them |
 | `depth = n` | anything more than `n` levels down; `depth = 1` lists only what is directly in the folder |
@@ -179,7 +179,8 @@ the first match in it, both from 0, and the line's text. `skip_binary = true` sk
 contain a zero byte. Symlinks are skipped.
 
 `grep` doesn't fail on a bad path: a folder that doesn't exist answers an empty list, and the path
-of a file searches that one file.
+of a file searches that one file, with `path = ''` in its hits. A pattern that doesn't parse
+answers `nil` and the parser's message.
 
 ## Fuzzy matching
 

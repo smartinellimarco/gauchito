@@ -57,7 +57,7 @@ local function draw_picker(f)
             box:text(x, i, path:sub(p + 1, p + 1), { underline = true })
         end
     end
-    f:cursor(2 + gauchito.width(picker.query), 1, 'bar')
+    f:cursor(4 + gauchito.width(picker.query), 1, 'bar')   -- the box's x, then '> '
 end
 
 -- at the end of show(), before f:draw()

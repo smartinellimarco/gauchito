@@ -49,8 +49,8 @@ Reading `sel.ranges` gives a normalized list:
 - It is sorted by position.
 - Ranges that overlap are merged into one. Ranges that only touch, like 0 to 3 and 3 to 5, stay
   apart.
-- Every range covers whole graphemes. A position that ended up inside one reads as the start of
-  that grapheme.
+- Every range covers whole graphemes. An end that ended up inside one reads as the edge of that
+  grapheme on the outside of the range, and an empty range as its start.
 - `sel.primary` still points at the same range, or at the one it was merged into.
 
 ```lua

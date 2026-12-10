@@ -29,13 +29,16 @@ The matches go into marks, so they follow the text while the user keeps typing:
 local matches = gauchito.ns()
 
 local function highlight(pattern)
-    buf:clear(matches)
+    local v = buf.version
     local hits = coroutine.yield({ 'search', buf, pattern })
-    if hits then buf:mark(matches, hits) end
+    if not hits or buf.version ~= v then return end
+    buf:clear(matches)
+    buf:mark(matches, hits)
 end
 ```
 
-A hit is `{ from, to }`, which is already a mark. `show()` turns the marks on each line into spans:
+A hit is `{ from, to }`, which is already a mark. Hits for a text that changed during the search
+are dropped (see [Stale results](../concepts/background.md#stale-results)). `show()` turns the marks on each line into spans:
 
 ```lua
 local function match_spans(n)

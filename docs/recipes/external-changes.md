@@ -51,6 +51,7 @@ local function watch()
     local since = file.stamp
     while true do
         local now = coroutine.yield({ 'changed', file.path, since = since })
+        if now == nil then return end
         since = now
         coroutine.yield({ 'post', { kind = 'changed', stamp = now } })
     end

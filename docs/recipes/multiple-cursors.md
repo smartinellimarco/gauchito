@@ -20,11 +20,14 @@ end
 
 local function backspace()
     local splices = {}
+    local last = 0
     for _, r in ipairs(sel.ranges) do
         local from, to = math.min(r.anchor, r.head), math.max(r.anchor, r.head)
         -- nothing selected: delete the char before
         if from == to and from > 0 then from = buf:left(to) end
+        from = math.max(from, last)
         splices[#splices + 1] = gauchito.splice.new(from, to, '')
+        last = to
     end
     buf:apply(splices)
 end
@@ -32,7 +35,9 @@ end
 
 Text typed at a cursor goes after it, so `insert` moves each cursor to where its text ended: the
 edits come left to right, one per splice, in the order `sel.ranges` lists the cursors. A delete
-needs nothing, since a cursor on deleted text stays where the text was. If deleting the text between
+needs nothing, since a cursor on deleted text stays where the text was. A cursor right after a
+selection would delete a char the selection already deletes, and two splices that overlap make
+`apply` fail, so `last` keeps each delete from reaching into the one before. If deleting the text between
 two cursors leaves them on the same spot, they become one.
 
 ## Adding a cursor below

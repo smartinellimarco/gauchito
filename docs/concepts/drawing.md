@@ -22,7 +22,8 @@ when it was made, so after a `resize` event make a new one.
 ## Writing strings
 
 `f:text(x, y, str, style)` writes a string starting at cell `x`, `y`. What doesn't fit is cut at the
-right edge. `style` is optional, explained [below](#styles).
+right edge. `style` is optional, explained [below](#styles). Control chars, tabs and line breaks
+among them, are left out; to show them, draw the text with `f:line`.
 
 `gauchito.width(str)` tells how many cells a string takes, for lining things up: `日` takes 2.
 
