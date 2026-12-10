@@ -1,5 +1,9 @@
 # gauchito
 
+[![CI](https://github.com/smartinellimarco/gauchito/actions/workflows/ci.yml/badge.svg)](https://github.com/smartinellimarco/gauchito/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/smartinellimarco/gauchito)](https://github.com/smartinellimarco/gauchito/releases/latest)
+[![License](https://img.shields.io/github/license/smartinellimarco/gauchito)](LICENSE)
+
 A Lua API to build your own terminal editor. The binary is `gau`.
 
 > [!WARNING]
