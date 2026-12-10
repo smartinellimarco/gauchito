@@ -15,7 +15,7 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
         return Err(LuaError::runtime("input: another coroutine is reading"));
     }
 
-    let from_terminal = matches!(only.as_deref(), None | Some("key" | "mouse" | "resize"));
+    let from_terminal = matches!(only.as_deref(), None | Some("key" | "mouse" | "resize" | "paste"));
 
     if from_terminal && let Some(screen) = rt.host.screen.borrow_mut().as_mut() {
         screen.take().map_err(LuaError::external)?;
@@ -50,6 +50,14 @@ pub(crate) fn event_table(lua: &Lua, event: Event) -> LuaResult<LuaTable> {
             t.set("kind", "resize")?;
             t.set("w", w)?;
             t.set("h", h)?;
+
+            Ok(t)
+        }
+        Event::Input(Input::Paste(text)) => {
+            let t = lua.create_table()?;
+
+            t.set("kind", "paste")?;
+            t.set("text", text)?;
 
             Ok(t)
         }

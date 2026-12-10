@@ -68,6 +68,7 @@ fn mouse(out: &mut impl Write, on: bool) -> io::Result<()> {
 fn enter(out: &mut impl Write, turned_on: bool) -> io::Result<()> {
     write!(out, "{}", set(DecPrivateModeCode::ClearAndEnableAlternateScreen, true))?;
     write!(out, "{}", set(DecPrivateModeCode::ShowCursor, false))?;
+    write!(out, "{}", set(DecPrivateModeCode::BracketedPaste, true))?;
 
     if turned_on {
         write!(out, "{}", set(DecPrivateModeCode::GraphemeClustering, true))?;
@@ -79,6 +80,7 @@ fn enter(out: &mut impl Write, turned_on: bool) -> io::Result<()> {
 fn leave(out: &mut impl Write, turned_on: bool) -> io::Result<()> {
     write!(out, "{}", Csi::Cursor(Move::CursorStyle(CursorStyle::Default)))?;
     write!(out, "{}", set(DecPrivateModeCode::ShowCursor, true))?;
+    write!(out, "{}", set(DecPrivateModeCode::BracketedPaste, false))?;
     mouse(out, false)?;
 
     if turned_on {
@@ -256,6 +258,7 @@ fn read_keys(reader: EventReader, input: UnboundedSender<Input>) {
                 Event::Key(key) if key.kind == KeyEventKind::Press => Input::Key(key),
                 Event::Mouse(mouse) => Input::Mouse(mouse),
                 Event::WindowResized(size) => Input::Resize(size.cols, size.rows),
+                Event::Paste(text) => Input::Paste(text),
                 _ => continue,
             };
             let _ = input.send(next);

@@ -46,6 +46,11 @@
 ---@field w integer width in cells
 ---@field h integer height in cells
 
+--- Text pasted into the terminal, whole, as the terminal sent it: line breaks often come as `\r`.
+---@class gauchito.Paste
+---@field kind "paste"
+---@field text string
+
 --- The process got `SIGTERM` (`term`), or `SIGHUP` (`hup`) because the terminal closed. gau keeps
 --- running until the config returns, so a config that ignores it never quits on a signal.
 ---@class gauchito.Signal
@@ -58,8 +63,9 @@
 ---@field kind "error"
 ---@field message string
 
---- What `input` can answer: a key, a mouse event, a resize, a signal, a failure, or a table the config posted.
----@alias gauchito.Event gauchito.Key | gauchito.Mouse | gauchito.Resize | gauchito.Signal | gauchito.Failure | table
+--- What `input` can answer: a key, a mouse event, a resize, a paste, a signal, a failure, or a table
+--- the config posted.
+---@alias gauchito.Event gauchito.Key | gauchito.Mouse | gauchito.Resize | gauchito.Paste | gauchito.Signal | gauchito.Failure | table
 
 --- A range in bytes. `anchor` stays, `head` moves. Equal, it is a cursor.
 ---@class gauchito.Range
@@ -483,7 +489,7 @@ function Frame:draw() end
 --- `only` takes the next event of that `kind` and leaves the others queued, in order. `timeout`
 --- answers nil when no event comes in that many milliseconds; with 0 and nothing queued, at once.
 ---
---- Keys, the mouse and resizes come from the terminal, so asking for them takes it; with an `only`
+--- Keys, the mouse, resizes and pastes come from the terminal, so asking for them takes it; with an `only`
 --- of any other kind, like one of your own posted events or `signal`, it is left alone.
 ---
 --- Errors: `input: another coroutine is reading`.

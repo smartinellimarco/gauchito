@@ -3,11 +3,12 @@ use ratatui_core::buffer::Buffer as Cells;
 use crate::KeyEvent;
 use crate::MouseEvent;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Input {
     Key(KeyEvent),
     Mouse(MouseEvent),
     Resize(u16, u16),
+    Paste(String),
     Signal(&'static str),
 }
 

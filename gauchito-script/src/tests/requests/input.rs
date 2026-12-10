@@ -195,3 +195,23 @@ fn a_signal_reaches_the_reader_as_an_event() {
         assert_eq!(eval::<String>(&rt, "return name"), "term");
     })
 }
+
+#[test]
+fn a_paste_arrives_whole_as_one_event() {
+    run(async {
+        let (rt, keys) = runtime(vec![]);
+        boot(
+            &rt,
+            "return function()
+                 local ev = coroutine.yield({ 'input', only = 'paste' })
+                 seen = ev.kind .. ' ' .. ev.text
+             end",
+        )
+        .unwrap();
+        keys.send(key('a')).unwrap();
+        keys.0.send(Input::Paste("uno\rdos ñ".into())).unwrap();
+        settle(&rt).await;
+        assert_eq!(rt.error(), None);
+        assert_eq!(eval::<String>(&rt, "return seen"), "paste uno\rdos ñ");
+    })
+}

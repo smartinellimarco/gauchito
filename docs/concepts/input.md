@@ -11,6 +11,7 @@ empty.
 |---|---|---|
 | `'key'` | a key is pressed | `code`, `ch`, `ctrl`, `alt`, `shift` |
 | `'resize'` | the terminal changes size | `w`, `h`, the new size in cells |
+| `'paste'` | text is pasted into the terminal | `text`, all of it, as the terminal sent it |
 | `'signal'` | the terminal closes, or the system asks `gau` to stop | `name`: `'hup'` or `'term'` |
 | `'mouse'` | a click, drag or scroll, once the mouse is on | see [The mouse](#the-mouse) |
 | `'error'` | a coroutine running in the background failed | `message`, see [Background work](background.md) |
@@ -47,6 +48,10 @@ Terminals send keys the way they did decades ago: ctrl-i and tab are the same by
 as the same key, and the super key (cmd on a Mac) isn't sent at all. Terminals that speak the kitty
 keyboard protocol, like kitty, ghostty and wezterm, report every key with its modifiers apart, but
 `gau` doesn't turn that protocol on yet.
+
+Pasting into the terminal arrives as one `paste` event with the whole text, so a mode where letters
+are commands never runs them. Terminals often send each line break of a paste as `\r`; the text
+comes as they sent it, and turning those into the buffer's line breaks is the config's job.
 
 Input methods for languages like Chinese or Japanese compose text in the terminal, outside `gau`.
 The config receives only the final characters, as keys, and never sees the composition while it
