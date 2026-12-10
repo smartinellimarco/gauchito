@@ -20,6 +20,8 @@ local function language_of(path)
     end
 end
 
+local NEWLINES = { lf = '\n', crlf = '\r\n', cr = '\r' }
+
 local function options(path)
     -- the config's defaults
     local opts = { indent = '\t', tab_width = 8, newline = '\n' }
@@ -31,7 +33,7 @@ local function options(path)
     -- what the file already does
     local guess = buf:indent()
     if guess then opts.indent = guess.style == 'tabs' and '\t' or string.rep(' ', guess.size) end
-    if buf:line_ending() == 'crlf' then opts.newline = '\r\n' end
+    opts.newline = NEWLINES[buf:line_ending()] or opts.newline
 
     -- the project's .editorconfig, last, so it wins
     local ec = path and coroutine.yield({ 'editorconfig', path }) or {}
@@ -40,8 +42,7 @@ local function options(path)
         opts.indent = string.rep(' ', tonumber(ec.indent_size) or 4)
     end
     if ec.tab_width then opts.tab_width = tonumber(ec.tab_width) end
-    if ec.end_of_line == 'crlf' then opts.newline = '\r\n' end
-    if ec.end_of_line == 'lf' then opts.newline = '\n' end
+    opts.newline = NEWLINES[ec.end_of_line] or opts.newline
 
     return opts
 end

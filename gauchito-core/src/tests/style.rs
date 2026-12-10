@@ -20,6 +20,18 @@ fn line_ending_and_final_newline_come_from_the_text() {
     assert!(ends_with_newline(&text.slice(..)));
 }
 
+#[test]
+fn a_lone_carriage_return_is_a_line_ending_of_its_own() {
+    let text = Rope::from_str("a\rb\nc");
+
+    assert_eq!(line_ending(&text.slice(..)), Some("cr"));
+
+    let text = Rope::from_str("a\rb\r");
+
+    assert_eq!(line_ending(&text.slice(..)), Some("cr"));
+    assert!(ends_with_newline(&text.slice(..)));
+}
+
 fn indent_of(text: &str) -> Option<Indent> {
     indent(&Rope::from_str(text).slice(..))
 }

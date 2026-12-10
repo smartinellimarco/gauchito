@@ -11,9 +11,13 @@ pub enum Indent {
 const MAX_INDENT: usize = 8;
 
 pub fn line_ending(text: &RopeSlice) -> Option<&'static str> {
-    let newline = text.bytes().position(|b| b == b'\n')?;
+    let first = text.bytes().position(|b| b == b'\n' || b == b'\r')?;
 
-    if newline > 0 && text.byte(newline - 1) == b'\r' { Some("crlf") } else { Some("lf") }
+    if text.byte(first) == b'\n' {
+        return Some("lf");
+    }
+
+    if first + 1 < text.len() && text.byte(first + 1) == b'\n' { Some("crlf") } else { Some("cr") }
 }
 
 pub fn indent(text: &RopeSlice) -> Option<Indent> {
@@ -69,7 +73,7 @@ pub fn indent(text: &RopeSlice) -> Option<Indent> {
 pub fn ends_with_newline(text: &RopeSlice) -> bool {
     let len = text.len();
 
-    len > 0 && text.byte(len - 1) == b'\n'
+    len > 0 && matches!(text.byte(len - 1), b'\n' | b'\r')
 }
 
 #[cfg(test)]

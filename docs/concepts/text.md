@@ -127,8 +127,8 @@ Three calls look at the text and guess how it is written. They are computed on e
 | Call | Answers |
 |---|---|
 | `buf:indent()` | `{ style = 'spaces', size = 4 }`, `{ style = 'tabs' }`, or `nil` when it can't tell |
-| `buf:line_ending()` | `'crlf'` when the first `\n` comes after a `\r`, `'lf'` otherwise, `nil` when there is no `\n` |
-| `buf:ends_with_newline()` | whether the last char is `\n` |
+| `buf:line_ending()` | the first line break's: `'lf'`, `'crlf'`, `'cr'` for a `\r` alone, or `nil` when there is none |
+| `buf:ends_with_newline()` | whether the last char is a line break |
 
 The `editorconfig` request answers the project's `.editorconfig` properties for a path, every
 value a lowercase string. It reads every `.editorconfig` from the file's folder up to the root, so

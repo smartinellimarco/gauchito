@@ -318,11 +318,12 @@ function Buffer:col_of(byte, tw) end
 ---@return integer
 function Buffer:byte_of(n, col, tw) end
 
---- `crlf` or `lf` from the first `\n`, by whether a `\r` comes before it; nil when there is no `\n`.
----@return "lf" | "crlf" | nil
+--- The line ending of the first line break: `lf` for `\n`, `crlf` for `\r\n`, `cr` for a `\r`
+--- alone; nil when the text has none.
+---@return "lf" | "crlf" | "cr" | nil
 function Buffer:line_ending() end
 
---- Whether the last byte is `\n`.
+--- Whether the text ends with a line break, `\n` or `\r`.
 ---@return boolean
 function Buffer:ends_with_newline() end
 
