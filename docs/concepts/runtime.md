@@ -14,7 +14,8 @@ end
 ```
 
 Define tables and functions at the top level and do things inside the function. Drawing and the
-mouse need the terminal, so `gauchito.frame()` and `gauchito.mouse()` fail at the top level.
+mouse need the terminal, which `gau` hands to the function the first time it asks (see
+[The terminal](#the-terminal)), so `gauchito.frame()` and `gauchito.mouse()` fail at the top level.
 
 If the file has a syntax error, `gau` prints it and never touches the terminal. If the function
 raises an error, `gau` gives the terminal back if it took it, prints the error, and quits.
