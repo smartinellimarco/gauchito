@@ -53,4 +53,5 @@ They assume you know Lua and nothing about editor internals. They have three par
 
 The API reference is `gauchito-script/lua/gauchito.lua`, as LuaLS annotations: every call and
 request with its arguments, answers and errors. Point your language server at it for completion
-and types.
+and types. The concepts explain how each part works and leave those details to it. Examples that
+show a result are run by the tests, so they match the code.

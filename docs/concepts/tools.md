@@ -169,8 +169,7 @@ Everything is listed unless an option leaves it out:
 | `exclude = { ... }` | entries with those names, and everything inside them |
 | `depth = n` | anything more than `n` levels down; `depth = 1` lists only what is directly in the folder |
 
-When it fails, it answers `nil` and `'missing'` if the folder doesn't exist, `'is not a folder'` if
-the path is a file, or the system's message.
+When it fails, it answers `nil` and a message (see [Errors](errors.md#request-failures)).
 
 ## Grep
 

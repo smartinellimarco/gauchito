@@ -33,9 +33,8 @@ Use `buffer = true` for a file you are going to edit. Plain `read` gives the byt
 for everything else: inserting the contents of another file into a buffer, checking whether a file
 is text before opening it, or reading a small file you parse and never edit.
 
-When it fails, it answers `nil` and `'missing'`, usually a new file, `'is not a file'`,
-`'not utf-8'` (only with `buffer = true`), or the system's message.
-[Errors](errors.md#request-failures) lists them.
+When it fails, it answers `nil` and a message, `'missing'` when there is no file, usually a new
+one (see [Errors](errors.md#request-failures)).
 
 ## Writing
 
@@ -62,9 +61,8 @@ So every write says what it expects to find, and it refuses when the file isn't 
 A write with neither `expected` nor `force` is a mistake in the config, and stops it with an error.
 
 On success it answers the new stamp. Store it: it is what you expect next time. On failure it
-answers `nil` and `'changed on disk'`, `'read only'`, `'no folder'` or the system's message,
-listed in [Errors](errors.md#request-failures). On `'changed on disk'` the config decides: reload
-the file, ask the user, or write again with `force = true`.
+answers `nil` and a message (see [Errors](errors.md#request-failures)). On `'changed on disk'` the
+config decides: reload the file, ask the user, or write again with `force = true`.
 
 A write never leaves a half-written file: if the machine crashes in the middle, the disk has the old
 content or the new one. A file that is a symlink stays a symlink. A write that started always
