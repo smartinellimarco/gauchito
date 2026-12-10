@@ -154,6 +154,34 @@ fn a_span_over_the_line_break_paints_the_cell_after_the_line() {
 }
 
 #[test]
+fn an_empty_span_paints_the_cell_of_its_position() {
+    run(async {
+        let (rt, _keys) = runtime(vec![]);
+        let drawn = boot_drawing(
+            &rt,
+            r#"
+                return function()
+                    local buf = gauchito.buf.new('abc\r\nde\u{301}f')
+                    local function at(...)
+                        local spans = {}
+                        for i, p in ipairs({ ... }) do
+                            spans[i] = { from = p, to = p, style = { reverse = true } }
+                        end
+                        return spans
+                    end
+                    local f = gauchito.frame()
+                    f:line(0, 0, buf, 0, 0, 8, at(1, 3, 5))
+                    f:line(0, 1, buf, 1, 0, 8, at(0, 7, buf:len()))
+                    f:draw()
+                end
+                "#,
+        );
+        settle(&rt).await;
+        assert_eq!(drawn.borrow()[0].reversed, [1, 3, 11, 13]);
+    })
+}
+
+#[test]
 fn text_and_spans_draw_with_the_style_they_are_given() {
     use gauchito_ui::{Color, Modifier};
     run(async {

@@ -113,14 +113,15 @@ spans:
 local spans = {}
 for _, r in ipairs(sel.ranges) do
     local from, to = math.min(r.anchor, r.head), math.max(r.anchor, r.head)
-    if from == to then to = buf:right(from) end    -- show an empty range as a one-char block
     spans[#spans + 1] = { from = from, to = to, style = { reverse = true } }
 end
 f:line(0, row, buf, n, 0, 8, spans)
 ```
 
 Spans that cover the same cell combine in list order, as in the table above. A span over the line
-break colors the cell just after the end of the line, so a selected line break shows.
+break colors the cell just after the end of the line, so a selected line break shows. An empty span,
+`from == to`, colors the cell where a cursor at that position goes: the char after it, or the cell
+after the line at the end of one.
 
 ## Regions
 

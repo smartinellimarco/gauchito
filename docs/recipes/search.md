@@ -44,7 +44,10 @@ are dropped (see [Stale results](../concepts/background.md#stale-results)). `sho
 local function match_spans(n)
     local spans = {}
     for _, m in ipairs(buf:marks_in(matches, buf:bol(n), buf:eol(n))) do
-        spans[#spans + 1] = { from = m.from, to = m.to, style = { bg = 'yellow', fg = 'black' } }
+        -- a match whose text was deleted is empty, and an empty span still colors a cell
+        if m.from < m.to then
+            spans[#spans + 1] = { from = m.from, to = m.to, style = { bg = 'yellow', fg = 'black' } }
+        end
     end
     return spans
 end

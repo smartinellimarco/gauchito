@@ -55,13 +55,19 @@ impl Line {
     }
 
     pub fn column_of(&self, byte: usize) -> usize {
+        self.glyph_at(byte).map_or(self.end_column, |glyph| glyph.column)
+    }
+
+    pub fn cell_of(&self, byte: usize) -> usize {
+        self.glyph_at(byte).map_or(self.end_byte, |glyph| glyph.byte)
+    }
+
+    fn glyph_at(&self, byte: usize) -> Option<&Glyph> {
         if byte >= self.end_byte {
-            return self.end_column;
+            return None;
         }
 
-        let holder = self.glyphs.iter().rfind(|glyph| glyph.byte <= byte);
-
-        holder.map_or(self.end_column, |glyph| glyph.column)
+        self.glyphs.iter().rfind(|glyph| glyph.byte <= byte)
     }
 }
 

@@ -9,7 +9,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use gauchito_core::movement::last_navigable_line;
 
-use crate::layout::{Glyph, layout, pieces};
+use crate::layout::{Glyph, Line, layout, pieces};
 use crate::screen::{Cursor, CursorShape, Screen};
 
 pub struct Frame {
@@ -93,6 +93,7 @@ impl Frame {
         let clusters = self.canvas.borrow().clusters;
         let line = layout(text, n, tab_width, clusters);
         let window = Window { x, y, width: self.room(x, y, self.area.width.saturating_sub(x)) };
+        let spans = &painted(&line, spans);
 
         for glyph in &line.glyphs {
             let left = glyph.column as i64 - col as i64;
@@ -199,6 +200,22 @@ impl Frame {
             }
         }
     }
+}
+
+fn painted(line: &Line, spans: &[(usize, usize, Style)]) -> Vec<(usize, usize, Style)> {
+    let mut out = Vec::new();
+
+    for &(from, to, style) in spans {
+        if from == to && line.holds(from) {
+            let cell = line.cell_of(from);
+
+            out.push((cell, cell + 1, style));
+        } else {
+            out.push((from, to, style));
+        }
+    }
+
+    out
 }
 
 fn style_at(spans: &[(usize, usize, Style)], byte: usize) -> Option<Style> {

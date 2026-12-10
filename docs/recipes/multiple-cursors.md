@@ -66,8 +66,7 @@ local function cursor_spans()
     local spans = {}
     for i, r in ipairs(sel.ranges) do
         if i ~= sel.primary then
-            local to = buf:right(r.head)
-            spans[#spans + 1] = { from = r.head, to = to, style = { reverse = true } }
+            spans[#spans + 1] = { from = r.head, to = r.head, style = { reverse = true } }
         end
     end
     return spans
@@ -77,4 +76,5 @@ end
 local x = f:line(0, row, buf, n, 0, TAB, cursor_spans(), n == line and head or nil)
 ```
 
-A cursor at the end of a line covers its line break, and the span colors the cell after the line.
+An empty span colors the cell its position is on, also at the end of a line or of the text (see
+[Spans](../concepts/drawing.md#spans)).

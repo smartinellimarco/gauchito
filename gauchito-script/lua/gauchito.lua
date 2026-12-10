@@ -417,8 +417,8 @@ function Buffer:marks_in(ns, from, to) end
 ---@field reverse? boolean
 
 --- A range of bytes for `f:line` to draw with `style`. Where spans overlap they patch each other in
---- order, so a match after a selection shows as both. A span over the line break, or over the length
---- at the end of the text, paints the cell after the line.
+--- order, so a match after a selection shows as both. A span over the line break paints the cell after
+--- the line. An empty one, `from == to`, paints the cell of its position, the one `at` answers.
 ---@class gauchito.Span
 ---@field from integer
 ---@field to integer
