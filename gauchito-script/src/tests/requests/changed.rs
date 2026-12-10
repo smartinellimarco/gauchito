@@ -120,7 +120,7 @@ fn asking_since_the_last_answer_waits_for_the_next_change() {
         .unwrap();
         settle(&rt).await;
 
-        std::fs::write(&path, "after\n!").unwrap();
+        replace_whole(&path, "after\n!");
         for _ in 0..50 {
             settle(&rt).await;
             if eval::<i64>(&rt, "return count") == 1 {
@@ -130,7 +130,7 @@ fn asking_since_the_last_answer_waits_for_the_next_change() {
         settle(&rt).await;
         assert_eq!(eval::<i64>(&rt, "return count"), 1);
 
-        std::fs::write(&path, "and again, longer\n").unwrap();
+        replace_whole(&path, "and again, longer\n");
         for _ in 0..50 {
             settle(&rt).await;
             if eval::<i64>(&rt, "return count") == 2 {
@@ -259,4 +259,11 @@ fn cancelling_a_wait_on_changed_stops_watching_its_folder() {
         settle(&rt).await;
         assert_eq!(rt.host.files.watcher.borrow().as_ref().map(|watcher| watcher.watching()), Some(0));
     })
+}
+
+fn replace_whole(path: &Path, text: &str) {
+    let aside = path.with_extension("new");
+
+    std::fs::write(&aside, text).unwrap();
+    std::fs::rename(&aside, path).unwrap();
 }
