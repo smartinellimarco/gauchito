@@ -861,10 +861,11 @@ function Frame:draw() end
 ---@field skip_binary? boolean
 
 --- Everything a config can yield. A table names a request; a coroutine made with
---- `coroutine.create` starts in the background and the yield answers at once.
+--- `coroutine.create` starts in the background and the yield answers at once. A coroutine starts
+--- once, and only one that never ran.
 ---
 --- Errors: `unknown request: ...`, for a misspelled name, a table with no name, or a function from
---- `coroutine.wrap`.
+--- `coroutine.wrap`; `a coroutine starts once: that one already ran`.
 ---@alias gauchito.Request gauchito.InputRequest | gauchito.PostRequest | gauchito.CancelRequest | gauchito.SuspendRequest | gauchito.SleepRequest | gauchito.ReadRequest | gauchito.WriteRequest | gauchito.StatRequest | gauchito.MkdirRequest | gauchito.RenameRequest | gauchito.CopyRequest | gauchito.RemoveRequest | gauchito.EditorconfigRequest | gauchito.ChangedRequest | gauchito.RunRequest | gauchito.SpawnRequest | gauchito.SendRequest | gauchito.RecvRequest | gauchito.CloseRequest | gauchito.KillRequest | gauchito.ChannelSendRequest | gauchito.ChannelRecvRequest | gauchito.ChannelCloseRequest | gauchito.WatchRequest | gauchito.WatchRecvRequest | gauchito.WatchCloseRequest | gauchito.WalkRequest | gauchito.SearchRequest | gauchito.MatchRequest | gauchito.GrepRequest | thread
 
 --- The editor's API. The config sees this, Lua's string, table, utf8, math and coroutine, os.time,

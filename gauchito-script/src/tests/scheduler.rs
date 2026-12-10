@@ -205,3 +205,63 @@ fn a_coroutine_cant_cancel_itself() {
         assert!(rt.error().unwrap().contains("can't cancel itself"));
     })
 }
+
+#[test]
+fn handing_over_a_coroutine_that_already_started_is_an_error() {
+    run(async {
+        let (rt, _keys) = runtime(vec![]);
+        boot(
+            &rt,
+            r#"
+                return function()
+                    local co = coroutine.create(function() coroutine.yield({ 'sleep', 1000000 }) end)
+                    coroutine.yield(co)
+                    coroutine.yield(co)
+                end
+                "#,
+        )
+        .unwrap();
+        settle(&rt).await;
+        assert!(rt.error().unwrap().contains("a coroutine starts once"));
+    })
+}
+
+#[test]
+fn handing_over_a_coroutine_resumed_by_hand_is_an_error() {
+    run(async {
+        let (rt, _keys) = runtime(vec![]);
+        boot(
+            &rt,
+            r#"
+                return function()
+                    local co = coroutine.create(function() coroutine.yield() end)
+                    coroutine.resume(co)
+                    coroutine.yield(co)
+                end
+                "#,
+        )
+        .unwrap();
+        settle(&rt).await;
+        assert!(rt.error().unwrap().contains("a coroutine starts once"));
+    })
+}
+
+#[test]
+fn handing_over_a_finished_coroutine_is_an_error() {
+    run(async {
+        let (rt, _keys) = runtime(vec![]);
+        boot(
+            &rt,
+            r#"
+                return function()
+                    local co = coroutine.create(function() end)
+                    coroutine.resume(co)
+                    coroutine.yield(co)
+                end
+                "#,
+        )
+        .unwrap();
+        settle(&rt).await;
+        assert!(rt.error().unwrap().contains("a coroutine starts once"));
+    })
+}

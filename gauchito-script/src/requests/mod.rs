@@ -63,6 +63,12 @@ impl Answer {
 impl ScriptRuntime {
     pub(crate) fn ask(&self, co: LuaThread, request: LuaValue) -> LuaResult<Option<Answer>> {
         if let LuaValue::Thread(other) = request {
+            if self.started.contains_key(&other)? || !fresh(&other) {
+                return Err(LuaError::runtime("a coroutine starts once: that one already ran"));
+            }
+
+            self.started.set(&other, true)?;
+
             self.host.ready.borrow_mut().push_back((other, Answer::nothing()));
 
             return Ok(Some(Answer::nothing()));
@@ -105,4 +111,10 @@ impl ScriptRuntime {
             _ => Err(LuaError::runtime(format!("unknown request: {name}"))),
         }
     }
+}
+
+fn fresh(co: &LuaThread) -> bool {
+    let yielded = unsafe { mlua::ffi::lua_status(co.state()) } == mlua::ffi::LUA_YIELD;
+
+    co.is_resumable() && !yielded
 }

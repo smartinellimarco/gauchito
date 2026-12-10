@@ -18,8 +18,10 @@ end)
 coroutine.yield(co)
 ```
 
-It must be made with `coroutine.create`. Yielding a function from `coroutine.wrap` stops yours
-with `unknown request`; `wrap` is for coroutines you drive yourself (see
+It must be made with `coroutine.create`, and yielded once, before it ever ran. Yielding it again,
+or yielding one you already started with `coroutine.resume`, stops yours with
+`a coroutine starts once`. Yielding a function from `coroutine.wrap` stops yours with
+`unknown request`; `wrap` is for coroutines you drive yourself (see
 [Your own coroutines](#your-own-coroutines)).
 
 All coroutines share your variables and take turns on the same thread: one runs until its next

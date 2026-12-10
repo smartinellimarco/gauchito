@@ -27,6 +27,7 @@ pub struct ScriptRuntime {
     lua: Lua,
     env: LuaTable,
     host: Rc<Host>,
+    started: LuaTable,
     input: RefCell<Option<mpsc::UnboundedReceiver<Input>>>,
     main: RefCell<Option<LuaFunction>>,
 }
@@ -36,8 +37,13 @@ impl ScriptRuntime {
         let lua = Lua::new();
         let host = Rc::new(Host::default());
         let env = api::env(&lua, argv, host.clone())?;
+        let started = lua.create_table()?;
+        let weak = lua.create_table()?;
 
-        Ok(ScriptRuntime { lua, env, host, input: RefCell::new(Some(input)), main: RefCell::new(None) })
+        weak.set("__mode", "k")?;
+        started.set_metatable(Some(weak))?;
+
+        Ok(ScriptRuntime { lua, env, host, started, input: RefCell::new(Some(input)), main: RefCell::new(None) })
     }
 
     pub fn load_config(&self, path: &Path) -> anyhow::Result<()> {
