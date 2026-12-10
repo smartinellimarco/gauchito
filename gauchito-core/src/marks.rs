@@ -119,19 +119,17 @@ impl Marks {
         let stab = lane.stab.get_or_insert_with(|| {
             let ids: Vec<MarkId> = lane.ids.iter().copied().collect();
 
-            Stab::new(ids, |id| text.key(marks[&id].from), |id| text.key(marks[&id].to))
+            Stab::new(ids, |id| text.key(marks[&id].from).min(text.key(marks[&id].to)), |id| text.key(marks[&id].to))
         });
-        let ids = stab.find(|id| text.place(marks[&id].from) < to, |id| text.place(marks[&id].to) >= from);
+        let start = |id| text.place(marks[&id].from).min(text.place(marks[&id].to));
+        let ids = stab.find(|id| start(id) <= to, |id| text.place(marks[&id].to) >= from);
         let mut found: Vec<Read> = Vec::new();
 
         for read in self.read(text, &ids) {
-            let overlaps = if read.from == read.to {
-                from <= read.from && read.from < to
-            } else {
-                read.from < to && read.to > from
-            };
+            let starts_inside = from <= read.from && read.from <= to;
+            let reaches_inside = read.from < from && from < read.to;
 
-            if overlaps {
+            if starts_inside || reaches_inside {
                 found.push(read);
             }
         }

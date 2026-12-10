@@ -33,7 +33,7 @@ assert(#ids == 2)   -- a number for each mark, in the same order
 | Call | What |
 |---|---|
 | `buf:mark(ns, list)` | makes the marks and answers their ids |
-| `buf:marks_in(ns, from, to)` | every mark of `ns` with text between `from` and `to`, or empty at `from` or after and before `to`, sorted by position |
+| `buf:marks_in(ns, from, to)` | every mark of `ns` that starts from `from` to `to`, both included, or starts before and ends after `from`, sorted by position |
 | `buf:marks(ns, ids)` | the marks with those ids, in that order |
 | `buf:unmark(ns, ids)` | removes those marks |
 | `buf:clear(ns)` | removes every mark of `ns` from the buffer |
@@ -50,9 +50,21 @@ local m = buf:marks(matches, { ids[1] })[1]
 assert(m.id == ids[1] and m.from == 12 and m.to == 17)
 ```
 
-`marks_in` finds marks longer than the window too, so reading what is on screen is asking for the
-positions of the first and last visible lines. It is fast enough to do on every draw. A mark is
-drawn by turning it into a [span](drawing.md#spans).
+The marks of line `n` are the ones from `buf:bol(n)` to `buf:eol(n)`, and all of them are the ones
+from 0 to `buf:len()`:
+
+```lua check
+local buf = gauchito.buf.new('uno\ndos')
+local ns = gauchito.ns()
+buf:mark(ns, { { from = 0, to = 3 }, { from = 3, to = 3 }, { from = 7, to = 7 } })
+
+assert(#buf:marks_in(ns, buf:bol(0), buf:eol(0)) == 2)
+assert(#buf:marks_in(ns, buf:bol(1), buf:eol(1)) == 1)   -- the empty one at the end of the text
+assert(#buf:marks_in(ns, 0, buf:len()) == 3)
+```
+
+`marks_in` is fast enough to call on every draw. A mark is drawn by turning it into a
+[span](drawing.md#spans).
 
 ## Gravity
 

@@ -49,13 +49,25 @@ fn an_emptied_mark_stays_and_text_typed_into_it_doesnt_grow_it() {
 }
 
 #[test]
-fn marks_in_takes_what_overlaps_and_an_empty_mark_from_its_start() {
+fn marks_in_takes_what_starts_in_the_window_or_reaches_into_it() {
     let mut buf = buffer("0123456789");
     let ns = Namespace::new();
 
     mark(&mut buf, &ns, vec![spec(1, 3, KEEP), spec(3, 3, KEEP), spec(2, 8, KEEP), spec(6, 6, KEEP), spec(6, 9, KEEP)]);
 
-    assert_eq!(ranges(&mut buf, &ns, 3, 6), [(2, 8), (3, 3)]);
+    assert_eq!(ranges(&mut buf, &ns, 3, 6), [(2, 8), (3, 3), (6, 6), (6, 9)]);
+    assert_eq!(ranges(&mut buf, &ns, 3, 5), [(2, 8), (3, 3)]);
+}
+
+#[test]
+fn a_line_s_window_is_its_start_and_its_end() {
+    let mut buf = buffer("ab\ncd");
+    let ns = Namespace::new();
+
+    mark(&mut buf, &ns, vec![spec(0, 3, KEEP), spec(2, 2, KEEP), spec(2, 3, KEEP), spec(3, 3, KEEP), spec(5, 5, KEEP)]);
+
+    assert_eq!(ranges(&mut buf, &ns, 0, 2), [(0, 3), (2, 2), (2, 3)]);
+    assert_eq!(ranges(&mut buf, &ns, 3, 5), [(3, 3), (5, 5)]);
 }
 
 #[test]
@@ -143,4 +155,16 @@ fn a_reload_moves_marks_like_any_edit() {
     buf.replace(b"cero\nuno\nDOS\ntres\n").unwrap();
 
     assert_eq!(ranges(&mut buf, &ns, 0, 100), [(13, 17)]);
+}
+
+#[test]
+fn an_empty_mark_is_found_where_it_reads_after_text_is_typed_at_it() {
+    let mut buf = buffer("hola");
+    let ns = Namespace::new();
+
+    mark(&mut buf, &ns, vec![spec(2, 2, KEEP)]);
+    buf.apply(&[Splice::new(2, 2, "X\nY".into())]);
+
+    assert_eq!(ranges(&mut buf, &ns, 0, 7), [(2, 2)]);
+    assert_eq!(ranges(&mut buf, &ns, 0, 3), [(2, 2)]);
 }

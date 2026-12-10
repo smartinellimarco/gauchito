@@ -391,8 +391,9 @@ function Buffer:marks(ns, ids) end
 ---@param ns gauchito.Namespace
 function Buffer:clear(ns) end
 
---- The marks of `ns` that overlap `from` to `to`, and an empty one at `from` or past it before
---- `to`, sorted by `from`, then `to`. A mark longer than the window is found too.
+--- The marks of `ns` that start from `from` to `to`, both included, or that start before `from` and
+--- end after it, sorted by `from`, then `to`. Line `n` is `buf:bol(n)` to `buf:eol(n)`, and the whole
+--- text is 0 to `buf:len()`.
 ---@param ns gauchito.Namespace
 ---@param from integer
 ---@param to integer
