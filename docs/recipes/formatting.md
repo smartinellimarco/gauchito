@@ -2,7 +2,7 @@
 
 Running a formatter over the buffer and taking in its output:
 
-```lua
+```lua check
 local function format()
     local v = buf.version
     local out, err = coroutine.yield({ 'run', 'stylua', '-', input = buf })

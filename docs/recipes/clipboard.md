@@ -2,7 +2,7 @@
 
 Copying the primary selection and pasting at the cursor:
 
-```lua
+```lua check
 local function copy()
     local r = sel.ranges[sel.primary]
     local from, to = math.min(r.anchor, r.head), math.max(r.anchor, r.head)

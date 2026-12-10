@@ -4,7 +4,7 @@ A list of the project's files, filtered as the user types, best match first. `pi
 `show()` draws while it is set, and `open(path)` is the config's function that loads a file, like
 the start of the tutorial's main function.
 
-```lua
+```lua check
 local picker
 
 local function pick_file()

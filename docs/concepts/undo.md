@@ -5,11 +5,13 @@
 Every batch you apply keeps its [version](edits.md#versions), the one `buf:apply` returned for it.
 Undoing is naming batches and asking the buffer to take them out:
 
-```lua
+```lua check
 local buf = gauchito.buf.new('hola')
-local v = buf:apply({ gauchito.splice.new(4, 4, ' mundo') })   -- 'hola mundo'
+local v = buf:apply({ gauchito.splice.new(4, 4, ' mundo') })
+assert(buf:slice(0, buf:len()) == 'hola mundo')
 
-buf:undo({ v })                                                -- 'hola'
+buf:undo({ v })
+assert(buf:slice(0, buf:len()) == 'hola')
 ```
 
 `buf:undo(versions)` takes a list of versions, each naming a batch, and takes all of them out of the
@@ -19,10 +21,14 @@ text as it is now, in one batch.
 
 Undoing is a batch like any other, with its own version. Redo is undoing the undo:
 
-```lua
-local v = buf:apply({ gauchito.splice.new(4, 4, ' mundo') })   -- 'hola mundo'
-local undone = buf:undo({ v })                                 -- 'hola'
-buf:undo({ undone })                                           -- 'hola mundo' again
+```lua check
+local buf = gauchito.buf.new('hola')
+local v = buf:apply({ gauchito.splice.new(4, 4, ' mundo') })
+local undone = buf:undo({ v })
+assert(buf:slice(0, buf:len()) == 'hola')
+
+buf:undo({ undone })
+assert(buf:slice(0, buf:len()) == 'hola mundo')
 ```
 
 ## Later edits
@@ -30,11 +36,12 @@ buf:undo({ undone })                                           -- 'hola mundo' a
 Undo takes out only the batches you name. If the text changed after them, by a later batch of
 yours, a reload, or another user, those changes stay:
 
-```lua
+```lua check
 local buf = gauchito.buf.new('abc')
 local v = buf:apply({ gauchito.splice.new(1, 1, 'XY') })   -- 'aXYbc'
-buf:apply({ gauchito.splice.new(0, 0, '!!') })             -- '!!aXYbc', someone else's edit
-buf:undo({ v })                                            -- '!!abc': only XY is gone
+buf:apply({ gauchito.splice.new(0, 0, '!!') })             -- someone else's edit
+buf:undo({ v })
+assert(buf:slice(0, buf:len()) == '!!abc')                 -- only XY is gone
 ```
 
 Text that an undo brings back brings back every position that was on it: the

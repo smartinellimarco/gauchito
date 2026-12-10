@@ -8,7 +8,7 @@ A key arrives as five fields, and a table is looked up by one value. Turning eac
 name gives that value, so a keymap is one lookup, `keys['C-s']`, instead of a chain of `if`s. This
 notation is Helix's:
 
-```lua
+```lua check
 local function name(key)
     local base = key.code == 'char' and key.ch or ({ enter = 'ret' })[key.code] or key.code
     return (key.shift and key.code ~= 'char' and 'S-' or '')
@@ -24,7 +24,7 @@ end
 
 A **keymap** is a table from names to functions. Keys without a binding insert what they typed:
 
-```lua
+```lua check
 local keys = {
     ['C-s'] = save,
     left = function(head) place(buf:left(head)) end,
@@ -44,7 +44,7 @@ end
 A **mode** changes what keys do, like Vim's normal and insert modes. `gau` knows nothing about
 them: a mode is a variable and one keymap per mode.
 
-```lua
+```lua check
 local mode = 'normal'
 
 local keys = {

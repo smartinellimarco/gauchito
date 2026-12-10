@@ -23,9 +23,11 @@ A **selection** is a list of ranges on one buffer. With one range it is the usua
 with several it is multiple cursors. One of them is the **primary**, the one the config follows
 when it scrolls or reports a line number.
 
-```lua
+```lua check
+local buf = gauchito.buf.new('hola mundo')
 local sel = gauchito.selection.new(buf)    -- one empty range at 0
-local r = sel.ranges[sel.primary]          -- { anchor = 0, head = 0 }
+local r = sel.ranges[sel.primary]
+assert(r.anchor == 0 and r.head == 0)
 ```
 
 | Field or call | What |
@@ -53,9 +55,14 @@ Reading `sel.ranges` gives a normalized list:
   grapheme on the outside of the range, and an empty range as its start.
 - `sel.primary` still points at the same range, or at the one it was merged into.
 
-```lua
+```lua check
+local sel = gauchito.selection.new(gauchito.buf.new('hola mundo'))
 sel:set({ { anchor = 5, head = 6 }, { anchor = 0, head = 3 }, { anchor = 2, head = 5 } }, 3)
--- sel.ranges: { anchor = 0, head = 5 }, { anchor = 5, head = 6 }; sel.primary == 1
+
+local r = sel.ranges
+assert(#r == 2)
+assert(r[1].anchor == 0 and r[1].head == 5 and r[2].anchor == 5 and r[2].head == 6)
+assert(sel.primary == 1)
 ```
 
 If deleting the text between two cursors leaves them on the same spot, they become one the next
@@ -68,7 +75,7 @@ Every range follows the text through each edit, by the rule in
 every cursor there stays before the new text. Where the cursor that typed it goes is the config's
 choice: it reads where the text went in from the edits and sets its selection.
 
-```lua
+```lua check
 local buf = gauchito.buf.new('hola mundo')
 local mine = gauchito.selection.new(buf)
 local theirs = gauchito.selection.new(buf)
@@ -76,10 +83,10 @@ mine:set({ { anchor = 5, head = 5 } })
 theirs:set({ { anchor = 5, head = 5 } })
 
 local _, edits = buf:apply({ gauchito.splice.new(5, 5, 'XY') })
-mine.ranges[1].head     -- 5: nobody moved
+assert(mine.ranges[1].head == 5)     -- nobody moved
 mine:set({ { anchor = edits[1].new_to, head = edits[1].new_to } })
-mine.ranges[1].head     -- 7: my cursor is past what I typed
-theirs.ranges[1].head   -- 5: their cursor didn't move
+assert(mine.ranges[1].head == 7)     -- my cursor is past what I typed
+assert(theirs.ranges[1].head == 5)   -- their cursor didn't move
 ```
 
 ## Storing positions

@@ -5,7 +5,7 @@
 Searching forward from the cursor, wrapping around to the start when nothing is after it. The match
 is selected, with the cursor at its end, so the next search starts after it:
 
-```lua
+```lua check
 local function search_next(pattern)
     local head = sel.ranges[sel.primary].head
     local hits, err = coroutine.yield({ 'search', buf, pattern, head })
@@ -25,7 +25,7 @@ end
 
 The matches go into marks, so they follow the text while the user keeps typing:
 
-```lua
+```lua check
 local matches = gauchito.ns()
 
 local function highlight(pattern)
@@ -58,7 +58,7 @@ local x = f:line(0, row, buf, n, 0, TAB, match_spans(n), n == line and head or n
 A search over a big buffer takes time, and a new key makes the previous search useless. Each key
 cancels the previous search and starts a new one in the background, which posts its result:
 
-```lua
+```lua check
 local searching
 
 local function search_as_you_type(query)

@@ -41,9 +41,10 @@ position raises an error if you give it 2.
 So never compute a position with arithmetic like `head - 1`: from 3, that lands inside `ñ`. Ask the
 buffer for the neighbouring position instead:
 
-```lua
-buf:left(3)    -- 1, the start of ñ
-buf:right(1)   -- 3, the end of ñ
+```lua check
+local buf = gauchito.buf.new('año\n')
+assert(buf:left(3) == 1)    -- the start of ñ
+assert(buf:right(1) == 3)   -- the end of ñ
 ```
 
 ## Graphemes

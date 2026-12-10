@@ -20,10 +20,11 @@ gauchito.splice.new(0, 4, 'chau')   -- replace the first 4 bytes
 position in it refers to the text as it was before the batch. You never adjust one splice for
 another, and the order of the list doesn't matter:
 
-```lua
+```lua check
 local buf = gauchito.buf.new('abcdef')
 buf:apply({ gauchito.splice.new(4, 4, 'Y'), gauchito.splice.new(1, 1, 'X') })
--- 'aXbcdYef': Y went where 'e' was in the old text, even though X came first
+-- Y went where 'e' was in the old text, even though X came first
+assert(buf:slice(0, buf:len()) == 'aXbcdYef')
 ```
 
 If two splices in a batch overlap, or a position falls inside a character, `apply` raises an error
@@ -34,10 +35,11 @@ and changes nothing.
 Every buffer has a `buf.version`, which changes each time a batch changes the text and at no other
 time. Keep one, compare it later, and you know whether the text changed in between:
 
-```lua
+```lua check
+local buf = gauchito.buf.new('hola')
 local saved = buf.version
 buf:apply({ gauchito.splice.new(0, 0, 'x') })
-buf.version == saved   -- false: the text changed since
+assert(buf.version ~= saved)   -- the text changed since
 ```
 
 That is how a config knows whether there are unsaved changes, or whether the text changed while it
@@ -53,12 +55,15 @@ knows its buffer, so passing it to another one is an error.
 changed. For a language server or anything else that keeps its own copy of the text, they say how
 to bring that copy up to date, even when `gau` computed the change, as in an undo or a reload:
 
-```lua
+```lua check
 local buf = gauchito.buf.new('abcdef')
 local v, edits = buf:apply({ gauchito.splice.new(4, 5, 'XY'), gauchito.splice.new(1, 1, 'Z') })
--- 'aZbcdXYf', and edits:
--- { from = 1, removed = '',  new_to = 2 }   'abcdef'  -> 'aZbcdef'
--- { from = 5, removed = 'e', new_to = 7 }   'aZbcdef' -> 'aZbcdXYf'
+assert(buf:slice(0, buf:len()) == 'aZbcdXYf')
+
+-- 'abcdef' -> 'aZbcdef'
+assert(edits[1].from == 1 and edits[1].removed == '' and edits[1].new_to == 2)
+-- 'aZbcdef' -> 'aZbcdXYf'
+assert(edits[2].from == 5 and edits[2].removed == 'e' and edits[2].new_to == 7)
 ```
 
 The splices speak about the text before the batch, in any order. The edits go left to right, and
@@ -73,8 +78,14 @@ When nothing changed, the version is `nil` and the list is empty.
 `buf:replace(text)` makes the buffer hold a new text. It compares the new text with the old one and
 applies only the parts that differ:
 
-```lua
+```lua check
+local buf = gauchito.buf.new('uno\ndos\ntres\n')
+local sel = gauchito.selection.new(buf)
+sel:set({ { anchor = 10, head = 10 } })     -- inside 'tres'
+
 local v, edits = buf:replace('uno\nDOS\ntres\n')
+assert(edits[1].removed == 'dos')
+assert(sel.ranges[1].head == 10)          -- still inside 'tres'
 ```
 
 Cursors and marks on text that didn't change stay where they were, which is what a reload from disk

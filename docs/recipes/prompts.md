@@ -27,7 +27,7 @@ while the question waits is still there for the main loop afterwards.
 
 A prompt that reads a line, like a search or a command, collects keys until enter or esc:
 
-```lua
+```lua check
 local function prompt(label)
     local text = ''
     while true do
@@ -55,7 +55,7 @@ arrives while one of them waits, every level has to unwind back to the main loop
 `quitting` flag, have the function that reads keys answer `esc` while it is set, and let each
 level cancel on `esc` as it already does.
 
-```lua
+```lua check
 local quitting = false
 local ESC = { kind = 'key', code = 'esc', ctrl = false, alt = false, shift = false }
 

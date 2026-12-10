@@ -5,7 +5,7 @@
 Four functions that keep the path, the stamp and the version last saved, for one buffer `buf`.
 They replace the inline reading and saving of the tutorial:
 
-```lua
+```lua check
 local file = {}
 
 function file.open(path)

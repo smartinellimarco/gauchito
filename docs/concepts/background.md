@@ -141,10 +141,11 @@ if buf.version ~= v then return end   -- the text changed, search again later
 
 or move each position to the current text with `buf:map(pos, v, gravity)`:
 
-```lua
+```lua check
+local buf = gauchito.buf.new('hola mundo')
 local v = buf.version
--- ... the text changes: '¡' inserted at 0 ...
-buf:map(10, v, 'right')   -- 12
+buf:apply({ gauchito.splice.new(0, 0, '¡') })   -- 2 bytes at 0
+assert(buf:map(10, v, 'right') == 12)
 ```
 
 `gravity` decides where it goes if text was inserted exactly at that position: `'left'` before the

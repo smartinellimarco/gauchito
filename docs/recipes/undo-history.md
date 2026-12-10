@@ -2,7 +2,7 @@
 
 A linear history, where each step groups the batches applied since the last `commit()`:
 
-```lua
+```lua check
 local history = { steps = {}, redo = {}, open = {} }
 
 -- every edit goes through here instead of buf:apply

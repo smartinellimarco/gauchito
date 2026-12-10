@@ -4,7 +4,7 @@ With several ranges in the selection, an edit is one splice per range, all in on
 
 ## Editing at every cursor
 
-```lua
+```lua check
 local function insert(text)
     local splices = {}
     for _, r in ipairs(sel.ranges) do
@@ -42,7 +42,7 @@ two cursors leaves them on the same spot, they become one.
 
 ## Adding a cursor below
 
-```lua
+```lua check
 local function add_cursor_below()
     local ranges = sel.ranges
     local last = ranges[#ranges].head

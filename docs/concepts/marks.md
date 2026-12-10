@@ -20,12 +20,14 @@ When nothing in the config refers to a namespace any more, its marks are removed
 
 ## Making and reading marks
 
-```lua
+```lua check
+local buf = gauchito.buf.new(string.rep('x', 50))
+local matches = gauchito.ns()
 local ids = buf:mark(matches, {
     { from = 10, to = 15 },
     { from = 40, to = 44, data = { text = 'TODO' } },
 })
--- ids: a number for each mark, in the same order
+assert(#ids == 2)   -- a number for each mark, in the same order
 ```
 
 | Call | What |
@@ -38,9 +40,14 @@ local ids = buf:mark(matches, {
 
 A mark read back is `{ id, from, to, data }`, with `from` and `to` where its text is now:
 
-```lua
+```lua check
+local buf = gauchito.buf.new(string.rep('x', 50))
+local matches = gauchito.ns()
+local ids = buf:mark(matches, { { from = 10, to = 15 } })
+
 buf:apply({ gauchito.splice.new(0, 0, '>>') })
-local m = buf:marks(matches, { ids[1] })[1]   -- { id = ..., from = 12, to = 17 }
+local m = buf:marks(matches, { ids[1] })[1]
+assert(m.id == ids[1] and m.from == 12 and m.to == 17)
 ```
 
 `marks_in` finds marks longer than the window too, so reading what is on screen is asking for the
@@ -61,8 +68,14 @@ before text inserted here" and `'right'` "go after it" (see
 | `{ 'left', 'left' }` | goes in | stays out |
 | `{ 'right', 'right' }` | stays out | goes in |
 
-```lua
-buf:mark(ns, { { from = 1, to = 3, gravity = { 'left', 'right' } } })   -- grows as you type
+```lua check
+local buf = gauchito.buf.new('abcd')
+local ns = gauchito.ns()
+local id = buf:mark(ns, { { from = 1, to = 3, gravity = { 'left', 'right' } } })[1]
+
+buf:apply({ gauchito.splice.new(1, 1, 'Y'), gauchito.splice.new(3, 3, 'X') })
+local m = buf:marks(ns, { id })[1]
+assert(m.from == 1 and m.to == 5)   -- it grew at both ends
 ```
 
 A snippet's placeholder grows. A mark with no width, `from == to`, and `{ 'right', 'right' }`
@@ -81,16 +94,18 @@ dropped. Edits never remove a mark: if everything it covered is deleted, it stay
 Deleting the text under a mark leaves the mark empty, and undoing that delete puts the text back
 with the mark on it, as it was:
 
-```lua
+```lua check
 local buf = gauchito.buf.new('x = nil + 1')
 local ns = gauchito.ns()
 local id = buf:mark(ns, { { from = 4, to = 7, data = { message = 'nil value' } } })[1]
 
 local v = buf:apply({ gauchito.splice.new(0, 11, '') })   -- delete everything
-buf:marks(ns, { id })[1]                                  -- from = 0, to = 0
+local m = buf:marks(ns, { id })[1]
+assert(m.from == 0 and m.to == 0)
 
-buf:undo({ v })                                           -- undo
-buf:marks(ns, { id })[1]                                  -- from = 4, to = 7 again
+buf:undo({ v })
+m = buf:marks(ns, { id })[1]
+assert(m.from == 4 and m.to == 7)                         -- where it was
 ```
 
 A mark you removed with `unmark` in between stays removed.

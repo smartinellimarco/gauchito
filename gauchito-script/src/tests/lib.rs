@@ -6,6 +6,7 @@ use gauchito_ui::{Cursor, CursorShape, KeyCode, KeyEvent, Modifiers, MouseButton
 use super::*;
 
 mod api;
+mod docs;
 mod objects;
 mod requests;
 mod scheduler;

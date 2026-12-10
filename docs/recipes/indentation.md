@@ -4,7 +4,7 @@ What a tab inserts, what enter inserts and how wide a tab is can come from the c
 the file's language, what the text already does, and the project's `.editorconfig`. This function
 applies them in layers, each one overriding the one before:
 
-```lua
+```lua check
 -- Helix's languages.toml, which gau carries
 local LANGUAGES = gauchito.languages().language
 

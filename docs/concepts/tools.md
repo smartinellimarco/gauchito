@@ -84,9 +84,13 @@ when stdin is the terminal is an error too; `echo hola | gau` reads `hola`.
 
 `gauchito.json.encode` turns a Lua value into JSON text, and `gauchito.json.decode` turns it back:
 
-```lua
+```lua check
 local text = gauchito.json.encode({ id = 1, params = { 'a', 'b' } })   -- '{"id":1,"params":["a","b"]}'
-local msg, err = gauchito.json.decode(text)                            -- nil and a message when it doesn't parse
+local msg = gauchito.json.decode(text)
+assert(msg.id == 1 and msg.params[2] == 'b')
+
+local nothing, err = gauchito.json.decode('{')                       -- nil and a message
+assert(nothing == nil and err)
 ```
 
 A table with a list part encodes as an array, with only that list, and any other as an object.
@@ -117,8 +121,8 @@ which. Each call parses it again, so keep the table.
 what are the config's. Some file types are globs; `gauchito.glob(pattern, path)` says whether a
 path matches one, the way Helix matches them:
 
-```lua
-gauchito.glob('*SConstruct', 'src/SConstruct')   -- true
+```lua check
+assert(gauchito.glob('*SConstruct', 'src/SConstruct'))
 ```
 
 To layer the user's own Helix file on top, read it and decode it:
@@ -130,9 +134,11 @@ local mine = bytes and gauchito.toml.decode(bytes)
 
 ## Searching a buffer
 
-```lua
+```lua check
+local buf = gauchito.buf.new('-- TODO one\n-- TODO two\n')
 local hits = coroutine.yield({ 'search', buf, 'TODO' })
--- { { from = 12, to = 16 }, { from = 80, to = 84 } }
+assert(#hits == 2)
+assert(hits[1].from == 3 and hits[1].to == 7 and hits[2].from == 15 and hits[2].to == 19)
 ```
 
 It answers every match of a regular expression, in order, as a list of `{ from, to }` positions.

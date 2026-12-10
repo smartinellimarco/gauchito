@@ -5,7 +5,7 @@
 `buf:char_class` sorts each char into `'word'`, `'whitespace'`, `'eol'` or `'punct'`. A word motion
 skips the chars of the current class, then the spaces after them. Here `_` counts as part of a word:
 
-```lua
+```lua check
 local function next_word(pos)
     local class = buf:char_class(pos, '_')
     while pos < buf:len() and buf:char_class(pos, '_') == class do pos = buf:right(pos) end
@@ -16,7 +16,7 @@ end
 
 ## Selecting the word under the cursor
 
-```lua
+```lua check
 local function select_word()
     local head = sel.ranges[sel.primary].head
     local from, to = head, head
@@ -31,7 +31,7 @@ end
 The line `pos` is on, with its line break. The last line has none, so it ends at the end of the
 text:
 
-```lua
+```lua check
 local function delete_line(pos)
     local n = buf:line_at(pos)
     local to = n + 1 < buf:line_count() and buf:bol(n + 1) or buf:len()
@@ -44,7 +44,7 @@ end
 One splice per line, all in one batch. Every position refers to the text before the batch, so no
 splice needs adjusting for the ones before it:
 
-```lua
+```lua check
 local function trim()
     local splices = {}
     for n = 0, buf:line_count() - 1 do
