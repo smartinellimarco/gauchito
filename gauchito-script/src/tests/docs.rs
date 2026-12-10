@@ -113,3 +113,275 @@ fn every_checked_recipe_loads_into_the_tutorial() {
         assert!(rt.load(&source).is_ok(), "{}: {:?}", example.place, rt.load(&source).err());
     }
 }
+
+fn recipe(page: &str) -> String {
+    let mut code = String::new();
+
+    for example in checked(&docs().join("recipes").join(page)) {
+        code.push_str(&example.code);
+    }
+
+    code
+}
+
+async fn drive(page: &str, driver: &str, argv: Vec<String>, typed: Vec<KeyEvent>) {
+    let tutorial = tutorial();
+    let (top, _) = tutorial.split_once("return function()").unwrap();
+    let source = format!("{top}{}return function()\n{driver}\nend\n", recipe(page));
+    let (rt, keys) = runtime(argv);
+
+    for key in typed {
+        keys.send(key).unwrap();
+    }
+
+    boot(&rt, &source).unwrap();
+    until_done(&rt).await;
+    assert_eq!(rt.error(), None, "{page}");
+}
+
+fn named(code: KeyCode) -> KeyEvent {
+    KeyEvent::new(code, Modifiers::NONE)
+}
+
+fn typed(text: &str) -> Vec<KeyEvent> {
+    text.chars().map(key).collect()
+}
+
+#[test]
+fn the_keymaps_recipe_names_keys_and_switches_modes() {
+    run(drive(
+        "keymaps.md",
+        r#"
+            local function k(code, ch, mods)
+                mods = mods or {}
+                return { kind = 'key', code = code, ch = ch, ctrl = mods.ctrl or false, alt = mods.alt or false, shift = mods.shift or false }
+            end
+            assert(name(k('char', 'a')) == 'a')
+            assert(name(k('char', 'A', { shift = true })) == 'A')
+            assert(name(k('char', 's', { ctrl = true })) == 'C-s')
+            assert(name(k('char', 'x', { alt = true })) == 'A-x')
+            assert(name(k('tab', nil, { shift = true })) == 'S-tab')
+            assert(name(k('enter')) == 'ret')
+
+            buf = gauchito.buf.new('ab')
+            sel = gauchito.selection.new(buf)
+            handle(k('char', 'i'), 0)
+            assert(mode == 'insert')
+            handle(k('char', 'x'), 0)
+            assert(buf:slice(0, buf:len()) == 'xab')
+            handle(k('esc'), 1)
+            assert(mode == 'normal')
+            handle(k('char', 'l'), 1)
+            assert(sel.ranges[1].head == 2)
+        "#,
+        vec![],
+        vec![],
+    ))
+}
+
+#[test]
+fn the_prompts_recipe_reads_a_line_and_unwinds_on_a_signal() {
+    let mut keys = typed("ho");
+
+    keys.push(named(KeyCode::Backspace));
+    keys.push(key('i'));
+    keys.push(named(KeyCode::Enter));
+
+    run(drive(
+        "prompts.md",
+        r#"
+            buf = gauchito.buf.new('')
+            sel = gauchito.selection.new(buf)
+            file.path, file.saved = 'notes.txt', buf.version
+            assert(prompt('> ') == 'hi')
+
+            quitting = true
+            assert(next_key().code == 'esc')
+        "#,
+        vec![],
+        keys,
+    ))
+}
+
+#[test]
+fn the_words_and_lines_recipe_moves_selects_trims_and_deletes() {
+    run(drive(
+        "text.md",
+        r#"
+            buf = gauchito.buf.new('foo_bar  baz\nqux  \nend')
+            sel = gauchito.selection.new(buf)
+            assert(next_word(0) == 9)
+
+            sel:set({ { anchor = 2, head = 2 } })
+            select_word()
+            assert(sel.ranges[1].anchor == 0 and sel.ranges[1].head == 7)
+
+            trim()
+            assert(buf:slice(0, buf:len()) == 'foo_bar  baz\nqux\nend')
+
+            delete_line(buf:bol(1))
+            assert(buf:slice(0, buf:len()) == 'foo_bar  baz\nend')
+        "#,
+        vec![],
+        vec![],
+    ))
+}
+
+#[test]
+fn the_multiple_cursors_recipe_edits_at_every_cursor() {
+    run(drive(
+        "multiple-cursors.md",
+        r#"
+            buf = gauchito.buf.new('ab\ncd\n')
+            sel = gauchito.selection.new(buf)
+            sel:set({ { anchor = 1, head = 1 }, { anchor = 4, head = 4 } })
+            insert('X')
+            assert(buf:slice(0, buf:len()) == 'aXb\ncXd\n')
+            assert(sel.ranges[1].head == 2 and sel.ranges[2].head == 6)
+
+            backspace()
+            assert(buf:slice(0, buf:len()) == 'ab\ncd\n')
+
+            sel:set({ { anchor = 0, head = 2 }, { anchor = 2, head = 2 } })
+            backspace()
+            assert(buf:slice(0, buf:len()) == '\ncd\n')
+
+            sel:set({ { anchor = 1, head = 1 } })
+            add_cursor_below()
+            assert(#sel.ranges == 2 and sel.ranges[2].head == 4)
+        "#,
+        vec![],
+        vec![],
+    ))
+}
+
+#[test]
+fn the_indentation_recipe_lets_the_editorconfig_win() {
+    let dir = scratch_dir("indentation");
+    let path = dir.join("main.rs");
+
+    std::fs::write(dir.join(".editorconfig"), "root = true\n\n[*]\nindent_style = tab\nend_of_line = crlf\n").unwrap();
+
+    run(drive(
+        "indentation.md",
+        r#"
+            buf = gauchito.buf.new('fn main() {\n    if x {\n        y();\n    }\n}\n')
+            local opts = options(gauchito.argv[1])
+            assert(opts.indent == '\t')
+            assert(opts.newline == '\r\n')
+            assert(opts.tab_width == 4)
+
+            local plain = options(nil)
+            assert(plain.indent == '    ' and plain.newline == '\n')
+        "#,
+        vec![path.display().to_string()],
+        vec![],
+    ))
+}
+
+#[test]
+fn the_undo_history_recipe_undoes_and_redoes_steps() {
+    run(drive(
+        "undo-history.md",
+        r#"
+            buf = gauchito.buf.new('hola')
+            sel = gauchito.selection.new(buf)
+            local function text() return buf:slice(0, buf:len()) end
+
+            edit({ gauchito.splice.new(4, 4, ' ') })
+            edit({ gauchito.splice.new(5, 5, 'mundo') })
+            commit()
+            edit({ gauchito.splice.new(0, 0, '¡') })
+
+            undo()
+            assert(text() == 'hola mundo')
+            undo()
+            assert(text() == 'hola')
+            redo()
+            assert(text() == 'hola mundo')
+            redo()
+            assert(text() == '¡hola mundo')
+        "#,
+        vec![],
+        vec![],
+    ))
+}
+
+#[test]
+fn the_search_recipe_finds_wraps_highlights_and_posts() {
+    run(drive(
+        "search.md",
+        r#"
+            buf = gauchito.buf.new('TODO a\nTODO b\n')
+            sel = gauchito.selection.new(buf)
+            search_next('TODO')
+            assert(sel.ranges[1].anchor == 0 and sel.ranges[1].head == 4)
+            search_next('TODO')
+            assert(sel.ranges[1].anchor == 7)
+            search_next('TODO')
+            assert(sel.ranges[1].anchor == 0)
+            search_next('(')
+            assert(message ~= '')
+
+            highlight('TODO')
+            assert(#buf:marks_in(matches, 0, buf:len()) == 2)
+
+            search_as_you_type('b')
+            local ev = coroutine.yield({ 'input', only = 'hits' })
+            assert(#ev.hits == 1 and ev.version == buf.version)
+        "#,
+        vec![],
+        vec![],
+    ))
+}
+
+#[test]
+fn the_file_picker_recipe_opens_what_was_typed() {
+    let mut keys = typed("cargo.tom");
+
+    keys.push(named(KeyCode::Enter));
+
+    run(drive(
+        "file-picker.md",
+        r#"
+            buf = gauchito.buf.new('')
+            sel = gauchito.selection.new(buf)
+            file.path, file.saved = 'notes.txt', buf.version
+            open = function(path) opened = path end
+            pick_file()
+            assert(opened == 'Cargo.toml', tostring(opened))
+        "#,
+        vec![],
+        keys,
+    ))
+}
+
+#[test]
+fn the_external_changes_recipe_saves_hears_another_program_and_reloads() {
+    let path = scratch_dir("external").join("notes.txt");
+
+    run(drive(
+        "external-changes.md",
+        r#"
+            local path = gauchito.argv[1]
+            buf = file.open(path)
+            assert(buf and file.stamp == false)
+            sel = gauchito.selection.new(buf)
+
+            buf:apply({ gauchito.splice.new(0, 0, 'hola') })
+            assert(file.modified())
+            assert(file.save())
+            assert(not file.modified())
+
+            coroutine.yield(coroutine.create(watch))
+            coroutine.yield({ 'run', 'sh', '-c', 'printf chau > "$0"', path })
+            local ev = coroutine.yield({ 'input', only = 'changed' })
+            assert(ev.stamp ~= file.stamp)
+
+            assert(file.reload())
+            assert(buf:slice(0, buf:len()) == 'chau')
+        "#,
+        vec![path.display().to_string()],
+        vec![],
+    ))
+}
