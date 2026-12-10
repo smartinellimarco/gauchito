@@ -106,6 +106,12 @@ Your own writes change the stamp too, so after a save `changed` answers with the
 stored; compare with it to skip your own saves. One request is one answer: to keep watching, ask
 again with `since` set to the last answer.
 
+Most programs save a file in place: they empty it, then write the new text. `changed` can answer
+between the two, with the file empty or half written, and answer again once it is whole; on Linux
+it often does. A config that reloads on every answer reloads twice and shows the half for a moment.
+To act only on a whole file, wait for the stamp to stop changing: sleep a moment and ask `stat`
+until it answers the same stamp twice (see [The watcher](../recipes/external-changes.md#the-watcher)).
+
 Waiting on `changed` in the main loop would block keys, so it runs in a background coroutine (see
 [External file changes](../recipes/external-changes.md)). It tells you of a change with no key in
 between; `stat` only when you ask.

@@ -44,19 +44,33 @@ end
 ## The watcher
 
 A background coroutine waits for the file's stamp to change and posts each change to the main
-loop:
+loop. Another program that saves the file empties it first and writes it after, and `changed` can
+answer in between, so `settled` waits until the stamp stays the same for 50 ms before it posts:
 
-```lua
+```lua check
+local function settled(path, now)
+    while true do
+        coroutine.yield({ 'sleep', 50 })
+        local later = coroutine.yield({ 'stat', path })
+        if later == now or later == nil then return now end
+        now = later
+    end
+end
+
 local function watch()
     local since = file.stamp
     while true do
         local now = coroutine.yield({ 'changed', file.path, since = since })
         if now == nil then return end
-        since = now
-        coroutine.yield({ 'post', { kind = 'changed', stamp = now } })
+        since = settled(file.path, now)
+        coroutine.yield({ 'post', { kind = 'changed', stamp = since } })
     end
 end
+```
 
+The main function starts it once the file is open:
+
+```lua
 local watcher = coroutine.create(watch)
 coroutine.yield(watcher)
 ```
