@@ -7,8 +7,9 @@ local history = { steps = {}, redo = {}, open = {} }
 
 -- every edit goes through here instead of buf:apply
 local function edit(splices)
-    local v = buf:apply(splices)
+    local v, edits = buf:apply(splices)
     if v then table.insert(history.open, v) end
+    return v, edits
 end
 
 -- closes the current step: on leaving insert mode, after each command, or on a pause in typing

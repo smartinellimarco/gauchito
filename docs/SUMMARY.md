@@ -4,6 +4,8 @@
 
 # Tutorial
 
+- [A small editor](tutorial.md)
+
 # Concepts
 
 - [The runtime](concepts/runtime.md)

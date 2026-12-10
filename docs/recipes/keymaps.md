@@ -1,7 +1,6 @@
 # Keymaps and modes
 
-The recipes build on a minimal editor, and use its names:
-`buf`, `sel`, `show`, `place`, `replace`, `message`, `TAB`, `top` and `file`.
+The recipes build on the editor of the [tutorial](../tutorial.md), and use its names.
 
 ## Naming keys
 
