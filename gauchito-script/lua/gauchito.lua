@@ -1,9 +1,11 @@
 ---@meta
 
--- Two errors can come from any call and aren't repeated below: `position N is not a char
--- boundary`, for a position inside a char, and `bad argument #N to ...`, for a
--- value of the wrong type or a negative number where a position, a count or a size goes. An error
--- raised by a request stops the coroutine that yielded it.
+-- Errors that can come from any call and aren't repeated below: `position N is not a char
+-- boundary`, for a position inside a char or past the end; `bad argument #N to ...`, for a value
+-- of the wrong type or a negative number where a position, a count or a size goes; `error
+-- converting Lua X to Y`, for a field of a request of the wrong type; and, wherever a
+-- `gauchito.Text` goes, `<name>: a string, a buffer or { buf, from, to }`. An error raised by a
+-- request stops the coroutine that yielded it.
 
 --- A key press.
 ---
@@ -57,8 +59,8 @@
 ---@field kind "signal"
 ---@field name "term" | "hup"
 
---- A background coroutine failed. `message` is the Lua error with its traceback. The coroutine is
---- dead, and everything else goes on.
+--- A background coroutine failed. `message` is the error, with its traceback when Lua code raised
+--- it. The coroutine never runs again, and everything else goes on.
 ---@class gauchito.Failure
 ---@field kind "error"
 ---@field message string
@@ -109,7 +111,8 @@ function Selection:set(ranges, primary) end
 --- `==` and nothing else. `false` stands for no file.
 ---@class gauchito.Stamp
 
---- Text a request consumes: a string as given, or a buffer's text, whole or from `from` to `to`.
+--- Text a request consumes: a string as given, or a buffer's text, whole or from `from` to `to`,
+--- clamped as `slice` clamps them.
 --- A buffer goes as a copy of its rope that costs a pointer, so its text never crosses into Lua.
 ---@alias gauchito.Text string | gauchito.Buffer | { [1]: gauchito.Buffer, [2]?: integer, [3]?: integer }
 
@@ -122,7 +125,8 @@ function Selection:set(ranges, primary) end
 ---@field removed string
 ---@field new_to integer where the text it put in ends
 
---- Opaque: compare it with `==` and nothing else. It changes once per `apply`, and only then. It
+--- Opaque: compare it with `==` and nothing else. It changes once per batch that does something: each `apply`,
+--- `undo` or `replace`, and only then. It
 --- belongs to its buffer: another buffer's version is an error wherever one is asked for.
 ---@class gauchito.Version
 
@@ -171,7 +175,7 @@ function Buffer:apply(splices) end
 --- `buf:undo: the version a buffer starts at has no batch`.
 ---
 --- ```lua
---- local v = buf:apply(splices, sel)
+--- local v = buf:apply(splices)
 --- local undone = buf:undo({ v })
 --- buf:undo({ undone })
 --- ```
@@ -206,7 +210,7 @@ function Buffer:forget(v) end
 
 --- Takes in a whole new text through the edits that differ, made by nobody, so positions on text
 --- that didn't change stay on it. The edits come from a diff by lines, then by chars inside each
---- changed block of up to 10 KB. This is how a reload keeps the cursors in place.
+--- changed block of up to 10,000 bytes, old and new together. This is how a reload keeps the cursors in place.
 ---
 --- ```lua
 --- local new, stamp = coroutine.yield({ 'read', path, buffer = true })
@@ -277,12 +281,12 @@ function Buffer:left_inline(pos) end
 ---@return integer
 function Buffer:right_inline(pos) end
 
---- The first char of the line that isn't a space or a tab, or the end of the line.
+--- The first char of the line that isn't whitespace, or the end of the line.
 ---@param pos integer
 ---@return integer
 function Buffer:first_non_ws(pos) end
 
---- The class of the char at `pos`: `eol` for `\n` and `\r`, `whitespace` for spaces and tabs,
+--- The class of the char at `pos`: `eol` for `\n` and `\r`, `whitespace` for spaces, tabs and the rest of Unicode's whitespace,
 --- `word` for letters, digits and the chars in `word`, like zsh's WORDCHARS, and `punct` for the
 --- rest. At or past the end, `eol`.
 ---
@@ -314,10 +318,11 @@ function Buffer:col_of(byte, tw) end
 ---@return integer
 function Buffer:byte_of(n, col, tw) end
 
---- The line ending of the first line that has one, or nil for a text with no line break.
+--- `crlf` or `lf` from the first `\n`, by whether a `\r` comes before it; nil when there is no `\n`.
 ---@return "lf" | "crlf" | nil
 function Buffer:line_ending() end
 
+--- Whether the last byte is `\n`.
 ---@return boolean
 function Buffer:ends_with_newline() end
 
@@ -632,6 +637,7 @@ function Frame:draw() end
 
 --- Answers the EditorConfig properties for `path`, values lowercased:
 --- `{ indent_style = 'space', ... }`, or nil and the message when an `.editorconfig` is malformed.
+--- EditorConfig's fallbacks apply, like `indent_size` from `tab_width`.
 ---@class gauchito.EditorconfigRequest
 ---@field [1] "editorconfig"
 ---@field [2] string path
@@ -642,6 +648,9 @@ function Frame:draw() end
 --- A write of your own changes the stamp too, and its answer reaches you first. One request is one
 --- answer: to keep watching, ask again with `since` set to the last answer.
 ---
+--- Fails with the system's message when the path can't be resolved or its folder can't be watched,
+--- as when the folder doesn't exist.
+---
 --- Errors: `changed: since must be a stamp or false`.
 ---@class gauchito.ChangedRequest
 ---@field [1] "changed"
@@ -651,7 +660,7 @@ function Frame:draw() end
 --- Runs a program with no shell in between, waits for it to exit, and answers
 --- `{ code, stdout, stderr }`. `code` is nil when a signal killed it. A program that exits with an
 --- error still answers; only one that can't start, or a `cwd` that doesn't exist, fails, with the
---- system's message. There is no timeout: cancel the coroutine to give up on it.
+--- program's name and the system's message. There is no timeout: cancel the coroutine to give up on it.
 ---
 --- `input` goes to its stdin; without it stdin is empty. The program dies with gau.
 ---
@@ -695,8 +704,8 @@ function Frame:draw() end
 ---@field [3] gauchito.Text
 
 --- Reads a spawned program's stdout: up to and with `upto`, or exactly `n` bytes. Answers nil once
---- the output ends first, and what came of an unfinished answer is lost. A cancelled `recv` keeps
---- what it read for the next one. Only one coroutine at a time can read a program.
+--- the output ends, or fails to read, before the answer is complete; what it read stays for the
+--- next `recv`, as it does for a cancelled one. Only one coroutine at a time can read a program.
 ---
 --- Errors: `recv: either a non empty upto or n`; `recv: another coroutine is reading`.
 ---
@@ -717,6 +726,8 @@ function Frame:draw() end
 
 --- Kills a spawned program at once, as gau does when it quits, and answers true; a `recv` on it
 --- answers nil from then on. For a program that doesn't exit when asked to.
+---
+--- Errors: `kill: not a program`, for `gauchito.stdio`.
 ---@class gauchito.KillRequest
 ---@field [1] "kill"
 ---@field [2] gauchito.Process
@@ -818,7 +829,8 @@ function Frame:draw() end
 --- word boundary. It runs on a worker over a copy of the text that costs a pointer, so the buffer
 --- can change meanwhile; the spans speak about the text as it was asked.
 ---
---- `from` and `to` default to the whole text, and must sit on char boundaries. Fails with the
+--- `from` and `to` default to the whole text, are clamped as `slice` clamps them, and must sit on
+--- char boundaries. Fails with the
 --- regex's message when the pattern doesn't parse.
 ---
 --- ```lua
@@ -850,7 +862,7 @@ function Frame:draw() end
 --- lists, symlinks left out, as `{ path, line, column, text }`: the path relative to `dir`, the line
 --- and the byte of the first match in it from 0, and the line without its line break. It takes
 --- `walk`'s options, and `skip_binary` skips a file with a NUL byte, as rg does. A `dir` that is a
---- file searches that file; one that doesn't exist answers an empty list. Fails with the regex's
+--- file searches that file, with `path = ''` in its hits; one that doesn't exist answers an empty list. Fails with the regex's
 --- message when the pattern doesn't parse.
 ---
 --- ```lua
@@ -876,7 +888,7 @@ function Frame:draw() end
 
 --- The editor's API. The config sees this, Lua's string, table, utf8, math and coroutine, os.time,
 --- os.clock and os.date, and the base functions except print, warn, load, loadfile, dofile and
---- require.
+--- _G. require and package aren't there either.
 gauchito = {}
 
 --- gau's version.
@@ -966,7 +978,8 @@ function gauchito.chan() end
 --- `recv` reads stdin up to `upto` or `n` bytes, and `close` ends stdout.
 ---
 --- The screen draws on the terminal, so a `send` once gau has taken it is an error. It never takes
---- it when stdout is a file or a pipe, or when the config asks for no frame, mouse or key. Keys come from the terminal, so a `recv` when stdin is the terminal
+--- it when stdout is a file or a pipe, or when the config asks for no frame, mouse, suspend
+--- or input from the terminal. Keys come from the terminal, so a `recv` when stdin is the terminal
 --- is an error too.
 ---
 --- Errors: `send: the screen has the terminal`; `recv: stdin is the terminal`.

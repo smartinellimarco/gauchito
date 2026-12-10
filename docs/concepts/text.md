@@ -82,7 +82,7 @@ A text that ends with a line break has one more line after it, empty, where a cu
 | `buf:bol(n)` | the position where line `n` begins |
 | `buf:eol(n)` | the position where line `n` ends, before its line break |
 | `buf:line_at(pos)` | the number of the line `pos` is on |
-| `buf:first_non_ws(pos)` | the first char of that line that isn't a space or a tab |
+| `buf:first_non_ws(pos)` | the first char of that line that isn't whitespace |
 
 ## Words
 
@@ -127,8 +127,8 @@ Three calls look at the text and guess how it is written. They are computed on e
 | Call | Answers |
 |---|---|
 | `buf:indent()` | `{ style = 'spaces', size = 4 }`, `{ style = 'tabs' }`, or `nil` when it can't tell |
-| `buf:line_ending()` | `'lf'` for `\n`, `'crlf'` for `\r\n`, or `nil` when there is no line break |
-| `buf:ends_with_newline()` | whether the last char is a line break |
+| `buf:line_ending()` | `'crlf'` when the first `\n` comes after a `\r`, `'lf'` otherwise, `nil` when there is no `\n` |
+| `buf:ends_with_newline()` | whether the last char is `\n` |
 
 The `editorconfig` request answers the project's `.editorconfig` properties for a path, every
 value a lowercase string. It reads every `.editorconfig` from the file's folder up to the root, so

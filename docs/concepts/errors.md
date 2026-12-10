@@ -43,9 +43,10 @@ with it `gau`, printing the error. You can catch them with `pcall`, like any Lua
 local ok, err = pcall(buf.apply, buf, splices)
 ```
 
-Two of them can come from almost any call: `position N is not a char boundary`, for a position
-that falls inside a character, and `bad argument #N to ...`, for a value of the wrong type or a
-negative number where a position or a size goes. The rest belong to one call each, and
+A few can come from almost any call: `position N is not a char boundary`, for a position that
+falls inside a character or past the end; `bad argument #N to ...`, for a value of the wrong type
+or a negative number where a position or a size goes; and `error converting Lua X to Y`, for a
+field of a request of the wrong type. The rest belong to one call each, and
 `gauchito.lua` lists them under it.
 
 ## Malformed requests
