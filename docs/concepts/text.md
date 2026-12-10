@@ -30,9 +30,9 @@ way a text cursor sits between two letters. Position 0 is before everything; the
 the length of the text.
 
 ```text
-text        a   ñ       o   \n
-bytes       61  c3  b1  6f  0a
-positions  0   1       3   4    5
+text         a      ñ       o    \n
+bytes      | 61 | c3   b1 | 6f | 0a |
+positions  0    1         3    4    5
 ```
 
 In `año\n`, `ñ` starts at 1 and ends at 3. Position 2 falls inside `ñ`, and every call that takes a

@@ -9,8 +9,8 @@ A **range** is a piece of text between two positions, `anchor` and `head`.
 - When `anchor == head`, the range is empty: a plain cursor with nothing selected.
 
 ```text
-text        h  o  l  a     m  u  n  d  o
-positions  0  1  2  3  4  5  6  7  8  9  10
+text       | h | o | l | a |   | m | u | n | d | o |
+positions  0   1   2   3   4   5   6   7   8   9   10
 
 { anchor = 5, head = 5 }     a cursor before 'm'
 { anchor = 5, head = 10 }    'mundo' selected, the cursor at its end
