@@ -975,7 +975,8 @@ function gauchito.ns() end
 function gauchito.chan() end
 
 --- gau's own stdin and stdout, read and written as a spawned program is: `send` writes to stdout,
---- `recv` reads stdin up to `upto` or `n` bytes, and `close` ends stdout.
+--- `recv` reads stdin up to `upto` or `n` bytes, and `close` ends stdout: a pipe or a file reading it
+--- sees the end then, and later sends answer nil and `closed`.
 ---
 --- The screen draws on the terminal, so a `send` once gau has taken it is an error. It never takes
 --- it when stdout is a file or a pipe, or when the config asks for no frame, mouse, suspend

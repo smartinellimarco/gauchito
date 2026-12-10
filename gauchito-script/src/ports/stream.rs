@@ -129,7 +129,11 @@ impl Stream {
         let sink = self.sink.clone();
 
         rt.host.wait(co, async move {
-            sink.lock().await.take();
+            let closed = sink.lock().await.take();
+
+            if let Some(mut closed) = closed {
+                let _ = closed.shutdown().await;
+            }
 
             Answer::done()
         });

@@ -353,6 +353,7 @@ dependencies = [
  "globset",
  "mlua",
  "ropey",
+ "rustix",
  "serde_json",
  "tokio",
  "toml",
