@@ -529,7 +529,7 @@ function buf:clear(ns) end
 
 --- The marks of `ns` that start from `from` to `to`, both included, or that start before `from` and
 --- end after it, sorted by `from`, then `to`. Line `n` is `buf:bol(n)` to `buf:eol(n)`, and the
---- whole text is 0 to `buf:len()`.
+--- whole text is 0 to `buf:len()`. A `from` past `to` finds nothing, as `slice` gives no text.
 ---@param ns gauchito.Namespace
 ---@param from integer
 ---@param to integer

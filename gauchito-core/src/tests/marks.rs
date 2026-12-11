@@ -60,6 +60,16 @@ fn marks_in_takes_what_starts_in_the_window_or_reaches_into_it() {
 }
 
 #[test]
+fn a_window_whose_start_is_past_its_end_finds_nothing() {
+    let mut buf = buffer("0123456789");
+    let ns = Namespace::new();
+
+    mark(&mut buf, &ns, vec![spec(2, 8, KEEP)]);
+
+    assert_eq!(ranges(&mut buf, &ns, 5, 3), []);
+}
+
+#[test]
 fn a_line_s_window_is_its_start_and_its_end() {
     let mut buf = buffer("ab\ncd");
     let ns = Namespace::new();

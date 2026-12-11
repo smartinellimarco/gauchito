@@ -114,6 +114,10 @@ impl Marks {
     pub(crate) fn marks_in(&mut self, text: &Fragments, ns: &Namespace, from: usize, to: usize) -> Vec<Read> {
         self.prune();
 
+        if from > to {
+            return Vec::new();
+        }
+
         let Some(lane) = self.by_ns.get_mut(&ns.key()) else { return Vec::new() };
         let marks = &self.marks;
         let stab = lane.stab.get_or_insert_with(|| {
