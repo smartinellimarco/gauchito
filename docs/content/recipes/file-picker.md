@@ -44,7 +44,7 @@ making the matcher.
 ## Filling it as the walk goes
 
 A big project takes a while to list. With `into`, `walk` sends the paths to a channel as it finds
-them, and `matcher:add` takes them, so the picker opens at once and fills in. One coroutine walks,
+them, and [`matcher:add`](../../reference/search/#matcher-add) takes them, so the picker opens at once and fills in. One coroutine walks,
 another reads the channel and tells the main loop:
 
 ```lua,check

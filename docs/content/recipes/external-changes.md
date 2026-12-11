@@ -42,7 +42,7 @@ function file.reload()
 end
 ```
 
-`file.reload` uses `buf:replace`, so cursors on lines that didn't change stay where they were.
+`file.reload` uses [`buf:replace`](../../reference/buffers/#buf-replace), so cursors on lines that didn't change stay where they were.
 
 ## The watcher
 

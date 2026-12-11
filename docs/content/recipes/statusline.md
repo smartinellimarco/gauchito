@@ -43,5 +43,5 @@ end
 ```
 
 `show()` calls `statusline(f)` in place of the four lines that draw the tutorial's status.
-`gauchito.width` counts cells, so the right side lines up with wide chars in it too. The column is
-the screen column, the one `f:line` draws at, so a tab counts as the cells it takes.
+[`gauchito.width`](../../reference/drawing/#gauchito-width) counts cells, so the right side lines up with wide chars in it too. The column is
+the screen column, the one [`f:line`](../../reference/drawing/#f-line) draws at, so a tab counts as the cells it takes.

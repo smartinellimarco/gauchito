@@ -52,6 +52,6 @@ end
 ```
 
 Tab inserts `opts.indent`, enter inserts `opts.newline`, and `opts.tab_width` is the `tw` passed to
-the column calls and to `f:line`.
+the column calls and to [`f:line`](../../reference/drawing/#f-line).
 
 This is Helix's order. Another editor may let the file win over `.editorconfig`.

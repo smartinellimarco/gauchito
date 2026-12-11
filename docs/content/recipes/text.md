@@ -5,7 +5,7 @@ weight = 16
 
 ## Next word
 
-`buf:char_class` sorts each char into `'word'`, `'whitespace'`, `'eol'` or `'punct'`. A word motion
+[`buf:char_class`](../../reference/buffers/#buf-char_class) sorts each char into `'word'`, `'whitespace'`, `'eol'` or `'punct'`. A word motion
 skips the chars of the current class, then the spaces after them. Here `_` counts as part of a word:
 
 ```lua,check

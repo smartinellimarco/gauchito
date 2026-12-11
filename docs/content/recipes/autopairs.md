@@ -32,5 +32,5 @@ end
 `handle` calls `type_char(head, key.ch)` where the tutorial calls `replace(head, head, key.ch)`, and
 `backspace(head)` for the backspace key.
 
-Helix keeps each language's pairs in `auto-pairs`, which `gauchito.languages()` answers
+Helix keeps each language's pairs in `auto-pairs`, which [`gauchito.languages()`](../../reference/data/#gauchito-languages) answers
 (see [Languages](@/concepts/tools.md#languages)).

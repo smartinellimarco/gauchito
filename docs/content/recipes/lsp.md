@@ -106,7 +106,7 @@ end
 ## What is left out
 
 A real client also tells the server about every edit (`textDocument/didChange`, from the edits
-`buf:apply` answers), counts columns in UTF-16 for text beyond ASCII, keeps the diagnostics the
+[`buf:apply`](../../reference/buffers/#buf-apply) answers), counts columns in UTF-16 for text beyond ASCII, keeps the diagnostics the
 server publishes as [marks](@/concepts/marks.md), and shuts the server down before it quits.
-`gauchito.languages()` says which server runs for which file
+[`gauchito.languages()`](../../reference/data/#gauchito-languages) says which server runs for which file
 (see [Languages](@/concepts/tools.md#languages)).

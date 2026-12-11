@@ -57,11 +57,11 @@ local function add_cursor_below()
 end
 ```
 
-`sel.ranges` is a copy, so adding to it changes nothing until `sel:set`.
+`sel.ranges` is a copy, so adding to it changes nothing until [`sel:set`](../../reference/selections/#sel-set).
 
 ## Drawing every cursor
 
-A terminal has one cursor. The primary one goes on `f:cursor`, and the others are drawn as cells
+A terminal has one cursor. The primary one goes on [`f:cursor`](../../reference/drawing/#f-cursor), and the others are drawn as cells
 with a style, through spans:
 
 ```lua

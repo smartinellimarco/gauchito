@@ -38,5 +38,5 @@ end
 All the splices go in one batch, so one undo takes the whole toggle back, and each position speaks
 of the text before the batch: no line needs adjusting for the comments added above it.
 
-`gauchito.languages()` knows the token of each language, as `comment-token`
+[`gauchito.languages()`](../../reference/data/#gauchito-languages) knows the token of each language, as `comment-token`
 (see [Languages](@/concepts/tools.md#languages)).

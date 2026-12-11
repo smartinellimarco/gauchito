@@ -26,7 +26,7 @@ end
 
 `event.x` and `event.y` are cells on screen. Only the config knows what it drew where, so turning a
 cell into a position is its job: here the text starts at column 0 of row 0, line `top` is on row 0,
-and `buf:byte_of` turns the column into a position, counting tabs and wide chars. A config with a
+and [`buf:byte_of`](../../reference/buffers/#buf-byte_of) turns the column into a position, counting tabs and wide chars. A config with a
 gutter subtracts its width from `x`.
 
 The tutorial's `show()` scrolls back to the cursor's line on every draw. With wheel scrolling, it

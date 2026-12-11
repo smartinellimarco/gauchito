@@ -56,7 +56,7 @@ the [version](@/concepts/edits.md#versions) the buffer had when it was last save
 the cursor, at position 0 to start.
 
 The last line is there to see that it worked. This config never asks for a key or a frame, so
-`gau` leaves the terminal alone and the config can print to it: `gauchito.stdio` is `gau`'s own
+`gau` leaves the terminal alone and the config can print to it: [`gauchito.stdio`](../reference/programs/#gauchito-stdio) is `gau`'s own
 output (see [Standard input and output](@/concepts/tools.md#standard-input-and-output)). The next
 step puts the main loop in its place.
 
@@ -96,7 +96,7 @@ local function show()
 end
 ```
 
-`top` is the first line on screen, moved so the cursor's line shows. `f:line` answers the cell
+`top` is the first line on screen, moved so the cursor's line shows. [`f:line`](../reference/drawing/#f-line) answers the cell
 where `head` landed, and the cursor goes there (see [Drawing](@/concepts/drawing.md)).
 
 ![The editor showing a file of four lines, with the cursor at its start and the file's name on a reversed status line at the bottom](../demos/tutorial-drawing.gif)
@@ -160,7 +160,7 @@ local function handle(key, head)
 end
 ```
 
-`buf:left` and `buf:right` step over whole characters, so backspace never cuts `ñ` or an emoji in
+[`buf:left`](../reference/buffers/#buf-left) and [`buf:right`](../reference/buffers/#buf-right) step over whole characters, so backspace never cuts `ñ` or an emoji in
 half (see [Positions](@/concepts/text.md#positions)).
 
 ![The cursor moves down two lines and to the end, types a word, opens a new line and types on it, then deletes a word with backspace and types another](../demos/tutorial-typing.gif)

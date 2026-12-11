@@ -39,13 +39,13 @@ local function redo()
 end
 ```
 
-With the tutorial's editor, `replace` calls `edit` instead of `buf:apply`, and `handle` calls
+With the tutorial's editor, `replace` calls `edit` instead of [`buf:apply`](../../reference/buffers/#buf-apply), and `handle` calls
 `commit()` before every key that isn't typing, so a run of typed characters is one step.
 
-Each step saves `sel.ranges`, so a config that wants the cursor back where it was calls `sel:set`
+Each step saves `sel.ranges`, so a config that wants the cursor back where it was calls [`sel:set`](../../reference/selections/#sel-set)
 with them after an undo. Since an undo leaves later edits alone (see
 [Later edits](@/concepts/undo.md#later-edits)), this history keeps working after a reload or
 another user's edit.
 
-A history with a size limit drops its oldest step and calls `buf:forget` with the last version of
+A history with a size limit drops its oldest step and calls [`buf:forget`](../../reference/buffers/#buf-forget) with the last version of
 that step, so nothing tries to undo it again.

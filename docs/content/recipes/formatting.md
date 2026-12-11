@@ -18,7 +18,7 @@ end
 - `input = buf` sends the buffer's text to the program's stdin without copying it into Lua.
 - `out` is `nil` when the program can't start, for example when it isn't installed. A program that
   ran and failed answers its `code` and `stderr`.
-- `buf:replace` applies only the parts that changed, so cursors and marks on lines the formatter
+- [`buf:replace`](../../reference/buffers/#buf-replace) applies only the parts that changed, so cursors and marks on lines the formatter
   didn't touch stay where they were.
 - If the text changed while the formatter ran, its output is for an older text, and taking it in
   would undo what was typed. The version check drops it.
