@@ -248,6 +248,14 @@ main {
     }
 }
 
+.prose img {
+    display: block;
+    max-width: 100%;
+    margin: 1.5rem 0;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+}
+
 .kicker {
     margin: 0 0 0.4rem;
     color: var(--accent);

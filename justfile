@@ -17,3 +17,7 @@ lint:
 # serve the docs and open them
 docs:
     zola --root docs serve --open
+
+# record the demo on the docs' front page again
+demo:
+    vhs docs/demos/tour.tape
