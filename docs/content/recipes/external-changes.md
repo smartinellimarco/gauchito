@@ -15,7 +15,7 @@ function file.open(path)
     local new, how = coroutine.yield({ 'read', path, buffer = true })
     if not new and how ~= 'missing' then return nil, how end
     local stamp = new and how or false       -- a missing file is expected not to exist on save
-    new = new or gauchito.buf.new()
+    new = new or gauchito.buffer()
     file.path, file.stamp, file.saved = path, stamp, new.version
     return new
 end

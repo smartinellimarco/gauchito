@@ -163,8 +163,8 @@ fn the_keymaps_recipe_names_keys_and_switches_modes() {
             assert(name(k('tab', nil, { shift = true })) == 'S-tab')
             assert(name(k('enter')) == 'ret')
 
-            buf = gauchito.buf.new('ab')
-            sel = gauchito.selection.new(buf)
+            buf = gauchito.buffer('ab')
+            sel = gauchito.selection(buf)
             handle(k('char', 'i'), 0)
             assert(mode == 'insert')
             handle(k('char', 'x'), 0)
@@ -190,8 +190,8 @@ fn the_prompts_recipe_reads_a_line_and_unwinds_on_a_signal() {
     run(drive(
         "prompts.md",
         r#"
-            buf = gauchito.buf.new('')
-            sel = gauchito.selection.new(buf)
+            buf = gauchito.buffer('')
+            sel = gauchito.selection(buf)
             file.path, file.saved = 'notes.txt', buf.version
             assert(prompt('> ') == 'hi')
 
@@ -208,8 +208,8 @@ fn the_words_and_lines_recipe_moves_selects_trims_and_deletes() {
     run(drive(
         "text.md",
         r#"
-            buf = gauchito.buf.new('foo_bar  baz\nqux  \nend')
-            sel = gauchito.selection.new(buf)
+            buf = gauchito.buffer('foo_bar  baz\nqux  \nend')
+            sel = gauchito.selection(buf)
             assert(next_word(0) == 9)
 
             sel:set({ { anchor = 2, head = 2 } })
@@ -232,8 +232,8 @@ fn the_multiple_cursors_recipe_edits_at_every_cursor() {
     run(drive(
         "multiple-cursors.md",
         r#"
-            buf = gauchito.buf.new('ab\ncd\n')
-            sel = gauchito.selection.new(buf)
+            buf = gauchito.buffer('ab\ncd\n')
+            sel = gauchito.selection(buf)
             sel:set({ { anchor = 1, head = 1 }, { anchor = 4, head = 4 } })
             insert('X')
             assert(buf:slice(0, buf:len()) == 'aXb\ncXd\n')
@@ -265,7 +265,7 @@ fn the_indentation_recipe_lets_the_editorconfig_win() {
     run(drive(
         "indentation.md",
         r#"
-            buf = gauchito.buf.new('fn main() {\n    if x {\n        y();\n    }\n}\n')
+            buf = gauchito.buffer('fn main() {\n    if x {\n        y();\n    }\n}\n')
             local opts = options(gauchito.argv[1])
             assert(opts.indent == '\t')
             assert(opts.newline == '\r\n')
@@ -284,14 +284,14 @@ fn the_undo_history_recipe_undoes_and_redoes_steps() {
     run(drive(
         "undo-history.md",
         r#"
-            buf = gauchito.buf.new('hola')
-            sel = gauchito.selection.new(buf)
+            buf = gauchito.buffer('hola')
+            sel = gauchito.selection(buf)
             local function text() return buf:slice(0, buf:len()) end
 
-            edit({ gauchito.splice.new(4, 4, ' ') })
-            edit({ gauchito.splice.new(5, 5, 'mundo') })
+            edit({ gauchito.splice(4, 4, ' ') })
+            edit({ gauchito.splice(5, 5, 'mundo') })
             commit()
-            edit({ gauchito.splice.new(0, 0, '¡') })
+            edit({ gauchito.splice(0, 0, '¡') })
 
             undo()
             assert(text() == 'hola mundo')
@@ -312,8 +312,8 @@ fn the_search_recipe_finds_wraps_highlights_and_posts() {
     run(drive(
         "search.md",
         r#"
-            buf = gauchito.buf.new('TODO a\nTODO b\n')
-            sel = gauchito.selection.new(buf)
+            buf = gauchito.buffer('TODO a\nTODO b\n')
+            sel = gauchito.selection(buf)
             search_next('TODO')
             assert(sel.ranges[1].anchor == 0 and sel.ranges[1].head == 4)
             search_next('TODO')
@@ -344,8 +344,8 @@ fn the_file_picker_recipe_opens_what_was_typed() {
     run(drive(
         "file-picker.md",
         r#"
-            buf = gauchito.buf.new('')
-            sel = gauchito.selection.new(buf)
+            buf = gauchito.buffer('')
+            sel = gauchito.selection(buf)
             file.path, file.saved = 'notes.txt', buf.version
             open = function(path) opened = path end
             pick_file()
@@ -366,9 +366,9 @@ fn the_external_changes_recipe_saves_hears_another_program_and_reloads() {
             local path = gauchito.argv[1]
             buf = file.open(path)
             assert(buf and file.stamp == false)
-            sel = gauchito.selection.new(buf)
+            sel = gauchito.selection(buf)
 
-            buf:apply({ gauchito.splice.new(0, 0, 'hola') })
+            buf:apply({ gauchito.splice(0, 0, 'hola') })
             assert(file.modified())
             assert(file.save())
             assert(not file.modified())

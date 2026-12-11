@@ -22,7 +22,7 @@ local bytes, stamp = coroutine.yield({ 'read', path })
 It answers the file's bytes, as they are on disk, and its stamp. To edit them, make a buffer:
 
 ```lua
-local buf, err = gauchito.buf.new(bytes)   -- nil and 'not utf-8' if they aren't text
+local buf, err = gauchito.buffer(bytes)   -- nil and 'not utf-8' if they aren't text
 ```
 
 With `buffer = true`, `read` makes the buffer itself and answers it instead of the bytes. The text

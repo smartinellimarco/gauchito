@@ -398,7 +398,7 @@ do
         for i, item in ipairs(items) do
             labels[i] = item.label
         end
-        return gauchito.matcher.new(labels, { paths = paths })
+        return gauchito.matcher(labels, { paths = paths })
     end
 
     function Picker:filter()
@@ -524,7 +524,7 @@ do
     History.__index = History
 
     function History.new(buf, sel)
-        return setmetatable({ buf = buf, sel = sel, nodes = { {} }, at = 1, saved = 1, ns = gauchito.ns() }, History)
+        return setmetatable({ buf = buf, sel = sel, nodes = { {} }, at = 1, saved = 1, ns = gauchito.namespace() }, History)
     end
 
     -- Remembers this point as the one on disk. Going back to it isn't a change.
@@ -587,7 +587,7 @@ do
         if first then self.open = { before = self.sel.ranges, primary = self.sel.primary, versions = {} } end
         local splices = {}
         for i, c in ipairs(changes) do
-            splices[i] = gauchito.splice.new(c[1], c[2], c[3])
+            splices[i] = gauchito.splice(c[1], c[2], c[3])
         end
         local before, primary, v0 = by and by.ranges, by and by.primary, self.buf.version
         table.insert(self.open.versions, (self.buf:apply(splices)))
@@ -828,7 +828,7 @@ do
             size = opts.size,
             tab_width = opts.tab_width,
             wrap = opts.wrap or View.wrap,
-            ns = gauchito.ns(),
+            ns = gauchito.namespace(),
             cache = {},
         }, View):set_top(0, 1)
     end
@@ -1199,7 +1199,7 @@ do
         local buf, stamp = coroutine.yield({ 'read', path, buffer = true })
         if not buf then
             if stamp ~= 'missing' then return nil, stamp end
-            buf, stamp = gauchito.buf.new(opts and opts.empty), false
+            buf, stamp = gauchito.buffer(opts and opts.empty), false
         end
         return setmetatable({ path = path, buf = buf, stamp = stamp, saved = buf.version }, File)
     end
@@ -1239,7 +1239,7 @@ end
 -- Helix's char_is_word: letters, digits and `_`.
 local WORD = '_'
 
-local splice = gauchito.splice.new
+local splice = gauchito.splice
 
 local SCROLLOFF = 5
 local SCROLL_LINES = 3
@@ -1267,7 +1267,7 @@ local cwd, cwd_name = '.', '.'
 -- it equals #list at the head. 30 is JUMP_LIST_CAPACITY.
 local jumplist = { list = {}, current = 0, capacity = 30 }
 -- Jumps are marks, so they stay on their text through any edit.
-local JUMPS = gauchito.ns()
+local JUMPS = gauchito.namespace()
 local histories = {}
 local screen = { width = 80, height = 22 }
 -- Where the text starts on screen, past the gutter, for the mouse.
@@ -1462,7 +1462,7 @@ local function new_doc(file)
     local d = {
         file = file,
         buf = buf,
-        sel = gauchito.selection.new(buf),
+        sel = gauchito.selection(buf),
         name = path and relative(path) or '[scratch]',
     }
     d.history = History.new(d.buf, d.sel)
@@ -1519,7 +1519,7 @@ local function close(d)
         if other == d then table.remove(docs, i) end
     end
     jumplist.forget(d)
-    if #docs == 0 then new_doc(File.new(gauchito.buf.new('\n'))) end
+    if #docs == 0 then new_doc(File.new(gauchito.buffer('\n'))) end
     if doc == d then
         doc = nil
         focus(docs[#docs])
@@ -4421,7 +4421,7 @@ typable(
     'Write changes to disk and closes the buffer. Accepts an optional path (:write-buffer-close some/path.txt)',
     function(args) write_cmd(args, false, true) end
 )
-typable('new', { 'n' }, 'Create a new scratch buffer.', function() focus(new_doc(File.new(gauchito.buf.new('\n')))) end)
+typable('new', { 'n' }, 'Create a new scratch buffer.', function() focus(new_doc(File.new(gauchito.buffer('\n')))) end)
 typable(
     'indent-style',
     {},
@@ -4675,7 +4675,7 @@ local function command_names(text)
         for i, t in ipairs(typed) do
             list[i] = t.name
         end
-        names = gauchito.matcher.new(list)
+        names = gauchito.matcher(list)
     end
     local out, seen = {}, {}
     for _, t in ipairs(typed) do
@@ -4914,7 +4914,7 @@ return function()
             fail(err)
         end
     end
-    if #docs == 0 then new_doc(File.new(gauchito.buf.new('\n'))) end
+    if #docs == 0 then new_doc(File.new(gauchito.buffer('\n'))) end
     focus(docs[1])
     jumplist.push()
     jumplist.current = 0

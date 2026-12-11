@@ -46,8 +46,8 @@ fn line_draws_from_col_and_says_where_a_byte_landed() {
             &rt,
             r#"
                 return function()
-                    local buf = gauchito.buf.new()
-                    buf:apply({ gauchito.splice.new(0, 0, 'a\tb\nlast') })
+                    local buf = gauchito.buffer()
+                    buf:apply({ gauchito.splice(0, 0, 'a\tb\nlast') })
                     local f = gauchito.frame()
                     tab = f:line(0, 0, buf, 0, 0, 8, nil, 2)
                     gone = f:region(0, 1, 2, 1):line(0, 0, buf, 1, 2, 8, nil, 0)
@@ -72,8 +72,8 @@ fn a_byte_on_another_line_lands_nowhere() {
             &rt,
             r#"
                 return function()
-                    local buf = gauchito.buf.new()
-                    buf:apply({ gauchito.splice.new(0, 0, 'año\n\tx日') })
+                    local buf = gauchito.buffer()
+                    buf:apply({ gauchito.splice(0, 0, 'año\n\tx日') })
                     local f = gauchito.frame()
                     after = f:line(0, 0, buf, 0, 0, 8, nil, 7)
                     before = f:line(0, 1, buf, 1, 0, 8, nil, 3)
@@ -97,8 +97,8 @@ fn line_draws_tabs_with_the_tab_width_it_is_given() {
             &rt,
             r#"
                 return function()
-                    local buf = gauchito.buf.new()
-                    buf:apply({ gauchito.splice.new(0, 0, '\tb') })
+                    local buf = gauchito.buffer()
+                    buf:apply({ gauchito.splice(0, 0, '\tb') })
                     local f = gauchito.frame()
                     f:line(0, 0, buf, 0, 0, 2)
                     f:draw()
@@ -118,8 +118,8 @@ fn a_span_draws_in_its_style() {
             &rt,
             r#"
                 return function()
-                    local buf = gauchito.buf.new()
-                    buf:apply({ gauchito.splice.new(0, 0, 'abcd') })
+                    local buf = gauchito.buffer()
+                    buf:apply({ gauchito.splice(0, 0, 'abcd') })
                     local f = gauchito.frame()
                     f:line(0, 0, buf, 0, 0, 8, { { from = 1, to = 3, style = { reverse = true } } })
                     f:draw()
@@ -139,8 +139,8 @@ fn a_span_over_the_line_break_paints_the_cell_after_the_line() {
             &rt,
             r#"
                 return function()
-                    local buf = gauchito.buf.new()
-                    buf:apply({ gauchito.splice.new(0, 0, 'ab\ncd') })
+                    local buf = gauchito.buffer()
+                    buf:apply({ gauchito.splice(0, 0, 'ab\ncd') })
                     local f = gauchito.frame()
                     f:line(0, 0, buf, 0, 0, 8, { { from = 1, to = 3, style = { reverse = true } } })
                     f:line(0, 1, buf, 1, 0, 8, { { from = 5, to = 6, style = { reverse = true } } })
@@ -161,7 +161,7 @@ fn a_span_at_a_position_paints_its_cell_and_one_with_no_bytes_paints_nothing() {
             &rt,
             r#"
                 return function()
-                    local buf = gauchito.buf.new('abc\r\nde\u{301}f')
+                    local buf = gauchito.buffer('abc\r\nde\u{301}f')
                     local function at(...)
                         local spans = {}
                         for i, p in ipairs({ ... }) do
@@ -191,7 +191,7 @@ fn text_and_spans_draw_with_the_style_they_are_given() {
             &rt,
             r##"
                 return function()
-                    local buf = gauchito.buf.new('abcd')
+                    local buf = gauchito.buffer('abcd')
                     local f = gauchito.frame()
                     f:line(0, 0, buf, 0, 0, 8, {
                         { from = 0, to = 4, style = { reverse = true } },
@@ -222,8 +222,8 @@ fn drawing_over_a_cell_keeps_what_the_new_style_leaves_out() {
             &rt,
             r#"
                 return function()
-                    local buf = gauchito.buf.new('abcd')
-                    local plain = gauchito.buf.new('xy')
+                    local buf = gauchito.buffer('abcd')
+                    local plain = gauchito.buffer('xy')
                     local f = gauchito.frame()
                     f:line(0, 0, buf, 0, 0, 8, { { from = 0, to = 4, style = { reverse = true, fg = 'red' } } })
                     f:text(0, 0, '-')
@@ -248,7 +248,7 @@ fn a_span_with_both_bytes_and_a_position_is_an_error() {
         let (rt, _keys) = runtime(vec![]);
         boot_drawing(
             &rt,
-            "return function() gauchito.frame():line(0, 0, gauchito.buf.new('x'), 0, 0, 8, { { from = 0, at = 0, style = {} } }) end",
+            "return function() gauchito.frame():line(0, 0, gauchito.buffer('x'), 0, 0, 8, { { from = 0, at = 0, style = {} } }) end",
         );
         settle(&rt).await;
         let error = rt.error().unwrap();
@@ -275,8 +275,8 @@ fn a_wide_char_cut_by_the_window_shows_as_spaces() {
             &rt,
             r#"
                 return function()
-                    local buf = gauchito.buf.new()
-                    buf:apply({ gauchito.splice.new(0, 0, '漢x') })
+                    local buf = gauchito.buffer()
+                    buf:apply({ gauchito.splice(0, 0, '漢x') })
                     local f = gauchito.frame()
                     f:line(0, 0, buf, 0, 1, 8)
                     f:draw()
@@ -296,8 +296,8 @@ fn a_flag_lands_in_one_cell() {
             &rt,
             r#"
                 return function()
-                    local buf = gauchito.buf.new()
-                    buf:apply({ gauchito.splice.new(0, 0, '🇦🇷x') })
+                    local buf = gauchito.buffer()
+                    buf:apply({ gauchito.splice(0, 0, '🇦🇷x') })
                     local f = gauchito.frame()
                     f:line(0, 0, buf, 0, 0, 8)
                     f:draw()
@@ -319,7 +319,7 @@ fn a_terminal_that_doesnt_cluster_gets_each_code_point_in_its_own_cells() {
                 &rt,
                 r#"
                     return function()
-                        local buf = gauchito.buf.new('👍🏽x')
+                        local buf = gauchito.buffer('👍🏽x')
                         local f = gauchito.frame()
                         f:line(0, 0, buf, 0, 0, 8)
                         f:text(0, 1, '👍🏽x')
@@ -349,8 +349,8 @@ fn a_region_draws_relative_to_where_it_sits_and_only_inside_it() {
                     local r = f:region(2, 0, 4, 2)
                     r:text(0, 0, 'abcdefg')
                     r:region(3, 1, 5, 1):text(0, 0, 'xyz')
-                    local wide = gauchito.buf.new()
-                    wide:apply({ gauchito.splice.new(0, 0, '日本') })
+                    local wide = gauchito.buffer()
+                    wide:apply({ gauchito.splice(0, 0, '日本') })
                     landed = f:region(7, 1, 5, 1):line(0, 0, wide, 0, 0, 8, nil, 3)
                     size = r.w * 100 + r.h
                     r:cursor(1, 1, 'block')

@@ -15,8 +15,8 @@ Marks belong to a **namespace**, a handle you create once. Each part of the conf
 so clearing the search matches can't remove the bookmarks:
 
 ```lua
-local matches = gauchito.ns()
-local bookmarks = gauchito.ns()
+local matches = gauchito.namespace()
+local bookmarks = gauchito.namespace()
 ```
 
 When nothing in the config refers to a namespace any more, its marks are removed from every buffer.
@@ -24,8 +24,8 @@ When nothing in the config refers to a namespace any more, its marks are removed
 ## Making and reading marks
 
 ```lua,check
-local buf = gauchito.buf.new(string.rep('x', 50))
-local matches = gauchito.ns()
+local buf = gauchito.buffer(string.rep('x', 50))
+local matches = gauchito.namespace()
 local ids = buf:mark(matches, {
     { from = 10, to = 15 },
     { from = 40, to = 44, data = { text = 'TODO' } },
@@ -44,11 +44,11 @@ assert(#ids == 2)   -- a number for each mark, in the same order
 A mark read back is `{ id, from, to, data }`, with `from` and `to` where its text is now:
 
 ```lua,check
-local buf = gauchito.buf.new(string.rep('x', 50))
-local matches = gauchito.ns()
+local buf = gauchito.buffer(string.rep('x', 50))
+local matches = gauchito.namespace()
 local ids = buf:mark(matches, { { from = 10, to = 15 } })
 
-buf:apply({ gauchito.splice.new(0, 0, '>>') })
+buf:apply({ gauchito.splice(0, 0, '>>') })
 local m = buf:marks(matches, { ids[1] })[1]
 assert(m.id == ids[1] and m.from == 12 and m.to == 17)
 ```
@@ -57,8 +57,8 @@ The marks of line `n` are the ones from `buf:bol(n)` to `buf:eol(n)`, and all of
 from 0 to `buf:len()`:
 
 ```lua,check
-local buf = gauchito.buf.new('uno\ndos')
-local ns = gauchito.ns()
+local buf = gauchito.buffer('uno\ndos')
+local ns = gauchito.namespace()
 buf:mark(ns, { { from = 0, to = 3 }, { from = 3, to = 3 }, { from = 7, to = 7 } })
 
 assert(#buf:marks_in(ns, buf:bol(0), buf:eol(0)) == 2)
@@ -84,11 +84,11 @@ before text inserted here" and `'right'` "go after it" (see
 | `{ 'right', 'right' }` | stays out | goes in |
 
 ```lua,check
-local buf = gauchito.buf.new('abcd')
-local ns = gauchito.ns()
+local buf = gauchito.buffer('abcd')
+local ns = gauchito.namespace()
 local id = buf:mark(ns, { { from = 1, to = 3, gravity = { 'left', 'right' } } })[1]
 
-buf:apply({ gauchito.splice.new(1, 1, 'Y'), gauchito.splice.new(3, 3, 'X') })
+buf:apply({ gauchito.splice(1, 1, 'Y'), gauchito.splice(3, 3, 'X') })
 local m = buf:marks(ns, { id })[1]
 assert(m.from == 1 and m.to == 5)   -- it grew at both ends
 ```
@@ -110,11 +110,11 @@ Deleting the text under a mark leaves the mark empty, and undoing that delete pu
 with the mark on it, as it was:
 
 ```lua,check
-local buf = gauchito.buf.new('x = nil + 1')
-local ns = gauchito.ns()
+local buf = gauchito.buffer('x = nil + 1')
+local ns = gauchito.namespace()
 local id = buf:mark(ns, { { from = 4, to = 7, data = { message = 'nil value' } } })[1]
 
-local v = buf:apply({ gauchito.splice.new(0, 11, '') })   -- delete everything
+local v = buf:apply({ gauchito.splice(0, 11, '') })   -- delete everything
 local m = buf:marks(ns, { id })[1]
 assert(m.from == 0 and m.to == 0)
 

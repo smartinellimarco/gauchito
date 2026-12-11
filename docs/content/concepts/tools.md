@@ -138,7 +138,7 @@ local mine = bytes and gauchito.toml.decode(bytes)
 ## Searching a buffer
 
 ```lua,check
-local buf = gauchito.buf.new('-- TODO one\n-- TODO two\n')
+local buf = gauchito.buffer('-- TODO one\n-- TODO two\n')
 local hits = coroutine.yield({ 'search', buf, 'TODO' })
 assert(#hits == 2)
 assert(hits[1].from == 3 and hits[1].to == 7 and hits[2].from == 15 and hits[2].to == 19)
@@ -196,7 +196,7 @@ file picker does. First you hand the list to `gau`, once:
 
 ```lua
 local files = coroutine.yield({ 'walk', gauchito.cwd, ignore = true })
-local matcher = gauchito.matcher.new(files, { paths = true })
+local matcher = gauchito.matcher(files, { paths = true })
 ```
 
 Then each query is a request:

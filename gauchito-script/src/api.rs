@@ -56,8 +56,7 @@ pub(crate) fn env(lua: &Lua, argv: Vec<String>, host: Rc<Host>) -> LuaResult<Lua
     dirs.set("cache", paths::cache_dir().to_string_lossy().into_owned())?;
     gauchito.set("dirs", dirs)?;
 
-    let buf = lua.create_table()?;
-    let new_buf = lua.create_function(|_, bytes: Option<LuaString>| {
+    let buffer = lua.create_function(|_, bytes: Option<LuaString>| {
         let made = match bytes {
             Some(bytes) => Buffer::from_utf8(&bytes.as_bytes()),
             None => Ok(Buffer::new()),
@@ -69,38 +68,33 @@ pub(crate) fn env(lua: &Lua, argv: Vec<String>, host: Rc<Host>) -> LuaResult<Lua
         }
     })?;
 
-    buf.set("new", new_buf)?;
-    gauchito.set("buf", buf)?;
+    gauchito.set("buffer", buffer)?;
 
-    let selection = lua.create_table()?;
-    let new_selection = lua.create_function(|_, buf: LuaUserDataRef<LuaBuffer>| {
+    let selection = lua.create_function(|_, buf: LuaUserDataRef<LuaBuffer>| {
         let made = Selection::new(&mut buf.0.borrow_mut(), 0);
 
         Ok(LuaSelection { buf: buf.0.clone(), selection: RefCell::new(made) })
     })?;
 
-    selection.set("new", new_selection)?;
     gauchito.set("selection", selection)?;
 
-    let splice = lua.create_table()?;
-    let new_splice = lua.create_function(|_, (p, q, text): (usize, usize, String)| {
-        if p > q {
-            return Err(LuaError::runtime(format!("splice.new: p ({p}) must be <= q ({q})")));
+    let splice = lua.create_function(|_, (from, to, text): (usize, usize, String)| {
+        if from > to {
+            return Err(LuaError::runtime(format!("splice: from {from} is past to {to}")));
         }
 
-        Ok(LuaSplice(Splice::new(p, q, text)))
+        Ok(LuaSplice(Splice::new(from, to, text)))
     })?;
 
-    splice.set("new", new_splice)?;
     gauchito.set("splice", splice)?;
 
-    let ns = lua.create_function(|_, ()| Ok(LuaNamespace(Namespace::new())))?;
+    let namespace = lua.create_function(|_, ()| Ok(LuaNamespace(Namespace::new())))?;
 
-    gauchito.set("ns", ns)?;
+    gauchito.set("namespace", namespace)?;
 
-    let chan = lua.create_function(|_, ()| Ok(LuaPort::new(Channel::default())))?;
+    let channel = lua.create_function(|_, ()| Ok(LuaPort::new(Channel::default())))?;
 
-    gauchito.set("chan", chan)?;
+    gauchito.set("channel", channel)?;
 
     gauchito.set("stdio", LuaPort::new(Stdio::new()))?;
 
@@ -127,12 +121,11 @@ pub(crate) fn env(lua: &Lua, argv: Vec<String>, host: Rc<Host>) -> LuaResult<Lua
     clipboard.set("set", set)?;
     gauchito.set("clipboard", clipboard)?;
 
-    let matcher = lua.create_table()?;
-    let new_matcher = lua.create_function(|_, (items, opts): (Vec<String>, Option<LuaTable>)| {
+    let matcher = lua.create_function(|_, (items, opts): (Vec<String>, Option<LuaTable>)| {
         let mut paths = false;
 
         if let Some(opts) = opts {
-            known(&opts, "matcher.new", &["paths"])?;
+            known(&opts, "matcher", &["paths"])?;
 
             let asked: Option<bool> = opts.get("paths")?;
 
@@ -142,7 +135,6 @@ pub(crate) fn env(lua: &Lua, argv: Vec<String>, host: Rc<Host>) -> LuaResult<Lua
         Ok(LuaMatcher { items: Arc::new(items), paths })
     })?;
 
-    matcher.set("new", new_matcher)?;
     gauchito.set("matcher", matcher)?;
 
     let width = lua.create_function(|lua, text: LuaString| {

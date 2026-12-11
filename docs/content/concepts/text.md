@@ -9,8 +9,8 @@ A **buffer** holds the text you edit. It lives in memory, and it knows nothing a
 no name, no settings. The config keeps that information next to it.
 
 ```lua
-local buf = gauchito.buf.new()           -- an empty buffer
-local buf = gauchito.buf.new('hola\n')   -- a buffer with that text
+local buf = gauchito.buffer()           -- an empty buffer
+local buf = gauchito.buffer('hola\n')   -- a buffer with that text
 ```
 
 ## Bytes
@@ -24,7 +24,7 @@ Text is stored as UTF-8, where each character takes between 1 and 4 bytes:
 | `日` | 3 |
 | `🙂` | 4 |
 
-`gauchito.buf.new` accepts only valid UTF-8. For anything else it answers `nil` and `'not utf-8'`.
+`gauchito.buffer` accepts only valid UTF-8. For anything else it answers `nil` and `'not utf-8'`.
 
 ## Positions
 
@@ -45,7 +45,7 @@ So never compute a position with arithmetic like `head - 1`: from 3, that lands 
 buffer for the neighbouring position instead:
 
 ```lua,check
-local buf = gauchito.buf.new('año\n')
+local buf = gauchito.buffer('año\n')
 assert(buf:left(3) == 1)    -- the start of ñ
 assert(buf:right(1) == 3)   -- the end of ñ
 ```

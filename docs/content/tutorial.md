@@ -38,12 +38,12 @@ return function()
     if loaded then
         buf, file.stamp = loaded, how
     elseif how == 'missing' then
-        buf, file.stamp = gauchito.buf.new(), false
+        buf, file.stamp = gauchito.buffer(), false
     else
         error(file.path .. ': ' .. how)
     end
     file.saved = buf.version
-    sel = gauchito.selection.new(buf)
+    sel = gauchito.selection(buf)
     ...
 end
 ```
@@ -101,7 +101,7 @@ local function place(pos)
 end
 
 local function replace(from, to, text)
-    local _, edits = buf:apply({ gauchito.splice.new(from, to, text) })
+    local _, edits = buf:apply({ gauchito.splice(from, to, text) })
     if edits[1] then place(edits[1].new_to) end
 end
 ```
@@ -217,7 +217,7 @@ local function place(pos)
 end
 
 local function replace(from, to, text)
-    local _, edits = buf:apply({ gauchito.splice.new(from, to, text) })
+    local _, edits = buf:apply({ gauchito.splice(from, to, text) })
     if edits[1] then place(edits[1].new_to) end
 end
 
@@ -297,12 +297,12 @@ return function()
     if loaded then
         buf, file.stamp = loaded, how
     elseif how == 'missing' then
-        buf, file.stamp = gauchito.buf.new(), false
+        buf, file.stamp = gauchito.buffer(), false
     else
         error(file.path .. ': ' .. how)
     end
     file.saved = buf.version
-    sel = gauchito.selection.new(buf)
+    sel = gauchito.selection(buf)
 
     local quitting = false
     show()

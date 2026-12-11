@@ -5,16 +5,16 @@ weight = 4
 
 ## Splices
 
-A **splice** describes one change: replace the bytes from position `p` to position `q` with some
-text.
+A **splice** describes one change: replace the bytes from position `from` to position `to` with
+some text.
 
 ```lua
-gauchito.splice.new(3, 3, 'x')      -- insert: nothing between 3 and 3 is replaced by 'x'
-gauchito.splice.new(1, 3, '')       -- delete: the bytes from 1 to 3 are replaced by nothing
-gauchito.splice.new(0, 4, 'chau')   -- replace the first 4 bytes
+gauchito.splice(3, 3, 'x')      -- insert: nothing between 3 and 3 is replaced by 'x'
+gauchito.splice(1, 3, '')       -- delete: the bytes from 1 to 3 are replaced by nothing
+gauchito.splice(0, 4, 'chau')   -- replace the first 4 bytes
 ```
 
-`p` must not be greater than `q`, and both must be valid positions (see
+`from` must not be greater than `to`, and both must be valid positions (see
 [Text](@/concepts/text.md#positions)).
 
 ## Batches
@@ -24,8 +24,8 @@ position in it refers to the text as it was before the batch. You never adjust o
 another, and the order of the list doesn't matter:
 
 ```lua,check
-local buf = gauchito.buf.new('abcdef')
-buf:apply({ gauchito.splice.new(4, 4, 'Y'), gauchito.splice.new(1, 1, 'X') })
+local buf = gauchito.buffer('abcdef')
+buf:apply({ gauchito.splice(4, 4, 'Y'), gauchito.splice(1, 1, 'X') })
 -- Y went where 'e' was in the old text, even though X came first
 assert(buf:slice(0, buf:len()) == 'aXbcdYef')
 ```
@@ -39,9 +39,9 @@ Every buffer has a `buf.version`, which changes each time a batch changes the te
 time. Keep one, compare it later, and you know whether the text changed in between:
 
 ```lua,check
-local buf = gauchito.buf.new('hola')
+local buf = gauchito.buffer('hola')
 local saved = buf.version
-buf:apply({ gauchito.splice.new(0, 0, 'x') })
+buf:apply({ gauchito.splice(0, 0, 'x') })
 assert(buf.version ~= saved)   -- the text changed since
 ```
 
@@ -59,8 +59,8 @@ changed. For a language server or anything else that keeps its own copy of the t
 to bring that copy up to date, even when `gau` computed the change, as in an undo or a reload:
 
 ```lua,check
-local buf = gauchito.buf.new('abcdef')
-local v, edits = buf:apply({ gauchito.splice.new(4, 5, 'XY'), gauchito.splice.new(1, 1, 'Z') })
+local buf = gauchito.buffer('abcdef')
+local v, edits = buf:apply({ gauchito.splice(4, 5, 'XY'), gauchito.splice(1, 1, 'Z') })
 assert(buf:slice(0, buf:len()) == 'aZbcdXYf')
 
 -- 'abcdef' -> 'aZbcdef'
@@ -82,8 +82,8 @@ When nothing changed, the version is `nil` and the list is empty.
 applies only the parts that differ:
 
 ```lua,check
-local buf = gauchito.buf.new('uno\ndos\ntres\n')
-local sel = gauchito.selection.new(buf)
+local buf = gauchito.buffer('uno\ndos\ntres\n')
+local sel = gauchito.selection(buf)
 sel:set({ { anchor = 10, head = 10 } })     -- inside 'tres'
 
 local v, edits = buf:replace('uno\nDOS\ntres\n')

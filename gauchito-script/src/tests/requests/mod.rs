@@ -37,14 +37,14 @@ fn a_field_a_request_or_a_table_doesnt_have_is_an_error() {
         ("coroutine.yield({ 'sleep', 1, ms = 1 })", "sleep: unknown field ms"),
         ("gauchito.frame():text(0, 0, 'x', { revrese = true })", "style: unknown field revrese"),
         (
-            "gauchito.buf.new('x'):mark(gauchito.ns(), { { from = 0, to = 1, gravty = {} } })",
+            "gauchito.buffer('x'):mark(gauchito.namespace(), { { from = 0, to = 1, gravty = {} } })",
             "buf:mark: unknown field gravty",
         ),
         (
-            "gauchito.selection.new(gauchito.buf.new('x')):set({ { anchor = 0, head = 0, col = 1 } })",
+            "gauchito.selection(gauchito.buffer('x')):set({ { anchor = 0, head = 0, col = 1 } })",
             "sel:set: unknown field col",
         ),
-        ("gauchito.matcher.new({}, { path = true })", "matcher.new: unknown field path"),
+        ("gauchito.matcher({}, { path = true })", "matcher: unknown field path"),
     ];
 
     for (call, message) in cases {

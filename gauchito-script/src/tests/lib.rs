@@ -129,8 +129,8 @@ fn key(c: char) -> KeyEvent {
 }
 
 const EDITOR: &str = r#"
-        buf = gauchito.buf.new()
-        local sel = gauchito.selection.new(buf)
+        buf = gauchito.buffer()
+        local sel = gauchito.selection(buf)
         return function()
             while true do
                 local key = coroutine.yield({ 'input' })
@@ -138,10 +138,10 @@ const EDITOR: &str = r#"
                 if key.code == 'esc' then
                     return
                 elseif key.code == 'char' then
-                    local _, edits = buf:apply({ gauchito.splice.new(head, head, key.ch) })
+                    local _, edits = buf:apply({ gauchito.splice(head, head, key.ch) })
                     sel:set({ { anchor = edits[1].new_to, head = edits[1].new_to } })
                 elseif key.code == 'backspace' then
-                    buf:apply({ gauchito.splice.new(buf:left(head), head, '') })
+                    buf:apply({ gauchito.splice(buf:left(head), head, '') })
                 elseif key.code == 'left' then
                     local p = buf:left(head)
                     sel:set({ { anchor = p, head = p } })

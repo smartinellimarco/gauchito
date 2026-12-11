@@ -54,7 +54,7 @@ local function trim()
         local text = buf:line(n)
         local trimmed = text:match('^(.-)%s*$')
         if #trimmed < #text then
-            splices[#splices + 1] = gauchito.splice.new(buf:bol(n) + #trimmed, buf:eol(n), '')
+            splices[#splices + 1] = gauchito.splice(buf:bol(n) + #trimmed, buf:eol(n), '')
         end
     end
     buf:apply(splices)

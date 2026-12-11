@@ -10,8 +10,8 @@ fn the_buffer_queries_read_lines_and_ends_the_way_the_motions_expect() {
     let seen = eval::<String>(
         &rt,
         r#"
-            local buf = gauchito.buf.new()
-            buf:apply({ gauchito.splice.new(0, 0, "uno\r\ndos\n") })
+            local buf = gauchito.buffer()
+            buf:apply({ gauchito.splice(0, 0, "uno\r\ndos\n") })
             return table.concat({
                 buf:line_count(),
                 buf:char(0), buf:char(3) == '\r' and 'cr' or '?', '[' .. buf:char(9) .. ']',
@@ -47,7 +47,7 @@ fn a_position_or_a_line_past_the_end_and_a_range_backwards_are_lua_errors() {
         ("sel:set({ { anchor = 0, head = 0 } }, 0)", "sel:set: primary 0 is not one of 1 ranges"),
     ];
 
-    eval::<()>(&rt, "buf = gauchito.buf.new('a\\nb') ns = gauchito.ns() sel = gauchito.selection.new(buf)");
+    eval::<()>(&rt, "buf = gauchito.buffer('a\\nb') ns = gauchito.namespace() sel = gauchito.selection(buf)");
 
     for (call, message) in cases {
         let error = rt.lua.load(call).set_environment(rt.env.clone()).exec().unwrap_err().to_string();
@@ -67,11 +67,11 @@ fn indent_comes_back_as_a_style_and_a_size() {
     let seen = eval::<String>(
         &rt,
         r#"
-            local buf = gauchito.buf.new()
-            buf:apply({ gauchito.splice.new(0, 0, "a\n  b\n    c\n") })
+            local buf = gauchito.buffer()
+            buf:apply({ gauchito.splice(0, 0, "a\n  b\n    c\n") })
             local spaces = buf:indent()
-            local tabs = gauchito.buf.new()
-            tabs:apply({ gauchito.splice.new(0, 0, "a\n\tb\n") })
+            local tabs = gauchito.buffer()
+            tabs:apply({ gauchito.splice(0, 0, "a\n\tb\n") })
             return spaces.style .. spaces.size .. '|' .. tabs:indent().style .. tostring(tabs:indent().size)
             "#,
     );
@@ -85,9 +85,9 @@ fn positions_inside_a_char_are_a_lua_error() {
         .lua
         .load(
             r#"
-                local buf = gauchito.buf.new()
-                buf:apply({ gauchito.splice.new(0, 0, "ñ") })
-                buf:apply({ gauchito.splice.new(1, 1, "x") })
+                local buf = gauchito.buffer()
+                buf:apply({ gauchito.splice(0, 0, "ñ") })
+                buf:apply({ gauchito.splice(1, 1, "x") })
                 "#,
         )
         .set_environment(rt.env.clone())
@@ -102,8 +102,8 @@ fn kernels_walk_multibyte_text_by_byte_offsets() {
     eval::<()>(
         &rt,
         r#"
-            local buf = gauchito.buf.new()
-            buf:apply({ gauchito.splice.new(0, 0, "ñandú añejo") })
+            local buf = gauchito.buffer()
+            buf:apply({ gauchito.splice(0, 0, "ñandú añejo") })
             assert(buf:char_class(0) == 'word')
             assert(buf:right(7) == 8)
             assert(buf:right(8) == 9)
@@ -120,8 +120,8 @@ fn col_of_and_byte_of_use_the_tab_width_they_are_given() {
     let seen = eval::<String>(
         &rt,
         r#"
-            local buf = gauchito.buf.new()
-            buf:apply({ gauchito.splice.new(0, 0, '\tb') })
+            local buf = gauchito.buffer()
+            buf:apply({ gauchito.splice(0, 0, '\tb') })
             local zero = pcall(function() return buf:col_of(1, 0) end)
             return buf:col_of(1, 4) .. ',' .. buf:byte_of(0, 2, 4) .. '|'
                 .. buf:col_of(1, 2) .. ',' .. buf:byte_of(0, 2, 2) .. '|' .. tostring(zero)
@@ -136,9 +136,9 @@ fn a_batch_speaks_about_the_text_before_it_in_any_order() {
     let text = eval::<String>(
         &rt,
         r#"
-            buf = gauchito.buf.new()
-            buf:apply({ gauchito.splice.new(0, 0, 'hola mundo') })
-            buf:apply({ gauchito.splice.new(2, 2, '!'), gauchito.splice.new(7, 7, '?') })
+            buf = gauchito.buffer()
+            buf:apply({ gauchito.splice(0, 0, 'hola mundo') })
+            buf:apply({ gauchito.splice(2, 2, '!'), gauchito.splice(7, 7, '?') })
             return buf:slice(0, buf:len())
             "#,
     );
@@ -151,10 +151,10 @@ fn a_batch_that_overlaps_is_a_lua_error_and_changes_nothing() {
     let message = eval::<String>(
         &rt,
         r#"
-            buf = gauchito.buf.new()
-            buf:apply({ gauchito.splice.new(0, 0, 'abc') })
+            buf = gauchito.buffer()
+            buf:apply({ gauchito.splice(0, 0, 'abc') })
             local ok, err = pcall(function()
-                buf:apply({ gauchito.splice.new(0, 2, 'x'), gauchito.splice.new(1, 3, 'y') })
+                buf:apply({ gauchito.splice(0, 2, 'x'), gauchito.splice(1, 3, 'y') })
             end)
             return tostring(err)
             "#,
@@ -169,7 +169,7 @@ fn the_version_only_compares_and_moves_once_per_batch() {
     let same = eval::<bool>(
         &rt,
         r#"
-            buf = gauchito.buf.new()
+            buf = gauchito.buffer()
             before = buf.version
             return before == buf.version
             "#,
@@ -178,7 +178,7 @@ fn the_version_only_compares_and_moves_once_per_batch() {
     let moved = eval::<bool>(
         &rt,
         r#"
-            buf:apply({ gauchito.splice.new(0, 0, 'a'), gauchito.splice.new(0, 0, 'b') })
+            buf:apply({ gauchito.splice(0, 0, 'a'), gauchito.splice(0, 0, 'b') })
             return before ~= buf.version
             "#,
     );
@@ -193,8 +193,8 @@ fn apply_answers_the_version_and_nothing_for_an_empty_batch() {
     assert!(eval::<bool>(
         &rt,
         r#"
-            buf = gauchito.buf.new('hola')
-            local v = buf:apply({ gauchito.splice.new(0, 0, 'x') })
+            buf = gauchito.buffer('hola')
+            local v = buf:apply({ gauchito.splice(0, 0, 'x') })
             return v == buf.version and buf:apply({}) == nil
             "#,
     ));
@@ -212,8 +212,8 @@ fn a_reload_through_replace_keeps_the_cursor_on_its_text() {
             r#"
                 return function()
                     local path = gauchito.argv[1]
-                    local buf = gauchito.buf.new((coroutine.yield({ 'read', path })))
-                    local sel = gauchito.selection.new(buf)
+                    local buf = gauchito.buffer((coroutine.yield({ 'read', path })))
+                    local sel = gauchito.selection(buf)
                     sel:set({ { anchor = 5, head = 5 } })
                     coroutine.yield({ 'input' })
                     local v, edits = buf:replace((coroutine.yield({ 'read', path })))
@@ -239,10 +239,10 @@ fn an_undo_brings_back_the_text_and_the_marks_it_cut() {
     let seen = eval::<String>(
         &rt,
         r#"
-            buf = gauchito.buf.new('hola mundo')
-            local ns = gauchito.ns()
+            buf = gauchito.buffer('hola mundo')
+            local ns = gauchito.namespace()
             local id = buf:mark(ns, { { from = 5, to = 10 } })[1]
-            local v = buf:apply({ gauchito.splice.new(4, 10, '') })
+            local v = buf:apply({ gauchito.splice(4, 10, '') })
             local cut = buf:marks(ns, { id })[1]
             local back = buf:undo({ v })
             local m = buf:marks(ns, { id })[1]
@@ -259,9 +259,9 @@ fn an_undo_leaves_what_someone_else_typed() {
     let text = eval::<String>(
         &rt,
         r#"
-            buf = gauchito.buf.new('hola mundo')
-            local v = buf:apply({ gauchito.splice.new(5, 5, 'XX') })
-            buf:apply({ gauchito.splice.new(6, 6, '!') })
+            buf = gauchito.buffer('hola mundo')
+            local v = buf:apply({ gauchito.splice(5, 5, 'XX') })
+            buf:apply({ gauchito.splice(6, 6, '!') })
             buf:undo({ v })
             return buf:slice(0, buf:len())
             "#,
@@ -275,7 +275,7 @@ fn a_reload_is_a_batch_an_undo_can_take_back() {
     let text = eval::<String>(
         &rt,
         r#"
-            buf = gauchito.buf.new('uno\n')
+            buf = gauchito.buffer('uno\n')
             buf:replace('uno\ndos\n')
             buf:undo({ buf.version })
             return buf:slice(0, buf:len())
@@ -290,9 +290,9 @@ fn map_follows_a_position_to_now() {
     let at = eval::<String>(
         &rt,
         r#"
-            buf = gauchito.buf.new('hola mundo')
+            buf = gauchito.buffer('hola mundo')
             local v = buf.version
-            buf:apply({ gauchito.splice.new(0, 0, 'ay ') })
+            buf:apply({ gauchito.splice(0, 0, 'ay ') })
             return buf:map(0, v, 'left') .. '|' .. buf:map(0, v, 'right') .. '|' .. buf:map(5, v, 'left')
             "#,
     );
@@ -305,8 +305,8 @@ fn a_version_of_another_buffer_is_refused() {
     let e = error(
         &rt,
         r#"
-            local a, b = gauchito.buf.new('hola'), gauchito.buf.new('chau')
-            local v = a:apply({ gauchito.splice.new(0, 0, 'x') })
+            local a, b = gauchito.buffer('hola'), gauchito.buffer('chau')
+            local v = a:apply({ gauchito.splice(0, 0, 'x') })
             b:undo({ v })
             "#,
     );
@@ -319,16 +319,16 @@ fn forget_drops_the_log_up_to_a_version() {
     let e = error(
         &rt,
         r#"
-            buf = gauchito.buf.new('hola')
-            local v = buf:apply({ gauchito.splice.new(0, 0, 'x') })
+            buf = gauchito.buffer('hola')
+            local v = buf:apply({ gauchito.splice(0, 0, 'x') })
             buf:forget(v)
             buf:undo({ v })
             "#,
     );
     assert!(e.contains("buf:undo: that version was forgotten"), "{e}");
-    let e = error(&rt, "local b = gauchito.buf.new('hola'); b:undo({ b.version })");
+    let e = error(&rt, "local b = gauchito.buffer('hola'); b:undo({ b.version })");
     assert!(e.contains("buf:undo: the version a buffer starts at has no batch"), "{e}");
-    let e = error(&rt, "local b = gauchito.buf.new('hola'); b:map(0, b.version, 'up')");
+    let e = error(&rt, "local b = gauchito.buffer('hola'); b:map(0, b.version, 'up')");
     assert!(e.contains("buf:map: gravity is 'left' or 'right', not 'up'"), "{e}");
 }
 
@@ -338,14 +338,14 @@ fn a_mark_follows_the_text_and_gives_its_data_back() {
     let seen = eval::<String>(
         &rt,
         r#"
-            local buf = gauchito.buf.new('hola mundo')
-            local ns = gauchito.ns()
+            local buf = gauchito.buffer('hola mundo')
+            local ns = gauchito.namespace()
             local ids = buf:mark(ns, {
                 { from = 5, to = 10, data = { severity = 'error', lines = { 1, 2 }, fixable = true } },
                 { from = 0, to = 4, gravity = { 'left', 'right' } },
             })
-            buf:apply({ gauchito.splice.new(0, 0, '¡') })
-            buf:apply({ gauchito.splice.new(6, 6, '!') })
+            buf:apply({ gauchito.splice(0, 0, '¡') })
+            buf:apply({ gauchito.splice(6, 6, '!') })
             local out = { #ids }
             for _, m in ipairs(buf:marks_in(ns, 0, buf:len())) do
                 table.insert(out, m.from .. '-' .. m.to)
@@ -362,7 +362,7 @@ fn a_mark_follows_the_text_and_gives_its_data_back() {
 #[test]
 fn a_mark_asked_the_wrong_way_is_a_lua_error_and_makes_nothing() {
     let (rt, _keys) = runtime(vec![]);
-    let setup = "local buf = gauchito.buf.new('hola') local ns = gauchito.ns() ";
+    let setup = "local buf = gauchito.buffer('hola') local ns = gauchito.namespace() ";
     let cases = [
         ("buf:mark(ns, { { from = 3, to = 1 } })", "from 3 is past to 1"),
         ("buf:mark(ns, { { from = 0, to = 9 } })", "not a char boundary"),
@@ -378,8 +378,8 @@ fn a_mark_asked_the_wrong_way_is_a_lua_error_and_makes_nothing() {
     let made = eval::<usize>(
         &rt,
         r#"
-            local buf = gauchito.buf.new('hola')
-            local ns = gauchito.ns()
+            local buf = gauchito.buffer('hola')
+            local ns = gauchito.namespace()
             pcall(buf.mark, buf, ns, { { from = 0, to = 1 }, { from = 2, to = 0 } })
             return #buf:marks_in(ns, 0, 4)
             "#,
@@ -393,8 +393,8 @@ fn unmark_takes_only_live_marks_of_its_namespace() {
     let err = error(
         &rt,
         r#"
-            local buf = gauchito.buf.new('hola')
-            local search, diagnostics = gauchito.ns(), gauchito.ns()
+            local buf = gauchito.buffer('hola')
+            local search, diagnostics = gauchito.namespace(), gauchito.namespace()
             local found = buf:mark(search, { { from = 0, to = 1 } })
             buf:mark(diagnostics, { { from = 1, to = 2 } })
             buf:unmark(diagnostics, found)
@@ -404,8 +404,8 @@ fn unmark_takes_only_live_marks_of_its_namespace() {
     let err = error(
         &rt,
         r#"
-            local buf = gauchito.buf.new('hola')
-            local ns = gauchito.ns()
+            local buf = gauchito.buffer('hola')
+            local ns = gauchito.namespace()
             local ids = buf:mark(ns, { { from = 0, to = 1 } })
             buf:clear(ns)
             buf:unmark(ns, ids)
@@ -420,11 +420,11 @@ fn a_namespace_the_collector_takes_takes_its_marks() {
     let seen = eval::<String>(
         &rt,
         r#"
-            local buf = gauchito.buf.new('hola')
-            local kept = gauchito.ns()
+            local buf = gauchito.buffer('hola')
+            local kept = gauchito.namespace()
             buf:mark(kept, { { from = 0, to = 1 } })
             do
-                local gone = gauchito.ns()
+                local gone = gauchito.namespace()
                 buf:mark(gone, { { from = 1, to = 2 }, { from = 2, to = 3 } })
             end
             collectgarbage('collect')
@@ -440,12 +440,12 @@ fn a_mark_whose_table_edits_the_buffer_is_read_before_the_buffer_is_taken() {
     let seen = eval::<String>(
         &rt,
         r#"
-            local buf = gauchito.buf.new('hola')
-            local ns = gauchito.ns()
+            local buf = gauchito.buffer('hola')
+            local ns = gauchito.namespace()
             local mark = setmetatable({ to = 1 }, {
                 __index = function(_, key)
                     if key == 'from' then
-                        buf:apply({ gauchito.splice.new(0, 0, 'ab') })
+                        buf:apply({ gauchito.splice(0, 0, 'ab') })
                         return 0
                     end
                 end,
@@ -464,8 +464,8 @@ fn a_finalizer_that_edits_the_buffer_runs_after_the_marks_are_read() {
     let seen = eval::<i64>(
         &rt,
         r#"
-            local buf = gauchito.buf.new('hola')
-            local ns = gauchito.ns()
+            local buf = gauchito.buffer('hola')
+            local ns = gauchito.namespace()
             local marks = {}
             for i = 1, 200 do marks[i] = { from = 0, to = 4, data = { n = i, s = string.rep('x', 64) } } end
             buf:mark(ns, marks)
@@ -473,7 +473,7 @@ fn a_finalizer_that_edits_the_buffer_runs_after_the_marks_are_read() {
             local edits = 0
             for _ = 1, 50 do
                 setmetatable({}, { __gc = function()
-                    buf:apply({ gauchito.splice.new(0, 0, '') })
+                    buf:apply({ gauchito.splice(0, 0, '') })
                     edits = edits + 1
                 end })
                 buf:marks_in(ns, 0, buf:len())
@@ -499,8 +499,8 @@ fn apply_undo_and_replace_answer_their_version_and_edits_and_nothing_changed_is_
                 return table.concat(out, ' ')
             end
 
-            local buf = gauchito.buf.new('abcdef')
-            local v, edits = buf:apply({ gauchito.splice.new(4, 5, 'XY'), gauchito.splice.new(1, 1, 'Z') })
+            local buf = gauchito.buffer('abcdef')
+            local v, edits = buf:apply({ gauchito.splice(4, 5, 'XY'), gauchito.splice(1, 1, 'Z') })
             local applied = show(v, edits)
             local undone = show(buf:undo({ v }))
             local empty = show(buf:apply({}))

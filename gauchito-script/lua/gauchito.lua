@@ -173,14 +173,12 @@ function gauchito.mouse(on) end
 -- text changes, and every position on the buffer follows the text through each change. See
 -- [Text](../../concepts/text/), [Edits](../../concepts/edits/) and [Undo](../../concepts/undo/).
 
-gauchito.buf = {}
-
 --- A buffer holding `bytes`, empty without them. Nothing is guessed: bytes that aren't UTF-8 are
 --- refused. A byte order mark stays, as the first char.
 ---@param bytes? string
 ---@return gauchito.Buffer?
 ---@return string? err # `not utf-8`
-function gauchito.buf.new(bytes) end
+function gauchito.buffer(bytes) end
 
 --- Text, the positions that live on it, and a version. A buffer has no path: the config tracks
 --- which file it came from.
@@ -203,18 +201,17 @@ local buf = {}
 --- text never crosses into Lua.
 ---@alias gauchito.Text string | gauchito.Buffer | { [1]: gauchito.Buffer, [2]?: integer, [3]?: integer }
 
-gauchito.splice = {}
-
---- Positions are checked when the splice is applied.
+--- A splice that replaces the bytes from `from` to `to` with `text`. An insert has `from == to`, a
+--- delete has `text == ''`. The positions are checked when the splice is applied.
 ---
---- Errors: `splice.new: p (N) must be <= q (M)`.
----@param p integer
----@param q integer
+--- Errors: `splice: from N is past to M`.
+---@param from integer
+---@param to integer
 ---@param text string
 ---@return gauchito.Splice
-function gauchito.splice.new(p, q, text) end
+function gauchito.splice(from, to, text) end
 
---- Replace bytes `p` to `q` with `text`. An insert has `p == q`, a delete has `text == ''`.
+--- One replacement for `buf:apply`, made with `gauchito.splice`. Opaque.
 ---@class gauchito.Splice
 
 --- The only way the text changes. Every offset in `splices` speaks about the text before the batch,
@@ -233,7 +230,7 @@ function gauchito.splice.new(p, q, text) end
 ---
 --- ```lua
 --- local head = sel.ranges[sel.primary].head
---- local _, edits = buf:apply({ gauchito.splice.new(head, head, 'x') })
+--- local _, edits = buf:apply({ gauchito.splice(head, head, 'x') })
 --- sel:set({ { anchor = edits[1].new_to, head = edits[1].new_to } })
 --- ```
 ---@param splices gauchito.Splice[]
@@ -280,7 +277,7 @@ function buf:undo(versions) end
 ---
 --- ```lua
 --- local v = buf.version
---- buf:apply({ gauchito.splice.new(0, 0, '¡') })
+--- buf:apply({ gauchito.splice(0, 0, '¡') })
 --- buf:map(10, v, 'right') -- 12
 --- ```
 ---@param pos integer
@@ -426,12 +423,10 @@ function buf:indent() end
 -- A selection is one author's ranges on a buffer, a window's or a user's. Its ranges follow every
 -- edit, as any position does. See [Selections](../../concepts/selections/).
 
-gauchito.selection = {}
-
 --- A new author on `buf`, with one cursor at 0.
 ---@param buf gauchito.Buffer
 ---@return gauchito.Selection
-function gauchito.selection.new(buf) end
+function gauchito.selection(buf) end
 
 --- The ranges of one window or user over one buffer. The ranges are live: every edit moves them, by
 --- the rule in `buf:apply`.
@@ -442,9 +437,9 @@ function gauchito.selection.new(buf) end
 --- range grows to cover every grapheme it touches.
 ---
 --- ```lua
---- local sel = gauchito.selection.new(buf)
+--- local sel = gauchito.selection(buf)
 --- sel:set({ { anchor = 0, head = 0 }, { anchor = 6, head = 6 } })
---- local _, edits = buf:apply({ gauchito.splice.new(0, 0, 'x'), gauchito.splice.new(6, 6, 'x') })
+--- local _, edits = buf:apply({ gauchito.splice(0, 0, 'x'), gauchito.splice(6, 6, 'x') })
 --- -- both cursors stay before their x: 0 and 7
 --- sel:set({ { anchor = edits[1].new_to, head = edits[1].new_to }, { anchor = edits[2].new_to, head = edits[2].new_to } })
 --- -- now after it: 1 and 8
@@ -475,9 +470,9 @@ function sel:set(ranges, primary) end
 
 --- A new namespace for marks.
 ---@return gauchito.Namespace
-function gauchito.ns() end
+function gauchito.namespace() end
 
---- Who a set of marks belongs to, from `gauchito.ns()`. Once nothing holds it, its marks go from
+--- Who a set of marks belongs to, from `gauchito.namespace()`. Once nothing holds it, its marks go from
 --- every buffer, since nobody can read them any more.
 ---@class gauchito.Namespace
 
@@ -508,7 +503,7 @@ function gauchito.ns() end
 --- those, not a ...`.
 ---
 --- ```lua
---- local diagnostics = gauchito.ns()
+--- local diagnostics = gauchito.namespace()
 --- buf:mark(diagnostics, { { from = 10, to = 15, data = { severity = 'error', message = 'x is nil' } } })
 --- ```
 ---@param ns gauchito.Namespace
@@ -687,9 +682,9 @@ function gauchito.width(text) end
 
 --- A new channel, for one coroutine to wait on what others send it.
 ---@return gauchito.Channel
-function gauchito.chan() end
+function gauchito.channel() end
 
---- A queue between coroutines, made with `gauchito.chan()`. Opaque.
+--- A queue between coroutines, made with `gauchito.channel()`. Opaque.
 ---@class gauchito.Channel
 
 --- Sends `value`, any Lua value but nil, to a channel, and answers true at once: a channel holds
@@ -709,7 +704,7 @@ function gauchito.chan() end
 --- Errors: `recv: another coroutine is reading`.
 ---
 --- ```lua
---- local answers = gauchito.chan()
+--- local answers = gauchito.channel()
 --- coroutine.yield(coroutine.create(function()
 ---     coroutine.yield({ 'send', answers, { ok = true } })
 --- end))
@@ -736,7 +731,7 @@ function gauchito.chan() end
 ---@class gauchito.Stamp
 
 --- Answers the file's bytes and its stamp. The bytes are as they are on disk; whether they are text
---- is `gauchito.buf.new`'s call.
+--- is `gauchito.buffer`'s call.
 ---
 --- Fails with `missing`, `is not a file`, or the system's message. Reads and writes of one folder
 --- take its lock one at a time, so a read never sees a write halfway. Two coroutines that ask at
@@ -1050,13 +1045,11 @@ gauchito.stdio = nil
 ---@field exclude? string[]
 ---@field skip_binary? boolean
 
-gauchito.matcher = {}
-
 --- `paths` scores the way a file picker wants: a match right after a `/` counts more.
 ---@param items string[]
 ---@param opts? { paths?: boolean }
 ---@return gauchito.Matcher
-function gauchito.matcher.new(items, opts) end
+function gauchito.matcher(items, opts) end
 
 --- A list of strings kept in the host for `match`, so a big one crosses into Rust once.
 ---@class gauchito.Matcher
@@ -1065,7 +1058,7 @@ function gauchito.matcher.new(items, opts) end
 --- Answers the best `n` items of `matcher` for `query`, best first, and how many match at all. The
 --- query is fzf's: words match in any order, `'exact`, `^prefix`, `suffix$`, `!not`, and smart
 --- case. An empty query keeps the items in order. Each hit is `{ index, positions }`: where the
---- item is in the list given to `gauchito.matcher.new`, and the byte where each matched grapheme
+--- item is in the list given to `gauchito.matcher`, and the byte where each matched grapheme
 --- starts, from 0.
 ---
 --- ```lua

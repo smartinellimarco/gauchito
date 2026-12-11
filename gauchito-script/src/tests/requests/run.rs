@@ -40,7 +40,7 @@ fn run_starts_in_the_directory_it_is_given() {
 
 #[test]
 fn run_takes_a_range_of_a_buffer_as_its_input() {
-    let request = "{ 'run', 'cat', input = { gauchito.buf.new('uno dos tres'), 4, 7 } }";
+    let request = "{ 'run', 'cat', input = { gauchito.buffer('uno dos tres'), 4, 7 } }";
     assert_eq!(ran(&format!("(function() return {request} end)()")), "0|dos|");
 }
 

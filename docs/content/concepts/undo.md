@@ -9,8 +9,8 @@ Every batch you apply keeps its [version](@/concepts/edits.md#versions), the one
 Undoing is naming batches and asking the buffer to take them out:
 
 ```lua,check
-local buf = gauchito.buf.new('hola')
-local v = buf:apply({ gauchito.splice.new(4, 4, ' mundo') })
+local buf = gauchito.buffer('hola')
+local v = buf:apply({ gauchito.splice(4, 4, ' mundo') })
 assert(buf:slice(0, buf:len()) == 'hola mundo')
 
 buf:undo({ v })
@@ -25,8 +25,8 @@ text as it is now, in one batch.
 Undoing is a batch like any other, with its own version. Redo is undoing the undo:
 
 ```lua,check
-local buf = gauchito.buf.new('hola')
-local v = buf:apply({ gauchito.splice.new(4, 4, ' mundo') })
+local buf = gauchito.buffer('hola')
+local v = buf:apply({ gauchito.splice(4, 4, ' mundo') })
 local undone = buf:undo({ v })
 assert(buf:slice(0, buf:len()) == 'hola')
 
@@ -40,9 +40,9 @@ Undo takes out only the batches you name. If the text changed after them, by a l
 yours, a reload, or another user, those changes stay:
 
 ```lua,check
-local buf = gauchito.buf.new('abc')
-local v = buf:apply({ gauchito.splice.new(1, 1, 'XY') })   -- 'aXYbc'
-buf:apply({ gauchito.splice.new(0, 0, '!!') })             -- someone else's edit
+local buf = gauchito.buffer('abc')
+local v = buf:apply({ gauchito.splice(1, 1, 'XY') })   -- 'aXYbc'
+buf:apply({ gauchito.splice(0, 0, '!!') })             -- someone else's edit
 buf:undo({ v })
 assert(buf:slice(0, buf:len()) == '!!abc')                 -- only XY is gone
 ```

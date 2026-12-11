@@ -676,12 +676,12 @@ const DRIVER: &str = r#"
     return function()
         local path = gauchito.argv[1]
         local bytes, stamp = coroutine.yield({ 'read', path })
-        buf = gauchito.buf.new(bytes)
+        buf = gauchito.buffer(bytes)
         file = { stamp = stamp, saved = buf.version }
         while cmd ~= 'quit' do
             while not cmd do coroutine.yield({ 'sleep', 1 }) end
             if cmd == 'edit' then
-                buf:apply({ gauchito.splice.new(0, buf:len(), string.rep('x', size) .. '\n') })
+                buf:apply({ gauchito.splice(0, buf:len(), string.rep('x', size) .. '\n') })
             elseif cmd == 'save' then
                 local version = buf.version
                 local written, err = coroutine.yield({ 'write', path, buf:slice(0, buf:len()),

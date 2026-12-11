@@ -11,7 +11,7 @@ With several ranges in the selection, an edit is one splice per range, all in on
 local function insert(text)
     local splices = {}
     for _, r in ipairs(sel.ranges) do
-        splices[#splices + 1] = gauchito.splice.new(r.head, r.head, text)
+        splices[#splices + 1] = gauchito.splice(r.head, r.head, text)
     end
     local _, edits = buf:apply(splices)
     local ranges = {}
@@ -29,7 +29,7 @@ local function backspace()
         -- nothing selected: delete the char before
         if from == to and from > 0 then from = buf:left(to) end
         from = math.max(from, last)
-        splices[#splices + 1] = gauchito.splice.new(from, to, '')
+        splices[#splices + 1] = gauchito.splice(from, to, '')
         last = to
     end
     buf:apply(splices)

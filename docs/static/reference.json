@@ -44,9 +44,9 @@
       },
       {
         "fields": [],
-        "id": "gauchito-chan",
+        "id": "gauchito-channel",
         "kind": "function",
-        "name": "gauchito.chan",
+        "name": "gauchito.channel",
         "params": [],
         "prose": "A new channel, for one coroutine to wait on what others send it.\n",
         "returns": [
@@ -75,7 +75,7 @@
         "kind": "type",
         "name": "Channel",
         "params": [],
-        "prose": "A queue between coroutines, made with [`gauchito.chan()`](../background-work/#gauchito-chan). Opaque.\n",
+        "prose": "A queue between coroutines, made with [`gauchito.channel()`](../background-work/#gauchito-channel). Opaque.\n",
         "returns": [],
         "type": null
       },
@@ -138,7 +138,7 @@
             ]
           }
         ],
-        "prose": "Answers the oldest value sent to a channel, waiting for one if there is none. Answers nil once\nthe channel is closed and empty. Only one coroutine at a time can wait on a channel; a cancelled\none leaves the next value for whoever reads after it.\n\nErrors: `recv: another coroutine is reading`.\n\n```lua\nlocal answers = gauchito.chan()\ncoroutine.yield(coroutine.create(function()\n    coroutine.yield({ 'send', answers, { ok = true } })\nend))\nlocal answer = coroutine.yield({ 'recv', answers })\n```\n",
+        "prose": "Answers the oldest value sent to a channel, waiting for one if there is none. Answers nil once\nthe channel is closed and empty. Only one coroutine at a time can wait on a channel; a cancelled\none leaves the next value for whoever reads after it.\n\nErrors: `recv: another coroutine is reading`.\n\n```lua\nlocal answers = gauchito.channel()\ncoroutine.yield(coroutine.create(function()\n    coroutine.yield({ 'send', answers, { ok = true } })\nend))\nlocal answer = coroutine.yield({ 'recv', answers })\n```\n",
         "returns": [],
         "type": null
       },
@@ -176,9 +176,9 @@
     "items": [
       {
         "fields": [],
-        "id": "gauchito-buf-new",
+        "id": "gauchito-buffer",
         "kind": "function",
-        "name": "gauchito.buf.new",
+        "name": "gauchito.buffer",
         "params": [
           {
             "desc": "",
@@ -296,13 +296,13 @@
       },
       {
         "fields": [],
-        "id": "gauchito-splice-new",
+        "id": "gauchito-splice",
         "kind": "function",
-        "name": "gauchito.splice.new",
+        "name": "gauchito.splice",
         "params": [
           {
             "desc": "",
-            "name": "p",
+            "name": "from",
             "type": [
               {
                 "text": "integer"
@@ -311,7 +311,7 @@
           },
           {
             "desc": "",
-            "name": "q",
+            "name": "to",
             "type": [
               {
                 "text": "integer"
@@ -328,7 +328,7 @@
             ]
           }
         ],
-        "prose": "Positions are checked when the splice is applied.\n\nErrors: `splice.new: p (N) must be <= q (M)`.\n",
+        "prose": "A splice that replaces the bytes from `from` to `to` with `text`. An insert has `from == to`, a\ndelete has `text == ''`. The positions are checked when the splice is applied.\n\nErrors: `splice: from N is past to M`.\n",
         "returns": [
           {
             "desc": "",
@@ -355,7 +355,7 @@
         "kind": "type",
         "name": "Splice",
         "params": [],
-        "prose": "Replace bytes `p` to `q` with `text`. An insert has `p == q`, a delete has `text == ''`.\n",
+        "prose": "One replacement for [`buf:apply`](../buffers/#buf-apply), made with [`gauchito.splice`](../buffers/#gauchito-splice). Opaque.\n",
         "returns": [],
         "type": null
       },
@@ -382,7 +382,7 @@
             ]
           }
         ],
-        "prose": "The only way the text changes. Every offset in `splices` speaks about the text before the batch,\nso the order of the list doesn't matter. Splices that overlap are an error, and so are offsets\ninside a char.\n\nEvery position on the buffer holds on to a byte: a left one to the byte before it, a right one\nto the byte after it, and a cursor as a left one. Text put in exactly at a position goes after a\nleft one and before a right one, so a cursor stays before what was typed at it until [`sel:set`](../selections/#sel-set)\nmoves it. A position whose byte is deleted sits where that byte was, until an undo brings it\nback.\n\nThe version moves once, unless `splices` is empty. `undo` and `map` take versions.\n\nErrors: `buf:apply: the splices of a batch overlap`.\n\n```lua\nlocal head = sel.ranges[sel.primary].head\nlocal _, edits = buf:apply({ gauchito.splice.new(head, head, 'x') })\nsel:set({ { anchor = edits[1].new_to, head = edits[1].new_to } })\n```\n",
+        "prose": "The only way the text changes. Every offset in `splices` speaks about the text before the batch,\nso the order of the list doesn't matter. Splices that overlap are an error, and so are offsets\ninside a char.\n\nEvery position on the buffer holds on to a byte: a left one to the byte before it, a right one\nto the byte after it, and a cursor as a left one. Text put in exactly at a position goes after a\nleft one and before a right one, so a cursor stays before what was typed at it until [`sel:set`](../selections/#sel-set)\nmoves it. A position whose byte is deleted sits where that byte was, until an undo brings it\nback.\n\nThe version moves once, unless `splices` is empty. `undo` and `map` take versions.\n\nErrors: `buf:apply: the splices of a batch overlap`.\n\n```lua\nlocal head = sel.ranges[sel.primary].head\nlocal _, edits = buf:apply({ gauchito.splice(head, head, 'x') })\nsel:set({ { anchor = edits[1].new_to, head = edits[1].new_to } })\n```\n",
         "returns": [
           {
             "desc": "nil when `splices` is empty",
@@ -558,7 +558,7 @@
             ]
           }
         ],
-        "prose": "Where `pos` at version `v` is now, moved by every batch since. `gravity` says where it goes when\ntext came in exactly at it: `'left'` before the text, `'right'` after it. The text of `v` is gone,\nso `pos` is checked by where it lands: one that was inside a char still is, and is an error; one\npast the end of that text lands at the end of this one.\n\nErrors: `buf:map: gravity is 'left' or 'right', not '...'`; `buf:map: a version of another\nbuffer`; `buf:map: that version was forgotten`.\n\n```lua\nlocal v = buf.version\nbuf:apply({ gauchito.splice.new(0, 0, '¡') })\nbuf:map(10, v, 'right') -- 12\n```\n",
+        "prose": "Where `pos` at version `v` is now, moved by every batch since. `gravity` says where it goes when\ntext came in exactly at it: `'left'` before the text, `'right'` after it. The text of `v` is gone,\nso `pos` is checked by where it lands: one that was inside a char still is, and is an error; one\npast the end of that text lands at the end of this one.\n\nErrors: `buf:map: gravity is 'left' or 'right', not '...'`; `buf:map: a version of another\nbuffer`; `buf:map: that version was forgotten`.\n\n```lua\nlocal v = buf.version\nbuf:apply({ gauchito.splice(0, 0, '¡') })\nbuf:map(10, v, 'right') -- 12\n```\n",
         "returns": [
           {
             "desc": "",
@@ -2094,7 +2094,7 @@
             ]
           }
         ],
-        "prose": "Answers the file's bytes and its stamp. The bytes are as they are on disk; whether they are text\nis [`gauchito.buf.new`](../buffers/#gauchito-buf-new)'s call.\n\nFails with `missing`, `is not a file`, or the system's message. Reads and writes of one folder\ntake its lock one at a time, so a read never sees a write halfway. Two coroutines that ask at\nonce are answered in any order; to keep an order, ask from one coroutine.\n\nWith `buffer = true` it answers a buffer made from the bytes instead, and fails with `not utf-8`\ntoo, so opening a file never copies its text into Lua.\n\n```lua\nlocal bytes, stamp = coroutine.yield({ 'read', path })\nif not bytes and stamp ~= 'missing' then error(stamp) end\n```\n",
+        "prose": "Answers the file's bytes and its stamp. The bytes are as they are on disk; whether they are text\nis [`gauchito.buffer`](../buffers/#gauchito-buffer)'s call.\n\nFails with `missing`, `is not a file`, or the system's message. Reads and writes of one folder\ntake its lock one at a time, so a read never sees a write halfway. Two coroutines that ask at\nonce are answered in any order; to keep an order, ask from one coroutine.\n\nWith `buffer = true` it answers a buffer made from the bytes instead, and fails with `not utf-8`\ntoo, so opening a file never copies its text into Lua.\n\n```lua\nlocal bytes, stamp = coroutine.yield({ 'read', path })\nif not bytes and stamp ~= 'missing' then error(stamp) end\n```\n",
         "returns": [],
         "type": null
       },
@@ -2916,9 +2916,9 @@
     "items": [
       {
         "fields": [],
-        "id": "gauchito-ns",
+        "id": "gauchito-namespace",
         "kind": "function",
-        "name": "gauchito.ns",
+        "name": "gauchito.namespace",
         "params": [],
         "prose": "A new namespace for marks.\n",
         "returns": [
@@ -2947,7 +2947,7 @@
         "kind": "type",
         "name": "Namespace",
         "params": [],
-        "prose": "Who a set of marks belongs to, from [`gauchito.ns()`](../marks/#gauchito-ns). Once nothing holds it, its marks go from\nevery buffer, since nobody can read them any more.\n",
+        "prose": "Who a set of marks belongs to, from [`gauchito.namespace()`](../marks/#gauchito-namespace). Once nothing holds it, its marks go from\nevery buffer, since nobody can read them any more.\n",
         "returns": [],
         "type": null
       },
@@ -3084,7 +3084,7 @@
             ]
           }
         ],
-        "prose": "Ranges that follow the text, each with data the host never looks at. All or none: a mark asked\nthe wrong way makes none. An emptied mark stays, with nothing between its ends, and one that\ndoesn't grow stays empty where its end is when text is typed into it.\n\nErrors: `buf:mark: from N is past to M`; `buf:mark: unknown gravity ..., 'left' or 'right'`;\n`buf:mark: data holds itself`; `buf:mark: data is booleans, numbers, strings and tables of\nthose, not a ...`.\n\n```lua\nlocal diagnostics = gauchito.ns()\nbuf:mark(diagnostics, { { from = 10, to = 15, data = { severity = 'error', message = 'x is nil' } } })\n```\n",
+        "prose": "Ranges that follow the text, each with data the host never looks at. All or none: a mark asked\nthe wrong way makes none. An emptied mark stays, with nothing between its ends, and one that\ndoesn't grow stays empty where its end is when text is typed into it.\n\nErrors: `buf:mark: from N is past to M`; `buf:mark: unknown gravity ..., 'left' or 'right'`;\n`buf:mark: data holds itself`; `buf:mark: data is booleans, numbers, strings and tables of\nthose, not a ...`.\n\n```lua\nlocal diagnostics = gauchito.namespace()\nbuf:mark(diagnostics, { { from = 10, to = 15, data = { severity = 'error', message = 'x is nil' } } })\n```\n",
         "returns": [
           {
             "desc": "in the order of `marks`",
@@ -4046,9 +4046,9 @@
       },
       {
         "fields": [],
-        "id": "gauchito-matcher-new",
+        "id": "gauchito-matcher",
         "kind": "function",
-        "name": "gauchito.matcher.new",
+        "name": "gauchito.matcher",
         "params": [
           {
             "desc": "",
@@ -4151,7 +4151,7 @@
             ]
           }
         ],
-        "prose": "Answers the best `n` items of `matcher` for `query`, best first, and how many match at all. The\nquery is fzf's: words match in any order, `'exact`, `^prefix`, `suffix$`, `!not`, and smart\ncase. An empty query keeps the items in order. Each hit is `{ index, positions }`: where the\nitem is in the list given to [`gauchito.matcher.new`](../search/#gauchito-matcher-new), and the byte where each matched grapheme\nstarts, from 0.\n\n```lua\nlocal hits, total = coroutine.yield({ 'match', files, query, 50 })\n```\n",
+        "prose": "Answers the best `n` items of `matcher` for `query`, best first, and how many match at all. The\nquery is fzf's: words match in any order, `'exact`, `^prefix`, `suffix$`, `!not`, and smart\ncase. An empty query keeps the items in order. Each hit is `{ index, positions }`: where the\nitem is in the list given to [`gauchito.matcher`](../search/#gauchito-matcher), and the byte where each matched grapheme\nstarts, from 0.\n\n```lua\nlocal hits, total = coroutine.yield({ 'match', files, query, 50 })\n```\n",
         "returns": [],
         "type": null
       }
@@ -4162,9 +4162,9 @@
     "items": [
       {
         "fields": [],
-        "id": "gauchito-selection-new",
+        "id": "gauchito-selection",
         "kind": "function",
-        "name": "gauchito.selection.new",
+        "name": "gauchito.selection",
         "params": [
           {
             "desc": "",
@@ -4252,7 +4252,7 @@
         "kind": "type",
         "name": "Selection",
         "params": [],
-        "prose": "The ranges of one window or user over one buffer. The ranges are live: every edit moves them, by\nthe rule in [`buf:apply`](../buffers/#buf-apply).\n\nReading `ranges` gives them as they are now, as plain numbers: whole graphemes, sorted, with\nranges that overlap merged into one, as Helix does. Two that only touch stay apart, and two that\nstart at the same place are one. A cursor inside a grapheme reads as the start of it, and a\nrange grows to cover every grapheme it touches.\n\n```lua\nlocal sel = gauchito.selection.new(buf)\nsel:set({ { anchor = 0, head = 0 }, { anchor = 6, head = 6 } })\nlocal _, edits = buf:apply({ gauchito.splice.new(0, 0, 'x'), gauchito.splice.new(6, 6, 'x') })\n-- both cursors stay before their x: 0 and 7\nsel:set({ { anchor = edits[1].new_to, head = edits[1].new_to }, { anchor = edits[2].new_to, head = edits[2].new_to } })\n-- now after it: 1 and 8\n```\n",
+        "prose": "The ranges of one window or user over one buffer. The ranges are live: every edit moves them, by\nthe rule in [`buf:apply`](../buffers/#buf-apply).\n\nReading `ranges` gives them as they are now, as plain numbers: whole graphemes, sorted, with\nranges that overlap merged into one, as Helix does. Two that only touch stay apart, and two that\nstart at the same place are one. A cursor inside a grapheme reads as the start of it, and a\nrange grows to cover every grapheme it touches.\n\n```lua\nlocal sel = gauchito.selection(buf)\nsel:set({ { anchor = 0, head = 0 }, { anchor = 6, head = 6 } })\nlocal _, edits = buf:apply({ gauchito.splice(0, 0, 'x'), gauchito.splice(6, 6, 'x') })\n-- both cursors stay before their x: 0 and 7\nsel:set({ { anchor = edits[1].new_to, head = edits[1].new_to }, { anchor = edits[2].new_to, head = edits[2].new_to } })\n-- now after it: 1 and 8\n```\n",
         "returns": [],
         "type": null
       },

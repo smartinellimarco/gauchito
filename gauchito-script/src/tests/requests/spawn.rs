@@ -54,7 +54,7 @@ fn recv_is_nil_once_the_program_ends_and_what_came_half_is_lost() {
 fn send_takes_a_range_of_a_buffer() {
     let seen = answered(
         "local cat = coroutine.yield({ 'spawn', 'cat' })
-         coroutine.yield({ 'send', cat, { gauchito.buf.new('uno dos tres'), 4, 7 } })
+         coroutine.yield({ 'send', cat, { gauchito.buffer('uno dos tres'), 4, 7 } })
          seen = coroutine.yield({ 'recv', cat, n = 3 })",
     );
 

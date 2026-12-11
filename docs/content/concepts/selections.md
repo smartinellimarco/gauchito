@@ -27,8 +27,8 @@ with several it is multiple cursors. One of them is the **primary**, the one the
 when it scrolls or reports a line number.
 
 ```lua,check
-local buf = gauchito.buf.new('hola mundo')
-local sel = gauchito.selection.new(buf)    -- one empty range at 0
+local buf = gauchito.buffer('hola mundo')
+local sel = gauchito.selection(buf)    -- one empty range at 0
 local r = sel.ranges[sel.primary]
 assert(r.anchor == 0 and r.head == 0)
 ```
@@ -59,7 +59,7 @@ Reading `sel.ranges` gives a normalized list:
 - `sel.primary` still points at the same range, or at the one it was merged into.
 
 ```lua,check
-local sel = gauchito.selection.new(gauchito.buf.new('hola mundo'))
+local sel = gauchito.selection(gauchito.buffer('hola mundo'))
 sel:set({ { anchor = 5, head = 6 }, { anchor = 0, head = 3 }, { anchor = 2, head = 5 } }, 3)
 
 local r = sel.ranges
@@ -79,13 +79,13 @@ every cursor there stays before the new text. Where the cursor that typed it goe
 choice: it reads where the text went in from the edits and sets its selection.
 
 ```lua,check
-local buf = gauchito.buf.new('hola mundo')
-local mine = gauchito.selection.new(buf)
-local theirs = gauchito.selection.new(buf)
+local buf = gauchito.buffer('hola mundo')
+local mine = gauchito.selection(buf)
+local theirs = gauchito.selection(buf)
 mine:set({ { anchor = 5, head = 5 } })
 theirs:set({ { anchor = 5, head = 5 } })
 
-local _, edits = buf:apply({ gauchito.splice.new(5, 5, 'XY') })
+local _, edits = buf:apply({ gauchito.splice(5, 5, 'XY') })
 assert(mine.ranges[1].head == 5)     -- nobody moved
 mine:set({ { anchor = edits[1].new_to, head = edits[1].new_to } })
 assert(mine.ranges[1].head == 7)     -- my cursor is past what I typed

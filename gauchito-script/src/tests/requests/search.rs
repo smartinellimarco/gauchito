@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn search_answers_the_spans_of_each_match_in_a_range() {
     let seen = answered(
-        "local buf = gauchito.buf.new('año uno año dos')
+        "local buf = gauchito.buffer('año uno año dos')
          local all = coroutine.yield({ 'search', buf, 'a\\\\w+' })
          local some = coroutine.yield({ 'search', buf, '\\\\w+', 5, 12 })
          local none, err = coroutine.yield({ 'search', buf, '(' })
@@ -18,7 +18,7 @@ fn a_search_from_inside_a_char_is_an_error() {
     run(async {
         let (rt, _keys) = runtime(vec![]);
         let source = "return function()
-            coroutine.yield({ 'search', gauchito.buf.new('ñ'), 'x', 1 })
+            coroutine.yield({ 'search', gauchito.buffer('ñ'), 'x', 1 })
         end";
         boot(&rt, source).unwrap();
         until_done(&rt).await;

@@ -52,7 +52,7 @@ fn a_file_read_into_a_buffer_keeps_every_byte() {
             r#"
                 return function()
                     local bytes, stamp = coroutine.yield({ 'read', gauchito.argv[1] })
-                    local buf = gauchito.buf.new(bytes)
+                    local buf = gauchito.buffer(bytes)
                     seen = { buf:slice(0, buf:len()), buf:line_ending(),
                              tostring(buf:ends_with_newline()), tostring(stamp == stamp) }
                     indent = buf:indent()
@@ -75,13 +75,13 @@ fn a_buffer_goes_to_disk_and_comes_back_without_crossing_into_lua() {
         let (rt, _keys) = runtime(vec![dir.display().to_string()]);
         let source = "return function()
             local dir = gauchito.argv[1]
-            local buf = gauchito.buf.new(string.rep('año ', 5000))
+            local buf = gauchito.buffer(string.rep('año ', 5000))
             local stamp = coroutine.yield({ 'write', dir .. '/a.txt', buf, expected = false })
             coroutine.yield({ 'write', dir .. '/b.txt', { buf, 5, 10 }, expected = false })
             local back, again = coroutine.yield({ 'read', dir .. '/a.txt', buffer = true })
             local part = coroutine.yield({ 'read', dir .. '/b.txt', buffer = true })
             local none, err = coroutine.yield({ 'read', dir .. '/latin1.txt', buffer = true })
-            local other = gauchito.buf.new('x')
+            local other = gauchito.buffer('x')
             other:replace(part)
             seen = tostring(back:len() == buf:len() and again == stamp) .. ' '
                 .. part:slice(0, part:len()) .. ' ' .. other:slice(0, other:len()) .. ' '

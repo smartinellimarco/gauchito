@@ -284,7 +284,7 @@ do
         if not self.open then self.open = { before = self.sel.ranges, primary = self.sel.primary, versions = {} } end
         local splices = {}
         for i, c in ipairs(changes) do
-            splices[i] = gauchito.splice.new(c[1], c[2], c[3])
+            splices[i] = gauchito.splice(c[1], c[2], c[3])
         end
         local before, primary, v0 = by and by.ranges, by and by.primary, self.buf.version
         table.insert(self.open.versions, (self.buf:apply(splices)))
@@ -344,7 +344,7 @@ do
             buf = buf,
             size = opts.size,
             tab_width = opts.tab_width,
-            ns = gauchito.ns(),
+            ns = gauchito.namespace(),
         }, View):set_top(0)
     end
 
@@ -390,7 +390,7 @@ do
         local buf, stamp = coroutine.yield({ 'read', path, buffer = true })
         if not buf then
             if stamp ~= 'missing' then return nil, stamp end
-            buf, stamp = gauchito.buf.new(), false
+            buf, stamp = gauchito.buffer(), false
         end
         return setmetatable({ path = path, buf = buf, stamp = stamp, saved = buf.version }, File)
     end
@@ -464,7 +464,7 @@ local function selected() return from(doc.sel.ranges[doc.sel.primary]) ~= to(doc
 -- Documents
 
 local function new_doc(file)
-    local d = { file = file, buf = file.buf, sel = gauchito.selection.new(file.buf), left = 0 }
+    local d = { file = file, buf = file.buf, sel = gauchito.selection(file.buf), left = 0 }
     d.history = History.new(d.buf, d.sel)
     d.view = View.new(d.buf, { size = screen, tab_width = TABSIZE })
     return d
@@ -1249,7 +1249,7 @@ commands = {
     FindPrevious = function() find_next(-1) end,
     ToggleRuler = function() ruler = not ruler end,
     AddTab = function()
-        table.insert(docs, new_doc(File.new(gauchito.buf.new())))
+        table.insert(docs, new_doc(File.new(gauchito.buffer())))
         doc = docs[#docs]
     end,
     PreviousTab = function()
@@ -1431,7 +1431,7 @@ return function()
             message = err
         end
     end
-    if #docs == 0 then table.insert(docs, new_doc(File.new(gauchito.buf.new()))) end
+    if #docs == 0 then table.insert(docs, new_doc(File.new(gauchito.buffer()))) end
     doc = docs[1]
     gauchito.mouse(true)
     while not quit do

@@ -12,7 +12,7 @@ local picker
 
 local function pick_file()
     local files = coroutine.yield({ 'walk', gauchito.cwd, ignore = true, exclude = { '.git' } })
-    local matcher = gauchito.matcher.new(files, { paths = true })
+    local matcher = gauchito.matcher(files, { paths = true })
     picker = { files = files, query = '', selected = 1 }
     picker.hits = coroutine.yield({ 'match', matcher, '', 50 })
     while true do

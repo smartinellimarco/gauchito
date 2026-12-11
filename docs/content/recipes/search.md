@@ -29,7 +29,7 @@ end
 The matches go into marks, so they follow the text while the user keeps typing:
 
 ```lua,check
-local matches = gauchito.ns()
+local matches = gauchito.namespace()
 
 local function highlight(pattern)
     local v = buf.version

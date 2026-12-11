@@ -56,7 +56,7 @@ itself, since nothing tells the main loop.
 coroutine waits on it with `recv`, and any other `send`s to it.
 
 ```lua
-local answers = gauchito.chan()
+local answers = gauchito.channel()
 
 coroutine.yield(coroutine.create(function()
     local out = coroutine.yield({ 'run', 'git', 'status', '--short' })
@@ -92,7 +92,7 @@ coroutine.yield(coroutine.create(function()
 end))
 
 local function ask(id, text)
-    pending[id] = gauchito.chan()
+    pending[id] = gauchito.channel()
     coroutine.yield({ 'send', program, id .. ' ' .. text .. '\n' })
     return coroutine.yield({ 'recv', pending[id] })
 end
@@ -145,9 +145,9 @@ if buf.version ~= v then return end   -- the text changed, search again later
 or move each position to the current text with `buf:map(pos, v, gravity)`:
 
 ```lua,check
-local buf = gauchito.buf.new('hola mundo')
+local buf = gauchito.buffer('hola mundo')
 local v = buf.version
-buf:apply({ gauchito.splice.new(0, 0, '¡') })   -- 2 bytes at 0
+buf:apply({ gauchito.splice(0, 0, '¡') })   -- 2 bytes at 0
 assert(buf:map(10, v, 'right') == 12)
 ```
 
