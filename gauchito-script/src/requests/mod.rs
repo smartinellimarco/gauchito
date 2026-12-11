@@ -21,6 +21,7 @@ pub(crate) use input::event_table;
 use mlua::prelude::*;
 
 use crate::ScriptRuntime;
+use crate::objects::known;
 use crate::ports::{self, LuaPort};
 
 #[cfg(test)]
@@ -82,6 +83,8 @@ impl ScriptRuntime {
             return Err(LuaError::runtime("unknown request: a table without a name"));
         };
 
+        known(&request, &name, options(&name))?;
+
         match name.as_str() {
             "input" => input::ask(self, co, &request),
             "post" => post::ask(self, &request),
@@ -110,6 +113,23 @@ impl ScriptRuntime {
             "grep" => grep::ask(self, co, &request),
             _ => Err(LuaError::runtime(format!("unknown request: {name}"))),
         }
+    }
+}
+
+fn options(name: &str) -> &'static [&'static str] {
+    match name {
+        "input" => &["only", "timeout"],
+        "read" => &["buffer"],
+        "write" => &["expected", "force", "parents"],
+        "mkdir" | "rename" | "copy" => &["parents"],
+        "changed" => &["since"],
+        "run" => &["input", "cwd", "env"],
+        "spawn" => &["cwd", "env", "stderr"],
+        "recv" => &["upto", "n"],
+        "watch" => &["exclude"],
+        "walk" => &["depth", "ignore", "skip_hidden", "exclude"],
+        "grep" => &["depth", "ignore", "skip_hidden", "exclude", "skip_binary"],
+        _ => &[],
     }
 }
 

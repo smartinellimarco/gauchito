@@ -12,7 +12,7 @@ use gauchito_core::movement::{
 use gauchito_core::{Buffer, BufferId, Edit, Gravity, Indent, is_batch, style};
 use gauchito_ui::{byte_at, column_of};
 
-use super::{LuaNamespace, LuaSplice, LuaVersion, Text};
+use super::{LuaNamespace, LuaSplice, LuaVersion, Text, known};
 use crate::api::Clusters;
 
 #[derive(Clone)]
@@ -441,6 +441,8 @@ impl LuaUserData for LuaBuffer {
             let mut specs = Vec::new();
 
             for mark in &marks {
+                known(mark, "buf:mark", &["from", "to", "gravity", "data"])?;
+
                 let from: usize = mark.get("from")?;
                 let to: usize = mark.get("to")?;
                 let gravity = LuaBuffer::read_gravity(mark.get("gravity")?)?;

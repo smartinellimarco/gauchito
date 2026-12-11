@@ -4,7 +4,7 @@ use mlua::prelude::*;
 
 use gauchito_ui::{Color, CursorShape, Frame, Modifier, Span, Style};
 
-use super::LuaBuffer;
+use super::{LuaBuffer, known};
 use crate::Host;
 
 pub(crate) struct LuaFrame {
@@ -66,6 +66,8 @@ impl LuaFrame {
     }
 
     fn read_style(table: &LuaTable) -> LuaResult<Style> {
+        known(table, "style", &["fg", "bg", "bold", "dim", "italic", "underline", "reverse"])?;
+
         let mut style = Style::new();
 
         if let Some(fg) = LuaFrame::read_color(table, "fg")? {
@@ -94,6 +96,9 @@ impl LuaFrame {
 
         for span in table.sequence_values::<LuaTable>() {
             let span = span?;
+
+            known(&span, "f:line", &["from", "to", "at", "style"])?;
+
             let at: Option<usize> = span.get("at")?;
             let from: Option<usize> = span.get("from")?;
             let to: Option<usize> = span.get("to")?;

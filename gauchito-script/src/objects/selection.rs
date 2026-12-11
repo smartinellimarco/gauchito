@@ -5,7 +5,7 @@ use mlua::prelude::*;
 
 use gauchito_core::{Buffer, Selection, Span};
 
-use super::LuaBuffer;
+use super::{LuaBuffer, known};
 
 pub(crate) struct LuaSelection {
     pub(crate) buf: Rc<RefCell<Buffer>>,
@@ -60,6 +60,8 @@ impl LuaUserData for LuaSelection {
             let mut spans = Vec::new();
 
             for range in &ranges {
+                known(range, "sel:set", &["anchor", "head"])?;
+
                 let anchor: usize = range.get("anchor")?;
                 let head: usize = range.get("head")?;
 

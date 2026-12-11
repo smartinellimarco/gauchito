@@ -8,7 +8,7 @@ use gauchito_core::marks::Namespace;
 use gauchito_core::{Buffer, Selection, Splice, paths};
 
 use crate::Host;
-use crate::objects::{LuaBuffer, LuaFrame, LuaMatcher, LuaNamespace, LuaSelection, LuaSplice, Text};
+use crate::objects::{LuaBuffer, LuaFrame, LuaMatcher, LuaNamespace, LuaSelection, LuaSplice, Text, known};
 use crate::ports::{Channel, LuaPort, Stdio};
 
 const ALLOWED: &[&str] = &[
@@ -132,6 +132,8 @@ pub(crate) fn env(lua: &Lua, argv: Vec<String>, host: Rc<Host>) -> LuaResult<Lua
         let mut paths = false;
 
         if let Some(opts) = opts {
+            known(&opts, "matcher.new", &["paths"])?;
+
             let asked: Option<bool> = opts.get("paths")?;
 
             paths = asked == Some(true);

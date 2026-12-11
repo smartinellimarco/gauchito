@@ -20,10 +20,11 @@
 -- line`; and `<name>: from N is past to M`. Drawing is the exception: what falls off the screen or
 -- off the line isn't drawn.
 --
--- Three more can come from any call: `bad argument #N to ...`, for a value of the wrong type or a
+-- Four more can come from any call: `bad argument #N to ...`, for a value of the wrong type or a
 -- negative number where a position, a count or a size goes; `error converting Lua X to Y`, for a
--- field of a request of the wrong type; and, wherever a `gauchito.Text` goes, `<name>: a string, a
--- buffer or { buf, from, to }`. An error raised by a request stops the coroutine that yielded it. See [Errors](../../concepts/errors/).
+-- field of a request of the wrong type; `<name>: unknown field X`, for a field a request or a table
+-- gau reads doesn't have, as a misspelled option is; and, wherever a `gauchito.Text` goes, `<name>:
+-- a string, a buffer or { buf, from, to }`. An error raised by a request stops the coroutine that yielded it. See [Errors](../../concepts/errors/).
 
 gauchito = {}
 
@@ -566,7 +567,7 @@ local f = {}
 --- How a cell is drawn. A color is a name (`red`, `light-blue`, `dark-gray`), `#rrggbb`, or an
 --- index from 0 to 255, and `reset` is the terminal's own. A style patches what is already in the
 --- cell: a modifier set to true adds it, false takes it off, and what is left out stays as drawn
---- before, so the order of drawing is the order of the layers. Unknown fields are ignored.
+--- before, so the order of drawing is the order of the layers.
 ---
 --- Errors, wherever a style is drawn: `fg: unknown color ...` (or `bg:`); `fg: a color index is 0
 --- to 255`.
