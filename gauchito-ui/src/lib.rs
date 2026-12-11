@@ -3,7 +3,7 @@ mod layout;
 mod screen;
 pub mod terminal;
 
-pub use canvas::Frame;
+pub use canvas::{Frame, Span};
 pub use layout::{byte_at, column_of, width};
 pub use ratatui_core::buffer::Buffer as Cells;
 pub use ratatui_core::style::{Color, Modifier, Style};

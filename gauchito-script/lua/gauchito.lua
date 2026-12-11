@@ -572,13 +572,19 @@ local f = {}
 ---@field underline? boolean
 ---@field reverse? boolean
 
---- A range of bytes for `f:line` to draw with `style`. Where spans overlap they patch each other in
---- order, so a match after a selection shows as both. A span over the line break paints the cell
---- after the line. An empty one, `from == to`, paints the cell of its position, the one `at`
---- answers.
+--- What `f:line` draws with `style`: the bytes from `from` to `to`, or the cell of the position
+--- `at`. Where spans overlap they patch each other in order, so a match after a selection shows as
+--- both.
+---
+--- Bytes over the line break paint the cell after the line, and a span with no bytes, `from == to`,
+--- paints nothing. `at` paints the cell a cursor at that position stands on: the char that starts
+--- there, or the cell after the line at its end, which is where the end of the text is too.
+---
+--- Errors: `f:line: a span is from and to, or at`.
 ---@class gauchito.Span
----@field from integer
----@field to integer
+---@field from? integer
+---@field to? integer
+---@field at? integer
 ---@field style gauchito.Style
 
 --- Writes `text` at cell `x`, `y` with `style`, cut at the right edge. Off the screen, it does

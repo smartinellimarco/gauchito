@@ -119,9 +119,11 @@ f:line(0, row, buf, n, 0, 8, spans)
 ```
 
 Spans that cover the same cell combine in list order, as in the table above. A span over the line
-break colors the cell just after the end of the line, so a selected line break shows. An empty span,
-`from == to`, colors the cell where a cursor at that position goes: the char after it, or the cell
-after the line at the end of one.
+break colors the cell just after the end of the line, so a selected line break shows.
+
+A span can name a position instead of bytes: `{ at = pos, style = ... }` colors the cell where a
+cursor at that position goes, the char after it or the cell after the line at the end of one. The
+end of the text is a position with no byte after it, so only `at` reaches its cell.
 
 ## Regions
 

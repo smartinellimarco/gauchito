@@ -12,6 +12,12 @@ use gauchito_core::movement::last_navigable_line;
 use crate::layout::{Glyph, Line, layout, pieces};
 use crate::screen::{Cursor, CursorShape, Screen};
 
+#[derive(Clone, Copy)]
+pub enum Span {
+    Bytes(usize, usize, Style),
+    At(usize, Style),
+}
+
 pub struct Frame {
     canvas: Rc<RefCell<Canvas>>,
     area: Rect,
@@ -83,7 +89,7 @@ impl Frame {
         n: usize,
         col: usize,
         tab_width: usize,
-        spans: &[(usize, usize, Style)],
+        spans: &[Span],
         at: Option<usize>,
     ) -> Option<u16> {
         if n > last_navigable_line(text) {
@@ -202,16 +208,18 @@ impl Frame {
     }
 }
 
-fn painted(line: &Line, spans: &[(usize, usize, Style)]) -> Vec<(usize, usize, Style)> {
+fn painted(line: &Line, spans: &[Span]) -> Vec<(usize, usize, Style)> {
     let mut out = Vec::new();
 
-    for &(from, to, style) in spans {
-        if from == to && line.holds(from) {
-            let cell = line.cell_of(from);
+    for &span in spans {
+        match span {
+            Span::Bytes(from, to, style) => out.push((from, to, style)),
+            Span::At(position, style) if line.holds(position) => {
+                let cell = line.cell_of(position);
 
-            out.push((cell, cell + 1, style));
-        } else {
-            out.push((from, to, style));
+                out.push((cell, cell + 1, style));
+            }
+            Span::At(..) => {}
         }
     }
 

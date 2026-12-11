@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use mlua::prelude::*;
 
-use gauchito_ui::{Color, CursorShape, Frame, Modifier, Style};
+use gauchito_ui::{Color, CursorShape, Frame, Modifier, Span, Style};
 
 use super::LuaBuffer;
 use crate::Host;
@@ -85,7 +85,7 @@ impl LuaFrame {
         Ok(style)
     }
 
-    fn read_spans(table: Option<LuaTable>) -> LuaResult<Vec<(usize, usize, Style)>> {
+    fn read_spans(table: Option<LuaTable>) -> LuaResult<Vec<Span>> {
         let mut spans = Vec::new();
 
         let Some(table) = table else {
@@ -94,11 +94,16 @@ impl LuaFrame {
 
         for span in table.sequence_values::<LuaTable>() {
             let span = span?;
-            let from: usize = span.get("from")?;
-            let to: usize = span.get("to")?;
+            let at: Option<usize> = span.get("at")?;
+            let from: Option<usize> = span.get("from")?;
+            let to: Option<usize> = span.get("to")?;
             let style = LuaFrame::read_style(&span.get("style")?)?;
 
-            spans.push((from, to, style));
+            match (at, from, to) {
+                (Some(at), None, None) => spans.push(Span::At(at, style)),
+                (None, Some(from), Some(to)) => spans.push(Span::Bytes(from, to, style)),
+                _ => return Err(LuaError::runtime("f:line: a span is from and to, or at")),
+            }
         }
 
         Ok(spans)

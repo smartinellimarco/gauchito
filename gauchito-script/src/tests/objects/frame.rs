@@ -154,7 +154,7 @@ fn a_span_over_the_line_break_paints_the_cell_after_the_line() {
 }
 
 #[test]
-fn an_empty_span_paints_the_cell_of_its_position() {
+fn a_span_at_a_position_paints_its_cell_and_one_with_no_bytes_paints_nothing() {
     run(async {
         let (rt, _keys) = runtime(vec![]);
         let drawn = boot_drawing(
@@ -165,8 +165,9 @@ fn an_empty_span_paints_the_cell_of_its_position() {
                     local function at(...)
                         local spans = {}
                         for i, p in ipairs({ ... }) do
-                            spans[i] = { from = p, to = p, style = { reverse = true } }
+                            spans[i] = { at = p, style = { reverse = true } }
                         end
+                        spans[#spans + 1] = { from = 2, to = 2, style = { reverse = true } }
                         return spans
                     end
                     local f = gauchito.frame()
@@ -238,6 +239,20 @@ fn drawing_over_a_cell_keeps_what_the_new_style_leaves_out() {
         assert_eq!(shown.reversed, [0, 2, 3]);
         assert_eq!(&shown.symbols[..4], "-+xy");
         assert_eq!((shown.styles[0].fg, shown.styles[1].fg), (Some(Color::Red), Some(Color::Reset)));
+    })
+}
+
+#[test]
+fn a_span_with_both_bytes_and_a_position_is_an_error() {
+    run(async {
+        let (rt, _keys) = runtime(vec![]);
+        boot_drawing(
+            &rt,
+            "return function() gauchito.frame():line(0, 0, gauchito.buf.new('x'), 0, 0, 8, { { from = 0, at = 0, style = {} } }) end",
+        );
+        settle(&rt).await;
+        let error = rt.error().unwrap();
+        assert!(error.contains("f:line: a span is from and to, or at"), "{error}");
     })
 }
 

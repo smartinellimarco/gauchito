@@ -66,7 +66,7 @@ local function cursor_spans()
     local spans = {}
     for i, r in ipairs(sel.ranges) do
         if i ~= sel.primary then
-            spans[#spans + 1] = { from = r.head, to = r.head, style = { reverse = true } }
+            spans[#spans + 1] = { at = r.head, style = { reverse = true } }
         end
     end
     return spans
@@ -76,5 +76,5 @@ end
 local x = f:line(0, row, buf, n, 0, TAB, cursor_spans(), n == line and head or nil)
 ```
 
-An empty span colors the cell its position is on, also at the end of a line or of the text (see
+A span with `at` colors the cell its position is on, also at the end of a line or of the text (see
 [Spans](../concepts/drawing.md#spans)).
