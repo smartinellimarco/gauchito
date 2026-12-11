@@ -42,9 +42,13 @@ function show(entries) {
 input.addEventListener('input', () => show(input.value.trim() ? found(input.value.trim()) : []))
 
 document.addEventListener('keydown', (event) => {
-    if (event.key === '/' && document.activeElement !== input) {
+    const shortcut = (event.metaKey || event.ctrlKey) && event.key === 'k'
+    const slash = event.key === '/' && document.activeElement !== input
+
+    if (shortcut || slash) {
         event.preventDefault()
         input.focus()
+        input.select()
     }
 
     if (event.key === 'Escape') {
