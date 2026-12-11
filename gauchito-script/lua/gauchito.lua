@@ -24,8 +24,13 @@
 -- negative number where a position, a count or a size goes; `error converting Lua X to Y`, for a
 -- field of a request of the wrong type; `<name>: unknown field X`, for a field a request or a table
 -- gau reads doesn't have, as a misspelled option is; and, wherever a `gauchito.Text` goes, `<name>:
--- a string, a buffer or { buf, from, to }`. An error raised by a request stops the coroutine that yielded it. See [Errors](../../concepts/errors/).
+-- a string, a buffer or { buf, from, to }`. An error raised by a request stops the coroutine that
+-- yielded it.
+--
+-- What a request answers is under its Answers. One that fails answers nil and a message in their
+-- place, and each request says which messages are its own. See [Errors](../../concepts/errors/).
 
+--- Everything gau gives a config: the calls below, and the requests a coroutine yields.
 gauchito = {}
 
 --- Everything a config can yield. A table names a request; a coroutine made with `coroutine.create`
@@ -87,6 +92,7 @@ gauchito.dirs = nil
 ---@field [1] "input"
 ---@field only? string # a `kind`
 ---@field timeout? integer # milliseconds
+---@answer gauchito.Event? event # nil when `timeout` ran out
 
 --- Puts `event` at the end of the input queue, and returns right away. `event.kind` is what `only`
 --- matches. The table arrives as is, the same table.
@@ -696,6 +702,7 @@ function gauchito.channel() end
 ---@field [1] "send"
 ---@field [2] gauchito.Channel # channel
 ---@field [3] any # value
+---@answer true done
 
 --- Answers the oldest value sent to a channel, waiting for one if there is none. Answers nil once
 --- the channel is closed and empty. Only one coroutine at a time can wait on a channel; a cancelled
@@ -713,12 +720,14 @@ function gauchito.channel() end
 ---@class gauchito.ChannelRecvRequest
 ---@field [1] "recv"
 ---@field [2] gauchito.Channel # channel
+---@answer any value # nil once the channel is closed and empty
 
 --- Closes a channel and answers true. What was sent before stays to be read; a reader waiting on an
 --- empty channel gets nil.
 ---@class gauchito.ChannelCloseRequest
 ---@field [1] "close"
 ---@field [2] gauchito.Channel # channel
+---@answer true done
 
 -- # Files
 --
@@ -748,6 +757,8 @@ function gauchito.channel() end
 ---@field [1] "read"
 ---@field [2] string # path
 ---@field buffer? boolean
+---@answer string | gauchito.Buffer bytes # a buffer with `buffer = true`
+---@answer gauchito.Stamp stamp
 
 --- Writes the bytes and answers the new stamp. A crash at any moment leaves the old content or the
 --- new one on disk, never half of each; a write in flight finishes even when gau ends. A symlink
@@ -774,12 +785,14 @@ function gauchito.channel() end
 ---@field expected? gauchito.Stamp | false # the stamp you last saw; false when there should be no file
 ---@field force? boolean # write over whatever is there
 ---@field parents? boolean # create the missing folders first
+---@answer gauchito.Stamp stamp
 
 --- Answers the file's stamp as it is now, or `false` when there is no file. A read or a write of
 --- the file already on its way finishes first, so it never answers in the middle of a write.
 ---@class gauchito.StatRequest
 ---@field [1] "stat"
 ---@field [2] string # path
+---@answer gauchito.Stamp | false stamp # false when there is no file
 
 --- Makes the folder `path` and answers true. It never takes a folder that is already there.
 ---
@@ -792,6 +805,7 @@ function gauchito.channel() end
 ---@field [1] "mkdir"
 ---@field [2] string # path
 ---@field parents? boolean # create the missing folders first
+---@answer true done
 
 --- Moves a file, folder or symlink to `to` and answers true. A symlink moves itself, never its
 --- target. It never lands on something already at `to`; a new name that only changes case does.
@@ -803,6 +817,7 @@ function gauchito.channel() end
 ---@field [2] string # from
 ---@field [3] string # to
 ---@field parents? boolean # create the missing folders first
+---@answer true done
 
 --- Copies a file, or a folder with everything inside it, to `to` and answers true. A symlink is
 --- copied as a link. It never lands on something already at `to`.
@@ -814,6 +829,7 @@ function gauchito.channel() end
 ---@field [2] string # from
 ---@field [3] string # to
 ---@field parents? boolean # create the missing folders first
+---@answer true done
 
 --- Removes a file or symlink, or a folder with everything inside it, and answers true. A symlink
 --- goes, never its target. Nothing goes to a trash.
@@ -822,6 +838,7 @@ function gauchito.channel() end
 ---@class gauchito.RemoveRequest
 ---@field [1] "remove"
 ---@field [2] string # path
+---@answer true done
 
 --- Answers the EditorConfig properties for `path`, values lowercased: `{ indent_style = 'space',
 --- ... }`, or nil and the message when an `.editorconfig` is malformed. EditorConfig's fallbacks
@@ -829,6 +846,7 @@ function gauchito.channel() end
 ---@class gauchito.EditorconfigRequest
 ---@field [1] "editorconfig"
 ---@field [2] string # path
+---@answer table<string, string> properties
 
 --- Answers the file's stamp once it differs from `since`, right away if it already does. `false`
 --- means the file is gone. It never answers in the middle of a write.
@@ -844,6 +862,7 @@ function gauchito.channel() end
 ---@field [1] "changed"
 ---@field [2] string # path
 ---@field since gauchito.Stamp | false
+---@answer gauchito.Stamp | false stamp # false when the file is gone
 
 --- Watches `dir` and every folder under it, and answers a handle at once; read what changed with
 --- `recv`. A path with a part named in `exclude`, like `.git` or `target`, is left out. Fails with
@@ -856,6 +875,7 @@ function gauchito.channel() end
 ---@field [1] "watch"
 ---@field [2] string # dir
 ---@field exclude? string[] # names
+---@answer gauchito.Watch watch
 
 --- A folder watched with `watch`. Opaque.
 ---@class gauchito.Watch
@@ -868,11 +888,13 @@ function gauchito.channel() end
 ---@class gauchito.WatchRecvRequest
 ---@field [1] "recv"
 ---@field [2] gauchito.Watch # watch
+---@answer gauchito.Change[]? changes # nil after `close`
 
 --- Stops watching, and answers true; a `recv` waiting on it answers nil.
 ---@class gauchito.WatchCloseRequest
 ---@field [1] "close"
 ---@field [2] gauchito.Watch # watch
+---@answer true done
 
 --- One change under a watched folder.
 ---@class gauchito.Change
@@ -904,6 +926,7 @@ function gauchito.channel() end
 ---@field input? gauchito.Text
 ---@field cwd? string
 ---@field env? table<string, string> # variables set on top of gau's own
+---@answer { code?: integer, stdout: string, stderr: string } out
 
 --- Starts a program that keeps running, with no shell in between and its arguments as in `run`, and
 --- answers its handle at once. Talk to it with `send`, `recv` and `close`. Its stderr goes to the
@@ -922,6 +945,7 @@ function gauchito.channel() end
 ---@field cwd? string
 ---@field env? table<string, string> # variables set on top of gau's own
 ---@field stderr? string # a file its stderr goes to the end of
+---@answer gauchito.Process process
 
 --- A program started with `spawn`. Opaque.
 ---@class gauchito.Process
@@ -934,6 +958,7 @@ function gauchito.channel() end
 ---@field [1] "send"
 ---@field [2] gauchito.Process # process
 ---@field [3] gauchito.Text # text
+---@answer true done
 
 --- Reads a spawned program's stdout: up to and with `upto`, or exactly `n` bytes. Answers nil once
 --- the output ends, or fails to read, before the answer is complete; what it read stays for the
@@ -950,11 +975,13 @@ function gauchito.channel() end
 ---@field [2] gauchito.Process # process
 ---@field upto? string
 ---@field n? integer
+---@answer string? bytes # nil once the output ends
 
 --- Closes a spawned program's stdin once the sends asked before it are written, and answers true.
 ---@class gauchito.CloseRequest
 ---@field [1] "close"
 ---@field [2] gauchito.Process # process
+---@answer true done
 
 --- Kills a spawned program at once, as gau does when it quits, and answers true; a `recv` on it
 --- answers nil from then on. For a program that doesn't exit when asked to.
@@ -963,6 +990,7 @@ function gauchito.channel() end
 ---@class gauchito.KillRequest
 ---@field [1] "kill"
 ---@field [2] gauchito.Process # process
+---@answer true done
 
 --- gau's own stdin and stdout, read and written as a spawned program is: `send` writes to stdout,
 --- `recv` reads stdin up to `upto` or `n` bytes, and `close` ends stdout: a pipe or a file reading
@@ -1003,6 +1031,7 @@ gauchito.stdio = nil
 ---@field [3] string # pattern
 ---@field [4]? integer # from
 ---@field [5]? integer # to
+---@answer { from: integer, to: integer }[] hits
 
 --- Answers the paths under `dir`, relative to it, siblings sorted by name, and a folder ends in
 --- `/`. Every entry shows unless an option leaves it out: `ignore` applies ignore files
@@ -1023,6 +1052,7 @@ gauchito.stdio = nil
 ---@field ignore? boolean
 ---@field skip_hidden? boolean
 ---@field exclude? string[]
+---@answer string[] paths
 
 --- Answers every line under `dir` that matches the regex `pattern`, in the regular files `walk`
 --- lists, symlinks left out, as `{ path, line, column, text }`: the path relative to `dir`, the
@@ -1044,6 +1074,7 @@ gauchito.stdio = nil
 ---@field skip_hidden? boolean
 ---@field exclude? string[]
 ---@field skip_binary? boolean
+---@answer { path: string, line: integer, column: integer, text: string }[] hits
 
 --- `paths` scores the way a file picker wants: a match right after a `/` counts more.
 ---@param items string[]
@@ -1069,6 +1100,8 @@ function gauchito.matcher(items, opts) end
 ---@field [2] gauchito.Matcher # matcher
 ---@field [3] string # query
 ---@field [4] integer # n
+---@answer { index: integer, positions: integer[] }[] hits
+---@answer integer total
 
 -- # Data
 --
@@ -1125,9 +1158,10 @@ function gauchito.languages() end
 ---@return boolean
 function gauchito.glob(pattern, path) end
 
+--- The system clipboard, one for the whole run.
 gauchito.clipboard = {}
 
---- The text on the system clipboard. There is one clipboard for the whole run.
+--- The text on the system clipboard.
 ---@return string? text
 ---@return string? err
 function gauchito.clipboard.get() end

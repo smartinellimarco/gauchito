@@ -2,7 +2,7 @@
 {%- if item.kind == "function" -%}
 {{ item.name }}({% for param in item.params %}{{ param.name }}{% if not loop.last %}, {% endif %}{% endfor %})
 {%- elif item.kind == "request" -%}
-{ '{{ item.name }}'{% for param in item.params %}, {{ param.name }}{% endfor %} }
+{ '{{ item.name }}'{% for param in item.params %}, {{ param.name }}{% endfor %}{% for field in item.fields %}, {{ field.name | replace(from="?", to="") }} = …{% endfor %} }
 {%- else -%}
 {{ item.name }}
 {%- endif -%}

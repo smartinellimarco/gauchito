@@ -112,7 +112,17 @@
           }
         ],
         "prose": "Sends `value`, any Lua value but nil, to a channel, and answers true at once: a channel holds\nwhat nobody read yet, with no limit. The reader gets the same value, a table as the same table.\nAnswers nil and `closed` after `close`.\n\nErrors: `send: nothing to send`.\n",
-        "returns": [],
+        "returns": [
+          {
+            "desc": "",
+            "name": "done",
+            "type": [
+              {
+                "text": "true"
+              }
+            ]
+          }
+        ],
         "type": null
       },
       {
@@ -139,7 +149,17 @@
           }
         ],
         "prose": "Answers the oldest value sent to a channel, waiting for one if there is none. Answers nil once\nthe channel is closed and empty. Only one coroutine at a time can wait on a channel; a cancelled\none leaves the next value for whoever reads after it.\n\nErrors: `recv: another coroutine is reading`.\n\n```lua\nlocal answers = gauchito.channel()\ncoroutine.yield(coroutine.create(function()\n    coroutine.yield({ 'send', answers, { ok = true } })\nend))\nlocal answer = coroutine.yield({ 'recv', answers })\n```\n",
-        "returns": [],
+        "returns": [
+          {
+            "desc": "nil once the channel is closed and empty",
+            "name": "value",
+            "type": [
+              {
+                "text": "any"
+              }
+            ]
+          }
+        ],
         "type": null
       },
       {
@@ -166,7 +186,17 @@
           }
         ],
         "prose": "Closes a channel and answers true. What was sent before stays to be read; a reader waiting on an\nempty channel gets nil.\n",
-        "returns": [],
+        "returns": [
+          {
+            "desc": "",
+            "name": "done",
+            "type": [
+              {
+                "text": "true"
+              }
+            ]
+          }
+        ],
         "type": null
       }
     ]
@@ -1455,7 +1485,7 @@
         "kind": "function",
         "name": "gauchito.clipboard.get",
         "params": [],
-        "prose": "The text on the system clipboard. There is one clipboard for the whole run.\n",
+        "prose": "The text on the system clipboard.\n",
         "returns": [
           {
             "desc": "",
@@ -2095,7 +2125,40 @@
           }
         ],
         "prose": "Answers the file's bytes and its stamp. The bytes are as they are on disk; whether they are text\nis [`gauchito.buffer`](../buffers/#gauchito-buffer)'s call.\n\nFails with `missing`, `is not a file`, or the system's message. Reads and writes of one folder\ntake its lock one at a time, so a read never sees a write halfway. Two coroutines that ask at\nonce are answered in any order; to keep an order, ask from one coroutine.\n\nWith `buffer = true` it answers a buffer made from the bytes instead, and fails with `not utf-8`\ntoo, so opening a file never copies its text into Lua.\n\n```lua\nlocal bytes, stamp = coroutine.yield({ 'read', path })\nif not bytes and stamp ~= 'missing' then error(stamp) end\n```\n",
-        "returns": [],
+        "returns": [
+          {
+            "desc": "a buffer with `buffer = true`",
+            "name": "bytes",
+            "type": [
+              {
+                "text": "string | "
+              },
+              {
+                "href": "../buffers/#buffer",
+                "text": "Buffer"
+              },
+              {
+                "text": ""
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "stamp",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../files/#stamp",
+                "text": "Stamp"
+              },
+              {
+                "text": ""
+              }
+            ]
+          }
+        ],
         "type": null
       },
       {
@@ -2166,7 +2229,24 @@
           }
         ],
         "prose": "Writes the bytes and answers the new stamp. A crash at any moment leaves the old content or the\nnew one on disk, never half of each; a write in flight finishes even when gau ends. A symlink\nstays a symlink, and a file with several hard links keeps all of them.\n\nOne of `expected` or `force` is required.\n\nErrors: `write: needs expected, or force = true`; `write: expected must be a stamp or false`.\n\nFails with:\n\n- `changed on disk`: the file's stamp isn't `expected`. With `expected = false`, a file appeared.\n- `read only`: this user can't write the file.\n- `no folder`: the folder doesn't exist, unless `parents = true`.\n- the system's message.\n\n```lua\nlocal stamp, err = coroutine.yield({ 'write', path, buf, expected = stamp })\n```\n",
-        "returns": [],
+        "returns": [
+          {
+            "desc": "",
+            "name": "stamp",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../files/#stamp",
+                "text": "Stamp"
+              },
+              {
+                "text": ""
+              }
+            ]
+          }
+        ],
         "type": null
       },
       {
@@ -2186,7 +2266,24 @@
           }
         ],
         "prose": "Answers the file's stamp as it is now, or `false` when there is no file. A read or a write of\nthe file already on its way finishes first, so it never answers in the middle of a write.\n",
-        "returns": [],
+        "returns": [
+          {
+            "desc": "false when there is no file",
+            "name": "stamp",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../files/#stamp",
+                "text": "Stamp"
+              },
+              {
+                "text": " | false"
+              }
+            ]
+          }
+        ],
         "type": null
       },
       {
@@ -2216,7 +2313,17 @@
           }
         ],
         "prose": "Makes the folder `path` and answers true. It never takes a folder that is already there.\n\nFails with:\n\n- `exists`: something is already at `path`.\n- `no folder`: the folder it goes in doesn't exist, unless `parents = true`.\n- the system's message.\n",
-        "returns": [],
+        "returns": [
+          {
+            "desc": "",
+            "name": "done",
+            "type": [
+              {
+                "text": "true"
+              }
+            ]
+          }
+        ],
         "type": null
       },
       {
@@ -2255,7 +2362,17 @@
           }
         ],
         "prose": "Moves a file, folder or symlink to `to` and answers true. A symlink moves itself, never its\ntarget. It never lands on something already at `to`; a new name that only changes case does.\n\nFails with `missing`, `exists`, `no folder` (unless `parents = true`), `inside itself` when a\nfolder would move into itself, or the system's message, as when `to` is on another disk.\n",
-        "returns": [],
+        "returns": [
+          {
+            "desc": "",
+            "name": "done",
+            "type": [
+              {
+                "text": "true"
+              }
+            ]
+          }
+        ],
         "type": null
       },
       {
@@ -2294,7 +2411,17 @@
           }
         ],
         "prose": "Copies a file, or a folder with everything inside it, to `to` and answers true. A symlink is\ncopied as a link. It never lands on something already at `to`.\n\nFails with `missing`, `exists`, `no folder` (unless `parents = true`), `inside itself`, or the\nsystem's message.\n",
-        "returns": [],
+        "returns": [
+          {
+            "desc": "",
+            "name": "done",
+            "type": [
+              {
+                "text": "true"
+              }
+            ]
+          }
+        ],
         "type": null
       },
       {
@@ -2314,7 +2441,17 @@
           }
         ],
         "prose": "Removes a file or symlink, or a folder with everything inside it, and answers true. A symlink\ngoes, never its target. Nothing goes to a trash.\n\nFails with `missing` or the system's message.\n",
-        "returns": [],
+        "returns": [
+          {
+            "desc": "",
+            "name": "done",
+            "type": [
+              {
+                "text": "true"
+              }
+            ]
+          }
+        ],
         "type": null
       },
       {
@@ -2334,7 +2471,17 @@
           }
         ],
         "prose": "Answers the EditorConfig properties for `path`, values lowercased: `{ indent_style = 'space',\n... }`, or nil and the message when an `.editorconfig` is malformed. EditorConfig's fallbacks\napply, like `indent_size` from `tab_width`.\n",
-        "returns": [],
+        "returns": [
+          {
+            "desc": "",
+            "name": "properties",
+            "type": [
+              {
+                "text": "table<string, string>"
+              }
+            ]
+          }
+        ],
         "type": null
       },
       {
@@ -2371,7 +2518,24 @@
           }
         ],
         "prose": "Answers the file's stamp once it differs from `since`, right away if it already does. `false`\nmeans the file is gone. It never answers in the middle of a write.\n\nA write of your own changes the stamp too, and its answer reaches you first. One request is one\nanswer: to keep watching, ask again with `since` set to the last answer.\n\nFails with the system's message when the path can't be resolved or its folder can't be watched,\nas when the folder doesn't exist.\n\nErrors: `changed: since must be a stamp or false`.\n",
-        "returns": [],
+        "returns": [
+          {
+            "desc": "false when the file is gone",
+            "name": "stamp",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../files/#stamp",
+                "text": "Stamp"
+              },
+              {
+                "text": " | false"
+              }
+            ]
+          }
+        ],
         "type": null
       },
       {
@@ -2401,7 +2565,24 @@
           }
         ],
         "prose": "Watches `dir` and every folder under it, and answers a handle at once; read what changed with\n`recv`. A path with a part named in `exclude`, like `.git` or `target`, is left out. Fails with\n`missing`, `is not a folder`, or the system's message.\n\n```lua\nlocal w = coroutine.yield({ 'watch', gauchito.cwd, exclude = { '.git', 'target' } })\n```\n",
-        "returns": [],
+        "returns": [
+          {
+            "desc": "",
+            "name": "watch",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../files/#watch",
+                "text": "Watch"
+              },
+              {
+                "text": ""
+              }
+            ]
+          }
+        ],
         "type": null
       },
       {
@@ -2438,7 +2619,24 @@
           }
         ],
         "prose": "Answers what changed under a watched folder since the last `recv`, waiting for the first change,\nin the order they happened; nil after `close`. A rename is its old path removed and its new one\ncreated. Writes of your own show too. Only one coroutine at a time can read a watch.\n\nErrors: `recv: another coroutine is reading`.\n",
-        "returns": [],
+        "returns": [
+          {
+            "desc": "nil after `close`",
+            "name": "changes",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../files/#change",
+                "text": "Change"
+              },
+              {
+                "text": "[]?"
+              }
+            ]
+          }
+        ],
         "type": null
       },
       {
@@ -2465,7 +2663,17 @@
           }
         ],
         "prose": "Stops watching, and answers true; a `recv` waiting on it answers nil.\n",
-        "returns": [],
+        "returns": [
+          {
+            "desc": "",
+            "name": "done",
+            "type": [
+              {
+                "text": "true"
+              }
+            ]
+          }
+        ],
         "type": null
       },
       {
@@ -2528,7 +2736,24 @@
         "name": "input",
         "params": [],
         "prose": "Waits for the next event. Only one coroutine can wait on `input` at a time.\n\n`only` takes the next event of that `kind` and leaves the others queued, in order. `timeout`\nanswers nil when no event comes in that many milliseconds; with 0 and nothing queued, at once.\n\nKeys, the mouse, resizes and pastes come from the terminal, so asking for them takes it; with an\n`only` of any other kind, like one of your own posted events or `signal`, it is left alone.\n\nErrors: `input: another coroutine is reading`.\n\n```lua\nlocal key = coroutine.yield({ 'input', only = 'key', timeout = 1000 })\nif key and key.ch == 'g' then place(0) end\n```\n",
-        "returns": [],
+        "returns": [
+          {
+            "desc": "nil when `timeout` ran out",
+            "name": "event",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../input/#event",
+                "text": "Event"
+              },
+              {
+                "text": "?"
+              }
+            ]
+          }
+        ],
         "type": null
       },
       {
@@ -3333,7 +3558,17 @@
           }
         ],
         "prose": "Runs a program with no shell in between, each of its arguments a string of its own, waits for it\nto exit, and answers `{ code, stdout, stderr }`. `code` is nil when a signal killed it. A\nprogram that exits with an error still answers; only one that can't start, or a `cwd` that\ndoesn't exist, fails, with the program's name and the system's message. There is no timeout:\ncancel the coroutine to give up on it.\n\n`input` goes to its stdin; without it stdin is empty. The program dies with gau.\n\nErrors: `run: no program to run`.\n\n```lua\nlocal out = coroutine.yield({ 'run', 'wc', '-w', input = buf })\nlocal words = tonumber(out.stdout)\n```\n",
-        "returns": [],
+        "returns": [
+          {
+            "desc": "",
+            "name": "out",
+            "type": [
+              {
+                "text": "{ code?: integer, stdout: string, stderr: string }"
+              }
+            ]
+          }
+        ],
         "type": null
       },
       {
@@ -3381,7 +3616,24 @@
           }
         ],
         "prose": "Starts a program that keeps running, with no shell in between and its arguments as in `run`, and\nanswers its handle at once. Talk to it with `send`, `recv` and `close`. Its stderr goes to the\nend of the file `stderr` names, or nowhere. It dies with gau, or once nothing holds its handle.\nA program that can't start, or a `stderr` that can't be opened, answers nil and the system's\nmessage.\n\nErrors: `spawn: no program to run`.\n\n```lua\nlocal server = coroutine.yield({ 'spawn', 'rust-analyzer', stderr = '/tmp/ra.log' })\n```\n",
-        "returns": [],
+        "returns": [
+          {
+            "desc": "",
+            "name": "process",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../programs/#process",
+                "text": "Process"
+              },
+              {
+                "text": ""
+              }
+            ]
+          }
+        ],
         "type": null
       },
       {
@@ -3434,7 +3686,17 @@
           }
         ],
         "prose": "Writes `text` to a spawned program's stdin and answers true once it is all written. A send runs\nto the end even if its coroutine is cancelled, so the program never gets half of one, and sends\nreach it in the order they were asked. Answers nil and `closed` after `close`, or the system's\nmessage when the program is gone.\n",
-        "returns": [],
+        "returns": [
+          {
+            "desc": "",
+            "name": "done",
+            "type": [
+              {
+                "text": "true"
+              }
+            ]
+          }
+        ],
         "type": null
       },
       {
@@ -3480,7 +3742,17 @@
           }
         ],
         "prose": "Reads a spawned program's stdout: up to and with `upto`, or exactly `n` bytes. Answers nil once\nthe output ends, or fails to read, before the answer is complete; what it read stays for the\nnext `recv`, as it does for a cancelled one. Only one coroutine at a time can read a program.\n\nErrors: `recv: either a non empty upto or n`; `recv: another coroutine is reading`.\n\n```lua\nlocal header = coroutine.yield({ 'recv', server, upto = '\\r\\n\\r\\n' })\nlocal body = coroutine.yield({ 'recv', server, n = tonumber(header:match('Content%-Length: (%d+)')) })\n```\n",
-        "returns": [],
+        "returns": [
+          {
+            "desc": "nil once the output ends",
+            "name": "bytes",
+            "type": [
+              {
+                "text": "string?"
+              }
+            ]
+          }
+        ],
         "type": null
       },
       {
@@ -3507,7 +3779,17 @@
           }
         ],
         "prose": "Closes a spawned program's stdin once the sends asked before it are written, and answers true.\n",
-        "returns": [],
+        "returns": [
+          {
+            "desc": "",
+            "name": "done",
+            "type": [
+              {
+                "text": "true"
+              }
+            ]
+          }
+        ],
         "type": null
       },
       {
@@ -3534,7 +3816,17 @@
           }
         ],
         "prose": "Kills a spawned program at once, as gau does when it quits, and answers true; a `recv` on it\nanswers nil from then on. For a program that doesn't exit when asked to.\n\nErrors: `kill: not a program`, for [`gauchito.stdio`](../programs/#gauchito-stdio).\n",
-        "returns": [],
+        "returns": [
+          {
+            "desc": "",
+            "name": "done",
+            "type": [
+              {
+                "text": "true"
+              }
+            ]
+          }
+        ],
         "type": null
       },
       {
@@ -3561,7 +3853,7 @@
     ]
   },
   "runtime": {
-    "intro": "\ngau runs the config once, top to bottom, and calls the function it returns: that function is\nthe editor, and gau quits when it returns. It and every coroutine it starts ask gau for what\ntakes time by yielding a request, a table whose first entry names it, and gau continues them with\nthe answer. Everything else is a plain call that finishes before it returns. See\n[The runtime](../../concepts/runtime/).\n\nThe config sees the `gauchito` table; Lua's string, table, utf8, math and coroutine; os.time,\nos.clock and os.date; and the base functions except print, warn, load, loadfile, dofile and _G.\nrequire and package aren't there either.\n\nA position is a byte offset from 0 to the length of the text, on a char boundary. A line counts\nfrom 0 to the last one. A range goes from `from` up to `to`, without the byte at `to`, and `from`\nis never past `to`. Anything else is a bug in the config, and every call and request that reads or\nchanges a buffer raises the same errors for it, which the calls below don't repeat: `position N\nis not a char boundary`, for a position inside a char or past the end; `line N is past the last\nline`; and `<name>: from N is past to M`. Drawing is the exception: what falls off the screen or\noff the line isn't drawn.\n\nFour more can come from any call: `bad argument #N to ...`, for a value of the wrong type or a\nnegative number where a position, a count or a size goes; `error converting Lua X to Y`, for a\nfield of a request of the wrong type; `<name>: unknown field X`, for a field a request or a table\ngau reads doesn't have, as a misspelled option is; and, wherever a [`gauchito.Text`](../buffers/#text) goes, `<name>:\na string, a buffer or { buf, from, to }`. An error raised by a request stops the coroutine that yielded it. See [Errors](../../concepts/errors/).",
+    "intro": "\ngau runs the config once, top to bottom, and calls the function it returns: that function is\nthe editor, and gau quits when it returns. It and every coroutine it starts ask gau for what\ntakes time by yielding a request, a table whose first entry names it, and gau continues them with\nthe answer. Everything else is a plain call that finishes before it returns. See\n[The runtime](../../concepts/runtime/).\n\nThe config sees the `gauchito` table; Lua's string, table, utf8, math and coroutine; os.time,\nos.clock and os.date; and the base functions except print, warn, load, loadfile, dofile and _G.\nrequire and package aren't there either.\n\nA position is a byte offset from 0 to the length of the text, on a char boundary. A line counts\nfrom 0 to the last one. A range goes from `from` up to `to`, without the byte at `to`, and `from`\nis never past `to`. Anything else is a bug in the config, and every call and request that reads or\nchanges a buffer raises the same errors for it, which the calls below don't repeat: `position N\nis not a char boundary`, for a position inside a char or past the end; `line N is past the last\nline`; and `<name>: from N is past to M`. Drawing is the exception: what falls off the screen or\noff the line isn't drawn.\n\nFour more can come from any call: `bad argument #N to ...`, for a value of the wrong type or a\nnegative number where a position, a count or a size goes; `error converting Lua X to Y`, for a\nfield of a request of the wrong type; `<name>: unknown field X`, for a field a request or a table\ngau reads doesn't have, as a misspelled option is; and, wherever a [`gauchito.Text`](../buffers/#text) goes, `<name>:\na string, a buffer or { buf, from, to }`. An error raised by a request stops the coroutine that\nyielded it.\n\nWhat a request answers is under its Answers. One that fails answers nil and a message in their\nplace, and each request says which messages are its own. See [Errors](../../concepts/errors/).",
     "items": [
       {
         "fields": [],
@@ -3909,7 +4201,17 @@
           }
         ],
         "prose": "Answers the matches of the regex `pattern` between `from` and `to`, in order, as `{ from, to }`\nspans in bytes. The syntax is Rust's regex crate, Unicode aware: `(?i)` ignores case, `\\b` is a\nword boundary. It runs on a worker over a copy of the text that costs a pointer, so the buffer\ncan change meanwhile; the spans speak about the text as it was asked.\n\n`from` and `to` default to the whole text. Fails with the regex's message when the pattern doesn't parse.\n\n```lua\nlocal spans = coroutine.yield({ 'search', buf, '(?i)hola', head })\n```\n",
-        "returns": [],
+        "returns": [
+          {
+            "desc": "",
+            "name": "hits",
+            "type": [
+              {
+                "text": "{ from: integer, to: integer }[]"
+              }
+            ]
+          }
+        ],
         "type": null
       },
       {
@@ -3966,7 +4268,17 @@
           }
         ],
         "prose": "Answers the paths under `dir`, relative to it, siblings sorted by name, and a folder ends in\n`/`. Every entry shows unless an option leaves it out: `ignore` applies ignore files\n(`.gitignore` in a repo, `.ignore` anywhere, git's global and exclude files), `skip_hidden`\ndrops the names that start with `.`, and `exclude` drops entries by name, with what's under\nthem.\n\nFails with `missing`, `is not a folder`, or the system's message. An entry it can't read is left\nout.\n\n```lua\nlocal paths = coroutine.yield({ 'walk', gauchito.cwd, ignore = true, exclude = { '.git' } })\n```\n",
-        "returns": [],
+        "returns": [
+          {
+            "desc": "",
+            "name": "paths",
+            "type": [
+              {
+                "text": "string[]"
+              }
+            ]
+          }
+        ],
         "type": null
       },
       {
@@ -4041,7 +4353,17 @@
           }
         ],
         "prose": "Answers every line under `dir` that matches the regex `pattern`, in the regular files `walk`\nlists, symlinks left out, as `{ path, line, column, text }`: the path relative to `dir`, the\nline and the byte of the first match in it from 0, and the line without its line break. It takes\n`walk`'s options, and `skip_binary` skips a file with a NUL byte, as rg does.\n\nFails as `walk` does, with `missing`, `is not a folder`, or the system's message, and with the\nregex's message when the pattern doesn't parse.\n\n```lua\nlocal hits = coroutine.yield({ 'grep', gauchito.cwd, 'TODO', ignore = true, skip_binary = true })\n```\n",
-        "returns": [],
+        "returns": [
+          {
+            "desc": "",
+            "name": "hits",
+            "type": [
+              {
+                "text": "{ path: string, line: integer, column: integer, text: string }[]"
+              }
+            ]
+          }
+        ],
         "type": null
       },
       {
@@ -4152,7 +4474,26 @@
           }
         ],
         "prose": "Answers the best `n` items of `matcher` for `query`, best first, and how many match at all. The\nquery is fzf's: words match in any order, `'exact`, `^prefix`, `suffix$`, `!not`, and smart\ncase. An empty query keeps the items in order. Each hit is `{ index, positions }`: where the\nitem is in the list given to [`gauchito.matcher`](../search/#gauchito-matcher), and the byte where each matched grapheme\nstarts, from 0.\n\n```lua\nlocal hits, total = coroutine.yield({ 'match', files, query, 50 })\n```\n",
-        "returns": [],
+        "returns": [
+          {
+            "desc": "",
+            "name": "hits",
+            "type": [
+              {
+                "text": "{ index: integer, positions: integer[] }[]"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "total",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          }
+        ],
         "type": null
       }
     ]

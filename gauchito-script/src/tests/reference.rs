@@ -188,7 +188,10 @@ fn item(block: &Block) -> Option<Item> {
     };
 
     for (name, _) in &block.tags {
-        assert!(["class", "field", "alias", "param", "return", "type", "generic"].contains(&name.as_str()), "@{name}");
+        assert!(
+            ["class", "field", "alias", "param", "return", "answer", "type", "generic"].contains(&name.as_str()),
+            "@{name}"
+        );
     }
 
     if let Some(alias) = tagged(block, "alias").first() {
@@ -203,6 +206,8 @@ fn item(block: &Block) -> Option<Item> {
         found.kind = "type";
         found.class = class.to_string();
         found.name = class.strip_prefix("gauchito.").unwrap().to_string();
+
+        found.returns = tagged(block, "answer").into_iter().map(returned).collect();
 
         for field in fields {
             if let Some(word) = field.strip_prefix("[1] ") {
@@ -228,7 +233,7 @@ fn item(block: &Block) -> Option<Item> {
         found.name = name.to_string();
         found.ty = Some(typed(ty).0.to_string());
     } else {
-        assert!(block.prose.is_empty(), "nothing to show for {}", block.decl);
+        assert!(block.prose.is_empty() || block.decl.ends_with(" = {}"), "nothing to show for {}", block.decl);
 
         return None;
     }

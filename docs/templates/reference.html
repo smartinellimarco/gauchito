@@ -23,7 +23,11 @@
         {{ <entries title="Parameters" entries={item.params} /> }}
         {{ <entries title="Fields" entries={item.fields} /> }}
         {%- endif %}
+        {%- if item.kind == "request" %}
+        {{ <entries title="Answers" entries={item.returns} /> }}
+        {%- else %}
         {{ <entries title="Returns" entries={item.returns} /> }}
+        {%- endif %}
     </section>
     {%- endfor %}
 </article>
