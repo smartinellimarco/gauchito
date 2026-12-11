@@ -46,8 +46,10 @@ with it `gau`, printing the error. You can catch them with `pcall`, like any Lua
 local ok, err = pcall(buf.apply, buf, splices)
 ```
 
-A few can come from almost any call: `position N is not a char boundary`, for a position that
-falls inside a character or past the end; `bad argument #N to ...`, for a value of the wrong type
+A few can come from almost any call. Every call that reads or changes a buffer checks what it is
+given the same way: `position N is not a char boundary`, for a position that falls inside a
+character or past the end; `line N is past the last line`; and `from N is past to M`, for a range
+given backwards. Then `bad argument #N to ...`, for a value of the wrong type
 or a negative number where a position or a size goes; and `error converting Lua X to Y`, for a
 field of a request of the wrong type. The rest belong to one call each, and the
 reference lists them under it.

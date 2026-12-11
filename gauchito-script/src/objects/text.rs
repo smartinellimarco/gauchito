@@ -16,17 +16,7 @@ impl Text {
             _ => return Err(LuaError::runtime(format!("{what}: a string, a buffer or {{ buf, from, to }}"))),
         };
         let buf = buf.0.borrow();
-        let len = buf.text().len();
-        let to = match to {
-            Some(to) => to.min(len),
-            None => len,
-        };
-        let to = LuaBuffer::boundary(&buf, to)?;
-        let from = match from {
-            Some(from) => from.min(to),
-            None => 0,
-        };
-        let from = LuaBuffer::boundary(&buf, from)?;
+        let (from, to) = LuaBuffer::range(&buf, from.unwrap_or(0), to.unwrap_or(buf.text().len()), what)?;
 
         Ok(Text::Rope(buf.text().clone(), from, to))
     }

@@ -31,6 +31,22 @@ impl LuaBuffer {
         Ok(pos)
     }
 
+    pub(crate) fn range(buf: &Buffer, from: usize, to: usize, who: &str) -> LuaResult<(usize, usize)> {
+        if from > to {
+            return Err(LuaError::runtime(format!("{who}: from {from} is past to {to}")));
+        }
+
+        Ok((LuaBuffer::boundary(buf, from)?, LuaBuffer::boundary(buf, to)?))
+    }
+
+    fn line(buf: &Buffer, n: usize) -> LuaResult<usize> {
+        if n > last_navigable_line(&buf.text().slice(..)) {
+            return Err(LuaError::runtime(format!("line {n} is past the last line")));
+        }
+
+        Ok(n)
+    }
+
     pub(crate) fn tab_width(width: usize) -> LuaResult<usize> {
         if width == 0 {
             return Err(LuaError::runtime("tab width must be at least 1"));
@@ -202,26 +218,25 @@ impl LuaUserData for LuaBuffer {
 
         methods.add_method("char", |_, this, pos: usize| {
             let buf = this.0.borrow();
+            let pos = LuaBuffer::boundary(&buf, pos)?;
 
-            if pos >= buf.text().len() {
+            if pos == buf.text().len() {
                 return Ok(String::new());
             }
-
-            let pos = LuaBuffer::boundary(&buf, pos)?;
 
             Ok(buf.text().char(pos).to_string())
         });
 
         methods.add_method("slice", |_, this, (from, to): (usize, usize)| {
             let buf = this.0.borrow();
-            let to = LuaBuffer::boundary(&buf, to.min(buf.text().len()))?;
-            let from = LuaBuffer::boundary(&buf, from.min(to))?;
+            let (from, to) = LuaBuffer::range(&buf, from, to, "buf:slice")?;
 
             Ok(buf.text().slice(from..to).to_string())
         });
 
         methods.add_method("line", |_, this, n: usize| {
             let buf = this.0.borrow();
+            let n = LuaBuffer::line(&buf, n)?;
 
             if n >= buf.text().len_lines(LINES) {
                 return Ok(String::new());
@@ -242,12 +257,14 @@ impl LuaUserData for LuaBuffer {
 
         methods.add_method("bol", |_, this, n: usize| {
             let buf = this.0.borrow();
+            let n = LuaBuffer::line(&buf, n)?;
 
             Ok(move_to_line(&buf.text().slice(..), n))
         });
 
         methods.add_method("eol", |_, this, n: usize| {
             let buf = this.0.borrow();
+            let n = LuaBuffer::line(&buf, n)?;
             let text = buf.text().slice(..);
             let bol = move_to_line(&text, n);
 
@@ -256,13 +273,14 @@ impl LuaUserData for LuaBuffer {
 
         methods.add_method("line_at", |_, this, pos: usize| {
             let buf = this.0.borrow();
+            let pos = LuaBuffer::boundary(&buf, pos)?;
             let len = buf.text().len();
 
             if len == 0 {
                 return Ok(0);
             }
 
-            if pos >= len {
+            if pos == len {
                 let last = buf.text().byte(len - 1);
 
                 if last == b'\n' || last == b'\r' {
@@ -272,19 +290,17 @@ impl LuaUserData for LuaBuffer {
                 return Ok(buf.text().byte_to_line_idx(len - 1, LINES));
             }
 
-            let pos = LuaBuffer::boundary(&buf, pos)?;
-
             Ok(buf.text().byte_to_line_idx(pos, LINES))
         });
 
         methods.add_method("char_class", |_, this, (pos, word): (usize, Option<String>)| {
             let buf = this.0.borrow();
+            let pos = LuaBuffer::boundary(&buf, pos)?;
 
-            if pos >= buf.text().len() {
+            if pos == buf.text().len() {
                 return Ok("eol");
             }
 
-            let pos = LuaBuffer::boundary(&buf, pos)?;
             let word = word.unwrap_or_default();
 
             match char_class(buf.text().char(pos), &word) {
@@ -341,6 +357,7 @@ impl LuaUserData for LuaBuffer {
         methods.add_method("byte_of", |lua, this, (line, col, tw): (usize, usize, usize)| {
             let tw = LuaBuffer::tab_width(tw)?;
             let buf = this.0.borrow();
+            let line = LuaBuffer::line(&buf, line)?;
 
             Ok(byte_at(&buf.text().slice(..), line, col, tw, Clusters::of(lua)))
         });
@@ -396,7 +413,7 @@ impl LuaUserData for LuaBuffer {
             };
 
             match buf.map(pos, since, gravity) {
-                Ok(now) => Ok(now),
+                Ok(now) => LuaBuffer::boundary(&buf, now),
                 Err(e) => Err(LuaVersion::missing(e, "buf:map")),
             }
         });
@@ -426,11 +443,6 @@ impl LuaUserData for LuaBuffer {
             for mark in &marks {
                 let from: usize = mark.get("from")?;
                 let to: usize = mark.get("to")?;
-
-                if from > to {
-                    return Err(LuaError::runtime(format!("buf:mark: from {from} is past to {to}")));
-                }
-
                 let gravity = LuaBuffer::read_gravity(mark.get("gravity")?)?;
                 let data = LuaBuffer::read_data(mark.get("data")?)?;
 
@@ -440,8 +452,7 @@ impl LuaUserData for LuaBuffer {
             let mut buf = this.0.borrow_mut();
 
             for spec in &specs {
-                LuaBuffer::boundary(&buf, spec.from)?;
-                LuaBuffer::boundary(&buf, spec.to)?;
+                LuaBuffer::range(&buf, spec.from, spec.to, "buf:mark")?;
             }
 
             let mut ids = Vec::new();
@@ -506,6 +517,7 @@ impl LuaUserData for LuaBuffer {
         methods.add_method("marks_in", |lua, this, (ns, from, to): (LuaUserDataRef<LuaNamespace>, usize, usize)| {
             let reads = {
                 let mut buf = this.0.borrow_mut();
+                let (from, to) = LuaBuffer::range(&buf, from, to, "buf:marks_in")?;
 
                 buf.marks_in(&ns.0, from, to)
             };

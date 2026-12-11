@@ -12,12 +12,18 @@
 -- os.clock and os.date; and the base functions except print, warn, load, loadfile, dofile and _G.
 -- require and package aren't there either.
 --
--- Some errors can come from any call, and the calls below don't repeat them: `position N is not a
--- char boundary`, for a position inside a char or past the end; `bad argument #N to ...`, for a
--- value of the wrong type or a negative number where a position, a count or a size goes; `error
--- converting Lua X to Y`, for a field of a request of the wrong type; and, wherever a
--- `gauchito.Text` goes, `<name>: a string, a buffer or { buf, from, to }`. An error raised by a
--- request stops the coroutine that yielded it. See [Errors](../../concepts/errors/).
+-- A position is a byte offset from 0 to the length of the text, on a char boundary. A line counts
+-- from 0 to the last one. A range goes from `from` up to `to`, without the byte at `to`, and `from`
+-- is never past `to`. Anything else is a bug in the config, and every call and request that reads or
+-- changes a buffer raises the same errors for it, which the calls below don't repeat: `position N
+-- is not a char boundary`, for a position inside a char or past the end; `line N is past the last
+-- line`; and `<name>: from N is past to M`. Drawing is the exception: what falls off the screen or
+-- off the line isn't drawn.
+--
+-- Three more can come from any call: `bad argument #N to ...`, for a value of the wrong type or a
+-- negative number where a position, a count or a size goes; `error converting Lua X to Y`, for a
+-- field of a request of the wrong type; and, wherever a `gauchito.Text` goes, `<name>: a string, a
+-- buffer or { buf, from, to }`. An error raised by a request stops the coroutine that yielded it. See [Errors](../../concepts/errors/).
 
 gauchito = {}
 
@@ -191,8 +197,8 @@ local buf = {}
 --- version is an error wherever one is asked for.
 ---@class gauchito.Version
 
---- Text a request consumes: a string as given, or a buffer's text, whole or from `from` to `to`,
---- clamped as `slice` clamps them. A buffer goes as a copy of its rope that costs a pointer, so its
+--- Text a request consumes: a string as given, or a buffer's text, whole or from `from` to `to`. A
+--- buffer goes as a copy of its rope that costs a pointer, so its
 --- text never crosses into Lua.
 ---@alias gauchito.Text string | gauchito.Buffer | { [1]: gauchito.Buffer, [2]?: integer, [3]?: integer }
 
@@ -264,7 +270,9 @@ function buf:apply(splices) end
 function buf:undo(versions) end
 
 --- Where `pos` at version `v` is now, moved by every batch since. `gravity` says where it goes when
---- text came in exactly at it: `'left'` before the text, `'right'` after it.
+--- text came in exactly at it: `'left'` before the text, `'right'` after it. The text of `v` is gone,
+--- so `pos` is checked by where it lands: one that was inside a char still is, and is an error; one
+--- past the end of that text lands at the end of this one.
 ---
 --- Errors: `buf:map: gravity is 'left' or 'right', not '...'`; `buf:map: a version of another
 --- buffer`; `buf:map: that version was forgotten`.
@@ -309,34 +317,34 @@ function buf:len() end
 ---@return integer
 function buf:line_count() end
 
---- The char at `pos`, or `''` at or past the end.
+--- The char at `pos`, or `''` at the end of the text.
 ---@param pos integer
 ---@return string
 function buf:char(pos) end
 
---- The text from `from` to `to`. Both are clamped to the text, so `buf:slice(0, buf:len())` is the
+--- The text from `from` to `to`, so `buf:slice(0, buf:len())` is the
 --- whole text. This copies it into Lua; a request that takes text takes the buffer itself.
 ---@param from integer
 ---@param to integer
 ---@return string
 function buf:slice(from, to) end
 
---- Line `n` without its line break, or `''` past the last line.
+--- Line `n` without its line break.
 ---@param n integer
 ---@return string
 function buf:line(n) end
 
---- Where line `n` starts. Past the last line, where the last line starts.
+--- Where line `n` starts.
 ---@param n integer
 ---@return integer
 function buf:bol(n) end
 
---- Where line `n` ends, before its line break. Past the last line, where the last line ends.
+--- Where line `n` ends, before its line break.
 ---@param n integer
 ---@return integer
 function buf:eol(n) end
 
---- The line `pos` is on. Past the end, the last line.
+--- The line `pos` is on.
 ---@param pos integer
 ---@return integer
 function buf:line_at(pos) end
@@ -368,7 +376,7 @@ function buf:first_non_ws(pos) end
 
 --- The class of the char at `pos`: `eol` for `\n` and `\r`, `whitespace` for spaces, tabs and the
 --- rest of Unicode's whitespace, `word` for letters, digits and the chars in `word`, like zsh's
---- WORDCHARS, and `punct` for the rest. At or past the end, `eol`.
+--- WORDCHARS, and `punct` for the rest. At the end of the text, `eol`.
 ---
 --- ```lua
 --- buf:char_class(pos, '_')
@@ -378,18 +386,17 @@ function buf:first_non_ws(pos) end
 ---@return "eol" | "whitespace" | "word" | "punct"
 function buf:char_class(pos, word) end
 
---- The screen column of `byte` on its line, with tabs `tw` wide. A byte inside a grapheme gives the
+--- The screen column of `pos` on its line, with tabs `tw` wide. A position inside a grapheme gives the
 --- column where the grapheme starts. `buf:col_of(1, 4)` on `'\tab'` is 4.
 ---
 --- Errors: `tab width must be at least 1`.
----@param byte integer
+---@param pos integer
 ---@param tw integer # at least 1
 ---@return integer
-function buf:col_of(byte, tw) end
+function buf:col_of(pos, tw) end
 
 --- The byte on screen column `col` of line `n`, with tabs `tw` wide. A column inside a wide char or
---- a tab gives the byte of that char; a column past the end gives the end of the line, and a line
---- past the last one means the last.
+--- a tab gives the byte of that char; a column past the end gives the end of the line.
 ---
 --- Errors: `tab width must be at least 1`.
 ---@param n integer
@@ -454,9 +461,9 @@ local sel = {}
 --- Replaces every range. The ranges are normalized like `ranges` reads them, and `primary` follows
 --- the range that holds it.
 ---
---- Errors: `sel:set: at least one range required`.
+--- Errors: `sel:set: at least one range required`; `sel:set: primary N is not one of M ranges`.
 ---@param ranges gauchito.Range[] # at least one
----@param primary? integer # index into `ranges`, 1 when left out, clamped to the list
+---@param primary? integer # index into `ranges`, 1 when left out
 function sel:set(ranges, primary) end
 
 -- # Marks
@@ -529,7 +536,7 @@ function buf:clear(ns) end
 
 --- The marks of `ns` that start from `from` to `to`, both included, or that start before `from` and
 --- end after it, sorted by `from`, then `to`. Line `n` is `buf:bol(n)` to `buf:eol(n)`, and the
---- whole text is 0 to `buf:len()`. A `from` past `to` finds nothing, as `slice` gives no text.
+--- whole text is 0 to `buf:len()`.
 ---@param ns gauchito.Namespace
 ---@param from integer
 ---@param to integer
@@ -988,8 +995,7 @@ gauchito.stdio = nil
 --- word boundary. It runs on a worker over a copy of the text that costs a pointer, so the buffer
 --- can change meanwhile; the spans speak about the text as it was asked.
 ---
---- `from` and `to` default to the whole text, are clamped as `slice` clamps them, and must sit on
---- char boundaries. Fails with the regex's message when the pattern doesn't parse.
+--- `from` and `to` default to the whole text. Fails with the regex's message when the pattern doesn't parse.
 ---
 --- ```lua
 --- local spans = coroutine.yield({ 'search', buf, '(?i)hola', head })

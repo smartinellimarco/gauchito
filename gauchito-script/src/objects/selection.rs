@@ -73,10 +73,16 @@ impl LuaUserData for LuaSelection {
                 LuaBuffer::boundary(&buf, span.head)?;
             }
 
-            let primary = match primary {
-                Some(primary) => primary.saturating_sub(1),
-                None => 0,
-            };
+            let primary = primary.unwrap_or(1);
+
+            if primary == 0 || primary > spans.len() {
+                return Err(LuaError::runtime(format!(
+                    "sel:set: primary {primary} is not one of {} ranges",
+                    spans.len()
+                )));
+            }
+
+            let primary = primary - 1;
 
             this.selection.borrow_mut().set(&mut buf, &spans, primary);
 

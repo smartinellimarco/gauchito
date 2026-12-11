@@ -15,17 +15,50 @@ fn the_buffer_queries_read_lines_and_ends_the_way_the_motions_expect() {
             return table.concat({
                 buf:line_count(),
                 buf:char(0), buf:char(3) == '\r' and 'cr' or '?', '[' .. buf:char(9) .. ']',
-                buf:slice(0, 100) == buf:slice(0, buf:len()) and 'clamped' or '?',
-                '[' .. buf:slice(5, 2) .. ']',
-                buf:line(0), buf:line(1), '[' .. buf:line(2) .. ']', '[' .. buf:line(9) .. ']',
-                buf:bol(1), buf:bol(9), buf:eol(0),
+                buf:slice(5, 8),
+                buf:line(0), buf:line(1), '[' .. buf:line(2) .. ']',
+                buf:bol(1), buf:bol(2), buf:eol(0),
                 buf:line_at(0), buf:line_at(6), buf:line_at(9),
                 buf:char_class(0), buf:char_class(3), buf:char_class(9),
                 buf:len(),
             }, ' ')
             "#,
     );
-    assert_eq!(seen, "3 u cr [] clamped [] uno dos [] [] 5 9 3 0 1 2 word eol eol 9");
+    assert_eq!(seen, "3 u cr [] dos uno dos [] 5 9 3 0 1 2 word eol eol 9");
+}
+
+#[test]
+fn a_position_or_a_line_past_the_end_and_a_range_backwards_are_lua_errors() {
+    let (rt, _keys) = runtime(vec![]);
+    let cases = [
+        ("buf:char(4)", "position 4 is not a char boundary"),
+        ("buf:char_class(4)", "position 4 is not a char boundary"),
+        ("buf:line_at(4)", "position 4 is not a char boundary"),
+        ("buf:right(4)", "position 4 is not a char boundary"),
+        ("buf:slice(0, 4)", "position 4 is not a char boundary"),
+        ("buf:slice(2, 1)", "buf:slice: from 2 is past to 1"),
+        ("buf:marks_in(ns, 2, 1)", "buf:marks_in: from 2 is past to 1"),
+        ("buf:marks_in(ns, 0, 4)", "position 4 is not a char boundary"),
+        ("buf:line(2)", "line 2 is past the last line"),
+        ("buf:bol(2)", "line 2 is past the last line"),
+        ("buf:eol(2)", "line 2 is past the last line"),
+        ("buf:byte_of(2, 0, 4)", "line 2 is past the last line"),
+        ("sel:set({ { anchor = 0, head = 0 } }, 2)", "sel:set: primary 2 is not one of 1 ranges"),
+        ("sel:set({ { anchor = 0, head = 0 } }, 0)", "sel:set: primary 0 is not one of 1 ranges"),
+    ];
+
+    eval::<()>(&rt, "buf = gauchito.buf.new('a\\nb') ns = gauchito.ns() sel = gauchito.selection.new(buf)");
+
+    for (call, message) in cases {
+        let error = rt.lua.load(call).set_environment(rt.env.clone()).exec().unwrap_err().to_string();
+
+        assert!(error.contains(message), "{call}: {error}");
+    }
+
+    assert_eq!(
+        eval::<String>(&rt, "return buf:char(3) .. buf:char_class(3) .. buf:line_at(3) .. buf:line(1)"),
+        "eol1b"
+    );
 }
 
 #[test]
@@ -127,7 +160,7 @@ fn a_batch_that_overlaps_is_a_lua_error_and_changes_nothing() {
             "#,
     );
     assert!(message.contains("overlap"), "{message}");
-    assert_eq!(eval::<String>(&rt, "return buf:slice(0, 9)"), "abc");
+    assert_eq!(eval::<String>(&rt, "return buf:slice(0, buf:len())"), "abc");
 }
 
 #[test]

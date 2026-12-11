@@ -272,7 +272,7 @@
         "kind": "type",
         "name": "Text",
         "params": [],
-        "prose": "Text a request consumes: a string as given, or a buffer's text, whole or from `from` to `to`,\nclamped as `slice` clamps them. A buffer goes as a copy of its rope that costs a pointer, so its\ntext never crosses into Lua.\n",
+        "prose": "Text a request consumes: a string as given, or a buffer's text, whole or from `from` to `to`. A\nbuffer goes as a copy of its rope that costs a pointer, so its\ntext never crosses into Lua.\n",
         "returns": [],
         "type": [
           {
@@ -558,7 +558,7 @@
             ]
           }
         ],
-        "prose": "Where `pos` at version `v` is now, moved by every batch since. `gravity` says where it goes when\ntext came in exactly at it: `'left'` before the text, `'right'` after it.\n\nErrors: `buf:map: gravity is 'left' or 'right', not '...'`; `buf:map: a version of another\nbuffer`; `buf:map: that version was forgotten`.\n\n```lua\nlocal v = buf.version\nbuf:apply({ gauchito.splice.new(0, 0, '¡') })\nbuf:map(10, v, 'right') -- 12\n```\n",
+        "prose": "Where `pos` at version `v` is now, moved by every batch since. `gravity` says where it goes when\ntext came in exactly at it: `'left'` before the text, `'right'` after it. The text of `v` is gone,\nso `pos` is checked by where it lands: one that was inside a char still is, and is an error; one\npast the end of that text lands at the end of this one.\n\nErrors: `buf:map: gravity is 'left' or 'right', not '...'`; `buf:map: a version of another\nbuffer`; `buf:map: that version was forgotten`.\n\n```lua\nlocal v = buf.version\nbuf:apply({ gauchito.splice.new(0, 0, '¡') })\nbuf:map(10, v, 'right') -- 12\n```\n",
         "returns": [
           {
             "desc": "",
@@ -715,7 +715,7 @@
             ]
           }
         ],
-        "prose": "The char at `pos`, or `''` at or past the end.\n",
+        "prose": "The char at `pos`, or `''` at the end of the text.\n",
         "returns": [
           {
             "desc": "",
@@ -754,7 +754,7 @@
             ]
           }
         ],
-        "prose": "The text from `from` to `to`. Both are clamped to the text, so `buf:slice(0, buf:len())` is the\nwhole text. This copies it into Lua; a request that takes text takes the buffer itself.\n",
+        "prose": "The text from `from` to `to`, so `buf:slice(0, buf:len())` is the\nwhole text. This copies it into Lua; a request that takes text takes the buffer itself.\n",
         "returns": [
           {
             "desc": "",
@@ -784,7 +784,7 @@
             ]
           }
         ],
-        "prose": "Line `n` without its line break, or `''` past the last line.\n",
+        "prose": "Line `n` without its line break.\n",
         "returns": [
           {
             "desc": "",
@@ -814,7 +814,7 @@
             ]
           }
         ],
-        "prose": "Where line `n` starts. Past the last line, where the last line starts.\n",
+        "prose": "Where line `n` starts.\n",
         "returns": [
           {
             "desc": "",
@@ -844,7 +844,7 @@
             ]
           }
         ],
-        "prose": "Where line `n` ends, before its line break. Past the last line, where the last line ends.\n",
+        "prose": "Where line `n` ends, before its line break.\n",
         "returns": [
           {
             "desc": "",
@@ -874,7 +874,7 @@
             ]
           }
         ],
-        "prose": "The line `pos` is on. Past the end, the last line.\n",
+        "prose": "The line `pos` is on.\n",
         "returns": [
           {
             "desc": "",
@@ -1063,7 +1063,7 @@
             ]
           }
         ],
-        "prose": "The class of the char at `pos`: `eol` for `\\n` and `\\r`, `whitespace` for spaces, tabs and the\nrest of Unicode's whitespace, `word` for letters, digits and the chars in `word`, like zsh's\nWORDCHARS, and `punct` for the rest. At or past the end, `eol`.\n\n```lua\nbuf:char_class(pos, '_')\n```\n",
+        "prose": "The class of the char at `pos`: `eol` for `\\n` and `\\r`, `whitespace` for spaces, tabs and the\nrest of Unicode's whitespace, `word` for letters, digits and the chars in `word`, like zsh's\nWORDCHARS, and `punct` for the rest. At the end of the text, `eol`.\n\n```lua\nbuf:char_class(pos, '_')\n```\n",
         "returns": [
           {
             "desc": "",
@@ -1085,7 +1085,7 @@
         "params": [
           {
             "desc": "",
-            "name": "byte",
+            "name": "pos",
             "type": [
               {
                 "text": "integer"
@@ -1102,7 +1102,7 @@
             ]
           }
         ],
-        "prose": "The screen column of `byte` on its line, with tabs `tw` wide. A byte inside a grapheme gives the\ncolumn where the grapheme starts. `buf:col_of(1, 4)` on `'\\tab'` is 4.\n\nErrors: `tab width must be at least 1`.\n",
+        "prose": "The screen column of `pos` on its line, with tabs `tw` wide. A position inside a grapheme gives the\ncolumn where the grapheme starts. `buf:col_of(1, 4)` on `'\\tab'` is 4.\n\nErrors: `tab width must be at least 1`.\n",
         "returns": [
           {
             "desc": "",
@@ -1150,7 +1150,7 @@
             ]
           }
         ],
-        "prose": "The byte on screen column `col` of line `n`, with tabs `tw` wide. A column inside a wide char or\na tab gives the byte of that char; a column past the end gives the end of the line, and a line\npast the last one means the last.\n\nErrors: `tab width must be at least 1`.\n",
+        "prose": "The byte on screen column `col` of line `n`, with tabs `tw` wide. A column inside a wide char or\na tab gives the byte of that char; a column past the end gives the end of the line.\n\nErrors: `tab width must be at least 1`.\n",
         "returns": [
           {
             "desc": "",
@@ -3246,7 +3246,7 @@
             ]
           }
         ],
-        "prose": "The marks of `ns` that start from `from` to `to`, both included, or that start before `from` and\nend after it, sorted by `from`, then `to`. Line `n` is `buf:bol(n)` to `buf:eol(n)`, and the\nwhole text is 0 to [`buf:len()`](../buffers/#buf-len). A `from` past `to` finds nothing, as `slice` gives no text.\n",
+        "prose": "The marks of `ns` that start from `from` to `to`, both included, or that start before `from` and\nend after it, sorted by `from`, then `to`. Line `n` is `buf:bol(n)` to `buf:eol(n)`, and the\nwhole text is 0 to [`buf:len()`](../buffers/#buf-len).\n",
         "returns": [
           {
             "desc": "",
@@ -3552,7 +3552,7 @@
     ]
   },
   "runtime": {
-    "intro": "\ngau runs the config once, top to bottom, and calls the function it returns: that function is\nthe editor, and gau quits when it returns. It and every coroutine it starts ask gau for what\ntakes time by yielding a request, a table whose first entry names it, and gau continues them with\nthe answer. Everything else is a plain call that finishes before it returns. See\n[The runtime](../../concepts/runtime/).\n\nThe config sees the `gauchito` table; Lua's string, table, utf8, math and coroutine; os.time,\nos.clock and os.date; and the base functions except print, warn, load, loadfile, dofile and _G.\nrequire and package aren't there either.\n\nSome errors can come from any call, and the calls below don't repeat them: `position N is not a\nchar boundary`, for a position inside a char or past the end; `bad argument #N to ...`, for a\nvalue of the wrong type or a negative number where a position, a count or a size goes; `error\nconverting Lua X to Y`, for a field of a request of the wrong type; and, wherever a\n[`gauchito.Text`](../buffers/#text) goes, `<name>: a string, a buffer or { buf, from, to }`. An error raised by a\nrequest stops the coroutine that yielded it. See [Errors](../../concepts/errors/).",
+    "intro": "\ngau runs the config once, top to bottom, and calls the function it returns: that function is\nthe editor, and gau quits when it returns. It and every coroutine it starts ask gau for what\ntakes time by yielding a request, a table whose first entry names it, and gau continues them with\nthe answer. Everything else is a plain call that finishes before it returns. See\n[The runtime](../../concepts/runtime/).\n\nThe config sees the `gauchito` table; Lua's string, table, utf8, math and coroutine; os.time,\nos.clock and os.date; and the base functions except print, warn, load, loadfile, dofile and _G.\nrequire and package aren't there either.\n\nA position is a byte offset from 0 to the length of the text, on a char boundary. A line counts\nfrom 0 to the last one. A range goes from `from` up to `to`, without the byte at `to`, and `from`\nis never past `to`. Anything else is a bug in the config, and every call and request that reads or\nchanges a buffer raises the same errors for it, which the calls below don't repeat: `position N\nis not a char boundary`, for a position inside a char or past the end; `line N is past the last\nline`; and `<name>: from N is past to M`. Drawing is the exception: what falls off the screen or\noff the line isn't drawn.\n\nThree more can come from any call: `bad argument #N to ...`, for a value of the wrong type or a\nnegative number where a position, a count or a size goes; `error converting Lua X to Y`, for a\nfield of a request of the wrong type; and, wherever a [`gauchito.Text`](../buffers/#text) goes, `<name>: a string, a\nbuffer or { buf, from, to }`. An error raised by a request stops the coroutine that yielded it. See [Errors](../../concepts/errors/).",
     "items": [
       {
         "fields": [],
@@ -3899,7 +3899,7 @@
             ]
           }
         ],
-        "prose": "Answers the matches of the regex `pattern` between `from` and `to`, in order, as `{ from, to }`\nspans in bytes. The syntax is Rust's regex crate, Unicode aware: `(?i)` ignores case, `\\b` is a\nword boundary. It runs on a worker over a copy of the text that costs a pointer, so the buffer\ncan change meanwhile; the spans speak about the text as it was asked.\n\n`from` and `to` default to the whole text, are clamped as `slice` clamps them, and must sit on\nchar boundaries. Fails with the regex's message when the pattern doesn't parse.\n\n```lua\nlocal spans = coroutine.yield({ 'search', buf, '(?i)hola', head })\n```\n",
+        "prose": "Answers the matches of the regex `pattern` between `from` and `to`, in order, as `{ from, to }`\nspans in bytes. The syntax is Rust's regex crate, Unicode aware: `(?i)` ignores case, `\\b` is a\nword boundary. It runs on a worker over a copy of the text that costs a pointer, so the buffer\ncan change meanwhile; the spans speak about the text as it was asked.\n\n`from` and `to` default to the whole text. Fails with the regex's message when the pattern doesn't parse.\n\n```lua\nlocal spans = coroutine.yield({ 'search', buf, '(?i)hola', head })\n```\n",
         "returns": [],
         "type": null
       },
@@ -4299,7 +4299,7 @@
             ]
           },
           {
-            "desc": "index into `ranges`, 1 when left out, clamped to the list",
+            "desc": "index into `ranges`, 1 when left out",
             "name": "primary?",
             "type": [
               {
@@ -4308,7 +4308,7 @@
             ]
           }
         ],
-        "prose": "Replaces every range. The ranges are normalized like `ranges` reads them, and `primary` follows\nthe range that holds it.\n\nErrors: `sel:set: at least one range required`.\n",
+        "prose": "Replaces every range. The ranges are normalized like `ranges` reads them, and `primary` follows\nthe range that holds it.\n\nErrors: `sel:set: at least one range required`; `sel:set: primary N is not one of M ranges`.\n",
         "returns": [],
         "type": null
       }
