@@ -89,6 +89,8 @@ end
 `top` is the first line on screen, moved so the cursor's line shows. `f:line` answers the cell
 where `head` landed, and the cursor goes there (see [Drawing](@/concepts/drawing.md)).
 
+![The editor showing a file of four lines, with the cursor at its start and the file's name on a reversed status line at the bottom](../demos/tutorial-drawing.gif)
+
 ## Moving and typing
 
 Two helpers change the text and the cursor. `place` puts the cursor at a position. `replace`
@@ -151,6 +153,8 @@ end
 `buf:left` and `buf:right` step over whole characters, so backspace never cuts `ñ` or an emoji in
 half (see [Positions](@/concepts/text.md#positions)).
 
+![The cursor moves down two lines and to the end, types a word, opens a new line and types on it, then deletes a word with backspace and types another](../demos/tutorial-typing.gif)
+
 ## Saving
 
 A write says which file it expects to find, the stamp from the last read or write, and refuses if
@@ -168,6 +172,8 @@ local function save()
     message = 'saved'
 end
 ```
+
+![Typing marks the file as changed with a plus on the status line, and ctrl-s takes the mark away and says saved](../demos/tutorial-saving.gif)
 
 ## The main loop
 
@@ -201,6 +207,8 @@ them:
 ```
 
 A resize needs nothing of its own: every event ends in `show()`, and a new frame has the new size.
+
+![With a change not saved, ctrl-q stays in the editor and the status line asks for ctrl-q again to quit](../demos/tutorial-quitting.gif)
 
 ## The whole file
 

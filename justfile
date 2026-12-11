@@ -18,6 +18,6 @@ lint:
 docs:
     zola --root docs serve --open
 
-# record the demo on the docs' front page again
+# record the demos of the docs again
 demo:
-    vhs docs/demos/tour.tape
+    ls docs/demos/*.tape | xargs -n 1 vhs
