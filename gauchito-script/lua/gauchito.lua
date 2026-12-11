@@ -6,7 +6,7 @@
 -- the editor, and gau quits when it returns. It and every coroutine it starts ask gau for what
 -- takes time by yielding a request, a table whose first entry names it, and gau continues them with
 -- the answer. Everything else is a plain call that finishes before it returns. See
--- [The runtime](../concepts/runtime.md).
+-- [The runtime](../../concepts/runtime/).
 --
 -- The config sees the `gauchito` table; Lua's string, table, utf8, math and coroutine; os.time,
 -- os.clock and os.date; and the base functions except print, warn, load, loadfile, dofile and _G.
@@ -17,7 +17,7 @@
 -- value of the wrong type or a negative number where a position, a count or a size goes; `error
 -- converting Lua X to Y`, for a field of a request of the wrong type; and, wherever a
 -- `gauchito.Text` goes, `<name>: a string, a buffer or { buf, from, to }`. An error raised by a
--- request stops the coroutine that yielded it. See [Errors](../concepts/errors.md).
+-- request stops the coroutine that yielded it. See [Errors](../../concepts/errors/).
 
 gauchito = {}
 
@@ -60,7 +60,7 @@ gauchito.dirs = nil
 --
 -- Keys, the mouse, resizes, pastes, signals and the config's own events all arrive through one
 -- queue, read with `input`. A key is never bound to anything: the config reads it and decides. See
--- [Input](../concepts/input.md).
+-- [Input](../../concepts/input/).
 
 --- Waits for the next event. Only one coroutine can wait on `input` at a time.
 ---
@@ -164,7 +164,7 @@ function gauchito.mouse(on) end
 --
 -- A buffer is text, the positions that live on it, and a version. `apply` is the only way the
 -- text changes, and every position on the buffer follows the text through each change. See
--- [Text](../concepts/text.md), [Edits](../concepts/edits.md) and [Undo](../concepts/undo.md).
+-- [Text](../../concepts/text/), [Edits](../../concepts/edits/) and [Undo](../../concepts/undo/).
 
 gauchito.buf = {}
 
@@ -415,7 +415,7 @@ function buf:indent() end
 -- # Selections
 --
 -- A selection is one author's ranges on a buffer, a window's or a user's. Its ranges follow every
--- edit, as any position does. See [Selections](../concepts/selections.md).
+-- edit, as any position does. See [Selections](../../concepts/selections/).
 
 gauchito.selection = {}
 
@@ -462,7 +462,7 @@ function sel:set(ranges, primary) end
 -- # Marks
 --
 -- Marks are ranges that follow the text, each with data gau never looks at: diagnostics, search
--- matches, folds, anything a config wants to keep on the text. See [Marks](../concepts/marks.md).
+-- matches, folds, anything a config wants to keep on the text. See [Marks](../../concepts/marks/).
 
 --- A new namespace for marks.
 ---@return gauchito.Namespace
@@ -540,7 +540,7 @@ function buf:marks_in(ns, from, to) end
 --
 -- A frame is a blank screen the size of the terminal. The config draws text and buffer lines into
 -- it, cuts regions out of it for panes and popups, and puts it on screen with `draw`. See
--- [Drawing](../concepts/drawing.md).
+-- [Drawing](../../concepts/drawing/).
 
 --- A blank frame the size of the terminal. The first frame, `gauchito.mouse` or `input` of a run
 --- takes the terminal; a config that asks for none never does. In the config's top level it is an
@@ -659,7 +659,7 @@ function gauchito.width(text) end
 --
 -- Yielding a coroutine made with `coroutine.create` starts it in the background; the yield answers
 -- at once and both run, taking turns whenever one waits. Channels carry values between them. See
--- [Background work](../concepts/background.md).
+-- [Background work](../../concepts/background/).
 
 --- Stops what `co` waits on, closes it, and returns right away. An answer already on its way to
 --- `co` is dropped. A program it ran is killed, and a write in flight finishes anyway. Cancelling
@@ -720,7 +720,7 @@ function gauchito.chan() end
 --
 -- Reading, writing and moving files, and hearing when they change. A write never leaves a file
 -- half written, and a stamp says whether a file is still what you last saw. See
--- [Files](../concepts/files.md).
+-- [Files](../../concepts/files/).
 
 --- A file's identity on disk at one moment: its size and modification time. Opaque: compare it with
 --- `==` and nothing else. `false` stands for no file.
@@ -878,7 +878,7 @@ function gauchito.chan() end
 -- # Programs
 --
 -- Running a program and waiting for it, or starting one that keeps running and talking to it over
--- its stdin and stdout. There is no shell in between. See [Tools](../concepts/tools.md).
+-- its stdin and stdout. There is no shell in between. See [Tools](../../concepts/tools/).
 
 --- Runs a program with no shell in between, each of its arguments a string of its own, waits for it
 --- to exit, and answers `{ code, stdout, stderr }`. `code` is nil when a signal killed it. A
@@ -981,7 +981,7 @@ gauchito.stdio = nil
 -- # Search
 --
 -- Regex search over a buffer, listing and grepping a folder, and fuzzy matching. They run off the
--- thread Lua runs on, so the editor keeps answering meanwhile. See [Tools](../concepts/tools.md).
+-- thread Lua runs on, so the editor keeps answering meanwhile. See [Tools](../../concepts/tools/).
 
 --- Answers the matches of the regex `pattern` between `from` and `to`, in order, as `{ from, to }`
 --- spans in bytes. The syntax is Rust's regex crate, Unicode aware: `(?i)` ignores case, `\b` is a

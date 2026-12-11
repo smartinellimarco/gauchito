@@ -8,6 +8,7 @@ use super::*;
 mod api;
 mod docs;
 mod objects;
+mod reference;
 mod requests;
 mod scheduler;
 

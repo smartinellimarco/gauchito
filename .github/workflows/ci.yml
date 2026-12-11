@@ -31,12 +31,12 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
 
-  book:
-    name: Book
+  docs:
+    name: Docs
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
       - uses: taiki-e/install-action@v2
         with:
-          tool: mdbook
-      - run: mdbook build
+          tool: zola
+      - run: zola --root docs build

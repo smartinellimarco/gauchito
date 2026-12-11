@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+
+{% block title %}{{ page.title }} · {{ config.title }}{% endblock %}
+
+{% block main %}
+{%- set data = load_data(path="reference.json") %}
+{%- set part = data[page.slug] %}
+<article class="prose reference">
+    <p class="kicker">Reference</p>
+    <h1>{{ page.title }}</h1>
+    {{ part.intro | markdown | safe }}
+    {%- for item in part.items %}
+    <section class="item" id="{{ item.id }}">
+        <h2><a href="#{{ item.id }}"><code>{{ <signature item={item} /> }}</code></a></h2>
+        {{ item.prose | markdown | safe }}
+        {%- if item.type %}
+        <p class="is">Is {{ <type parts={item.type} /> }}</p>
+        {%- endif %}
+        {%- if item.kind == "request" %}
+        {{ <entries title="Arguments" entries={item.params} /> }}
+        {{ <entries title="Options" entries={item.fields} /> }}
+        {%- else %}
+        {{ <entries title="Parameters" entries={item.params} /> }}
+        {{ <entries title="Fields" entries={item.fields} /> }}
+        {%- endif %}
+        {{ <entries title="Returns" entries={item.returns} /> }}
+    </section>
+    {%- endfor %}
+</article>
+{% endblock %}
+
+{% block contents %}
+{%- set data = load_data(path="reference.json") %}
+<h2>On this page</h2>
+<ul>
+    {%- for item in data[page.slug].items %}
+    <li><a href="#{{ item.id }}"><code>{{ item.name }}</code></a></li>
+    {%- endfor %}
+</ul>
+{% endblock %}

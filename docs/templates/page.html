@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+
+{% block title %}{{ page.title }} · {{ config.title }}{% endblock %}
+
+{% block main %}
+<article class="prose">
+    <h1>{{ page.title }}</h1>
+    {{ page.content | safe }}
+</article>
+{% endblock %}
+
+{% block contents %}
+{%- if page.toc %}
+<h2>On this page</h2>
+<ul>
+    {%- for heading in page.toc %}
+    <li><a href="{{ heading.permalink }}">{{ heading.title }}</a></li>
+    {%- endfor %}
+</ul>
+{%- endif %}
+{% endblock %}

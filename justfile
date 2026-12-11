@@ -14,6 +14,6 @@ test:
 lint:
     cargo clippy --all-targets
 
-# serve the book and open it
+# serve the docs and open them
 docs:
-    mdbook serve --open
+    zola --root docs serve --open

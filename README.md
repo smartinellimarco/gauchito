@@ -33,4 +33,4 @@ gau [-c init.lua] [--version] [-- ...]
 Whatever the host doesn't take, and everything after `--`, reaches the config
 as `gauchito.argv`.
 
-`mdbook serve --open` serves the docs, from `docs/`.
+`zola --root docs serve --open` serves the docs, from `docs/`.

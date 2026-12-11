@@ -1,0 +1,4317 @@
+{
+  "background-work": {
+    "intro": "\nYielding a coroutine made with `coroutine.create` starts it in the background; the yield answers\nat once and both run, taking turns whenever one waits. Channels carry values between them. See\n[Background work](../../concepts/background/).",
+    "items": [
+      {
+        "fields": [],
+        "id": "cancel-request",
+        "kind": "request",
+        "name": "cancel",
+        "params": [
+          {
+            "desc": "",
+            "name": "co",
+            "type": [
+              {
+                "text": "thread"
+              }
+            ]
+          }
+        ],
+        "prose": "Stops what `co` waits on, closes it, and returns right away. An answer already on its way to\n`co` is dropped. A program it ran is killed, and a write in flight finishes anyway. Cancelling\nthe coroutine of the config's function ends gau. Use it instead of `coroutine.close`, which gau\ndoesn't hear about.\n\nErrors: `cancel: a coroutine can't cancel itself`.\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "sleep-request",
+        "kind": "request",
+        "name": "sleep",
+        "params": [
+          {
+            "desc": "",
+            "name": "ms",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          }
+        ],
+        "prose": "Answers after `ms` milliseconds, with nothing.\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "gauchito-chan",
+        "kind": "function",
+        "name": "gauchito.chan",
+        "params": [],
+        "prose": "A new channel, for one coroutine to wait on what others send it.\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../background-work/#channel",
+                "text": "Channel"
+              },
+              {
+                "text": ""
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "channel",
+        "kind": "type",
+        "name": "Channel",
+        "params": [],
+        "prose": "A queue between coroutines, made with [`gauchito.chan()`](../background-work/#gauchito-chan). Opaque.\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "channel-send-request",
+        "kind": "request",
+        "name": "send",
+        "params": [
+          {
+            "desc": "",
+            "name": "channel",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../background-work/#channel",
+                "text": "Channel"
+              },
+              {
+                "text": ""
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "value",
+            "type": [
+              {
+                "text": "any"
+              }
+            ]
+          }
+        ],
+        "prose": "Sends `value`, any Lua value but nil, to a channel, and answers true at once: a channel holds\nwhat nobody read yet, with no limit. The reader gets the same value, a table as the same table.\nAnswers nil and `closed` after `close`.\n\nErrors: `send: nothing to send`.\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "channel-recv-request",
+        "kind": "request",
+        "name": "recv",
+        "params": [
+          {
+            "desc": "",
+            "name": "channel",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../background-work/#channel",
+                "text": "Channel"
+              },
+              {
+                "text": ""
+              }
+            ]
+          }
+        ],
+        "prose": "Answers the oldest value sent to a channel, waiting for one if there is none. Answers nil once\nthe channel is closed and empty. Only one coroutine at a time can wait on a channel; a cancelled\none leaves the next value for whoever reads after it.\n\nErrors: `recv: another coroutine is reading`.\n\n```lua\nlocal answers = gauchito.chan()\ncoroutine.yield(coroutine.create(function()\n    coroutine.yield({ 'send', answers, { ok = true } })\nend))\nlocal answer = coroutine.yield({ 'recv', answers })\n```\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "channel-close-request",
+        "kind": "request",
+        "name": "close",
+        "params": [
+          {
+            "desc": "",
+            "name": "channel",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../background-work/#channel",
+                "text": "Channel"
+              },
+              {
+                "text": ""
+              }
+            ]
+          }
+        ],
+        "prose": "Closes a channel and answers true. What was sent before stays to be read; a reader waiting on an\nempty channel gets nil.\n",
+        "returns": [],
+        "type": null
+      }
+    ]
+  },
+  "buffers": {
+    "intro": "\nA buffer is text, the positions that live on it, and a version. `apply` is the only way the\ntext changes, and every position on the buffer follows the text through each change. See\n[Text](../../concepts/text/), [Edits](../../concepts/edits/) and [Undo](../../concepts/undo/).",
+    "items": [
+      {
+        "fields": [],
+        "id": "gauchito-buf-new",
+        "kind": "function",
+        "name": "gauchito.buf.new",
+        "params": [
+          {
+            "desc": "",
+            "name": "bytes?",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          }
+        ],
+        "prose": "A buffer holding `bytes`, empty without them. Nothing is guessed: bytes that aren't UTF-8 are\nrefused. A byte order mark stays, as the first char.\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../buffers/#buffer",
+                "text": "Buffer"
+              },
+              {
+                "text": "?"
+              }
+            ]
+          },
+          {
+            "desc": "`not utf-8`",
+            "name": "err",
+            "type": [
+              {
+                "text": "string?"
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [
+          {
+            "desc": "unique for the process",
+            "name": "id",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "version",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../buffers/#version",
+                "text": "Version"
+              },
+              {
+                "text": ""
+              }
+            ]
+          }
+        ],
+        "id": "buffer",
+        "kind": "type",
+        "name": "Buffer",
+        "params": [],
+        "prose": "Text, the positions that live on it, and a version. A buffer has no path: the config tracks\nwhich file it came from.\n\nEvery position is a byte offset from 0. A position that falls inside a char is an error. Lines\ncount from 0, and a text that ends with a line break has an empty last line a cursor can stand\non.\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "version",
+        "kind": "type",
+        "name": "Version",
+        "params": [],
+        "prose": "Opaque: compare it with `==` and nothing else. It changes once per batch that does something,\neach `apply`, `undo` or `replace`, and only then. It belongs to its buffer: another buffer's\nversion is an error wherever one is asked for.\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "text",
+        "kind": "type",
+        "name": "Text",
+        "params": [],
+        "prose": "Text a request consumes: a string as given, or a buffer's text, whole or from `from` to `to`,\nclamped as `slice` clamps them. A buffer goes as a copy of its rope that costs a pointer, so its\ntext never crosses into Lua.\n",
+        "returns": [],
+        "type": [
+          {
+            "text": "string | "
+          },
+          {
+            "href": "../buffers/#buffer",
+            "text": "Buffer"
+          },
+          {
+            "text": " | { [1]: "
+          },
+          {
+            "href": "../buffers/#buffer",
+            "text": "Buffer"
+          },
+          {
+            "text": ", [2]?: integer, [3]?: integer }"
+          }
+        ]
+      },
+      {
+        "fields": [],
+        "id": "gauchito-splice-new",
+        "kind": "function",
+        "name": "gauchito.splice.new",
+        "params": [
+          {
+            "desc": "",
+            "name": "p",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "q",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "text",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          }
+        ],
+        "prose": "Positions are checked when the splice is applied.\n\nErrors: `splice.new: p (N) must be <= q (M)`.\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../buffers/#splice",
+                "text": "Splice"
+              },
+              {
+                "text": ""
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "splice",
+        "kind": "type",
+        "name": "Splice",
+        "params": [],
+        "prose": "Replace bytes `p` to `q` with `text`. An insert has `p == q`, a delete has `text == ''`.\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "buf-apply",
+        "kind": "function",
+        "name": "buf:apply",
+        "params": [
+          {
+            "desc": "",
+            "name": "splices",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../buffers/#splice",
+                "text": "Splice"
+              },
+              {
+                "text": "[]"
+              }
+            ]
+          }
+        ],
+        "prose": "The only way the text changes. Every offset in `splices` speaks about the text before the batch,\nso the order of the list doesn't matter. Splices that overlap are an error, and so are offsets\ninside a char.\n\nEvery position on the buffer holds on to a byte: a left one to the byte before it, a right one\nto the byte after it, and a cursor as a left one. Text put in exactly at a position goes after a\nleft one and before a right one, so a cursor stays before what was typed at it until [`sel:set`](../selections/#sel-set)\nmoves it. A position whose byte is deleted sits where that byte was, until an undo brings it\nback.\n\nThe version moves once, unless `splices` is empty. `undo` and `map` take versions.\n\nErrors: `buf:apply: the splices of a batch overlap`.\n\n```lua\nlocal head = sel.ranges[sel.primary].head\nlocal _, edits = buf:apply({ gauchito.splice.new(head, head, 'x') })\nsel:set({ { anchor = edits[1].new_to, head = edits[1].new_to } })\n```\n",
+        "returns": [
+          {
+            "desc": "nil when `splices` is empty",
+            "name": "version",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../buffers/#version",
+                "text": "Version"
+              },
+              {
+                "text": "?"
+              }
+            ]
+          },
+          {
+            "desc": "what changed, empty when nothing did",
+            "name": "edits",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../buffers/#edit",
+                "text": "Edit"
+              },
+              {
+                "text": "[]"
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [
+          {
+            "desc": "",
+            "name": "from",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "removed",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          },
+          {
+            "desc": "where the text it put in ends",
+            "name": "new_to",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          }
+        ],
+        "id": "edit",
+        "kind": "type",
+        "name": "Edit",
+        "params": [],
+        "prose": "One change a batch made, as `apply`, `undo` and `replace` answer them: left to right, each\nspeaking about the text the one before it left. So `from` and the text it put in,\n`buf:slice(from, new_to)`, are where they are now, and `removed` is the text it took out. That\nis the order a language server's `didChange` and a parser's incremental edit take them in.\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "buf-undo",
+        "kind": "function",
+        "name": "buf:undo",
+        "params": [
+          {
+            "desc": "",
+            "name": "versions",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../buffers/#version",
+                "text": "Version"
+              },
+              {
+                "text": "[]"
+              }
+            ]
+          }
+        ],
+        "prose": "Takes the batches of `versions` out of the text as it is now, in one batch. Anything edited\nsince stays: what someone else typed inside these batches is kept, and what they deleted stays\ndeleted. Text these batches cut comes back with every selection and mark end it had. Any batch\ncan be undone, a reload's or another selection's too; the config chooses which.\n\nAn undo is a batch like any other, so a redo is the undo of the undo.\n\nErrors: `buf:undo: a version of another buffer`; `buf:undo: that version was forgotten`;\n`buf:undo: the version a buffer starts at has no batch`.\n\n```lua\nlocal v = buf:apply(splices)\nlocal undone = buf:undo({ v })\nbuf:undo({ undone })\n```\n",
+        "returns": [
+          {
+            "desc": "nil when `versions` is empty",
+            "name": "version",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../buffers/#version",
+                "text": "Version"
+              },
+              {
+                "text": "?"
+              }
+            ]
+          },
+          {
+            "desc": "what changed, empty when nothing did",
+            "name": "edits",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../buffers/#edit",
+                "text": "Edit"
+              },
+              {
+                "text": "[]"
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "buf-map",
+        "kind": "function",
+        "name": "buf:map",
+        "params": [
+          {
+            "desc": "",
+            "name": "pos",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "v",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../buffers/#version",
+                "text": "Version"
+              },
+              {
+                "text": ""
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "gravity",
+            "type": [
+              {
+                "text": "'left'|'right'"
+              }
+            ]
+          }
+        ],
+        "prose": "Where `pos` at version `v` is now, moved by every batch since. `gravity` says where it goes when\ntext came in exactly at it: `'left'` before the text, `'right'` after it.\n\nErrors: `buf:map: gravity is 'left' or 'right', not '...'`; `buf:map: a version of another\nbuffer`; `buf:map: that version was forgotten`.\n\n```lua\nlocal v = buf.version\nbuf:apply({ gauchito.splice.new(0, 0, '¡') })\nbuf:map(10, v, 'right') -- 12\n```\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "buf-forget",
+        "kind": "function",
+        "name": "buf:forget",
+        "params": [
+          {
+            "desc": "",
+            "name": "v",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../buffers/#version",
+                "text": "Version"
+              },
+              {
+                "text": ""
+              }
+            ]
+          }
+        ],
+        "prose": "Says the batches up to `v`, included, will never be undone. `map` from `v` still works; `undo`\nof `v` or anything before it is an error from then on.\n\nErrors: `buf:forget: a version of another buffer`.\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "buf-replace",
+        "kind": "function",
+        "name": "buf:replace",
+        "params": [
+          {
+            "desc": "",
+            "name": "bytes",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../buffers/#text",
+                "text": "Text"
+              },
+              {
+                "text": ""
+              }
+            ]
+          }
+        ],
+        "prose": "Takes in a whole new text through the edits that differ, made by nobody, so positions on text\nthat didn't change stay on it. The edits come from a diff by lines, then by chars inside each\nchanged block of up to 10,000 bytes, old and new together. This is how a reload keeps the\ncursors in place.\n\n```lua\nlocal new, stamp = coroutine.yield({ 'read', path, buffer = true })\nbuf:replace(new)\n```\n",
+        "returns": [
+          {
+            "desc": "nil when the text was the same or isn't utf-8",
+            "name": "version",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../buffers/#version",
+                "text": "Version"
+              },
+              {
+                "text": "?"
+              }
+            ]
+          },
+          {
+            "desc": "what changed, or `not utf-8`, and nothing changes",
+            "name": "edits",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../buffers/#edit",
+                "text": "Edit"
+              },
+              {
+                "text": "[] | string"
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "buf-len",
+        "kind": "function",
+        "name": "buf:len",
+        "params": [],
+        "prose": "The length of the text, in bytes.\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "buf-line_count",
+        "kind": "function",
+        "name": "buf:line_count",
+        "params": [],
+        "prose": "How many lines a cursor can be on, counting the empty one after a final line break.\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "buf-char",
+        "kind": "function",
+        "name": "buf:char",
+        "params": [
+          {
+            "desc": "",
+            "name": "pos",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          }
+        ],
+        "prose": "The char at `pos`, or `''` at or past the end.\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "buf-slice",
+        "kind": "function",
+        "name": "buf:slice",
+        "params": [
+          {
+            "desc": "",
+            "name": "from",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "to",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          }
+        ],
+        "prose": "The text from `from` to `to`. Both are clamped to the text, so `buf:slice(0, buf:len())` is the\nwhole text. This copies it into Lua; a request that takes text takes the buffer itself.\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "buf-line",
+        "kind": "function",
+        "name": "buf:line",
+        "params": [
+          {
+            "desc": "",
+            "name": "n",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          }
+        ],
+        "prose": "Line `n` without its line break, or `''` past the last line.\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "buf-bol",
+        "kind": "function",
+        "name": "buf:bol",
+        "params": [
+          {
+            "desc": "",
+            "name": "n",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          }
+        ],
+        "prose": "Where line `n` starts. Past the last line, where the last line starts.\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "buf-eol",
+        "kind": "function",
+        "name": "buf:eol",
+        "params": [
+          {
+            "desc": "",
+            "name": "n",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          }
+        ],
+        "prose": "Where line `n` ends, before its line break. Past the last line, where the last line ends.\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "buf-line_at",
+        "kind": "function",
+        "name": "buf:line_at",
+        "params": [
+          {
+            "desc": "",
+            "name": "pos",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          }
+        ],
+        "prose": "The line `pos` is on. Past the end, the last line.\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "buf-left",
+        "kind": "function",
+        "name": "buf:left",
+        "params": [
+          {
+            "desc": "",
+            "name": "pos",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          }
+        ],
+        "prose": "The previous grapheme. Stops at 0.\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "buf-right",
+        "kind": "function",
+        "name": "buf:right",
+        "params": [
+          {
+            "desc": "",
+            "name": "pos",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          }
+        ],
+        "prose": "The next grapheme. Stops at the end. `\\r\\n` is one grapheme.\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "buf-left_inline",
+        "kind": "function",
+        "name": "buf:left_inline",
+        "params": [
+          {
+            "desc": "",
+            "name": "pos",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          }
+        ],
+        "prose": "The previous grapheme, stopping at the start of the line.\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "buf-right_inline",
+        "kind": "function",
+        "name": "buf:right_inline",
+        "params": [
+          {
+            "desc": "",
+            "name": "pos",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          }
+        ],
+        "prose": "The next grapheme, stopping before the line break.\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "buf-first_non_ws",
+        "kind": "function",
+        "name": "buf:first_non_ws",
+        "params": [
+          {
+            "desc": "",
+            "name": "pos",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          }
+        ],
+        "prose": "The first char of the line that isn't whitespace, or the end of the line.\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "buf-char_class",
+        "kind": "function",
+        "name": "buf:char_class",
+        "params": [
+          {
+            "desc": "",
+            "name": "pos",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "word?",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          }
+        ],
+        "prose": "The class of the char at `pos`: `eol` for `\\n` and `\\r`, `whitespace` for spaces, tabs and the\nrest of Unicode's whitespace, `word` for letters, digits and the chars in `word`, like zsh's\nWORDCHARS, and `punct` for the rest. At or past the end, `eol`.\n\n```lua\nbuf:char_class(pos, '_')\n```\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "",
+            "type": [
+              {
+                "text": "\"eol\" | \"whitespace\" | \"word\" | \"punct\""
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "buf-col_of",
+        "kind": "function",
+        "name": "buf:col_of",
+        "params": [
+          {
+            "desc": "",
+            "name": "byte",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          },
+          {
+            "desc": "at least 1",
+            "name": "tw",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          }
+        ],
+        "prose": "The screen column of `byte` on its line, with tabs `tw` wide. A byte inside a grapheme gives the\ncolumn where the grapheme starts. `buf:col_of(1, 4)` on `'\\tab'` is 4.\n\nErrors: `tab width must be at least 1`.\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "buf-byte_of",
+        "kind": "function",
+        "name": "buf:byte_of",
+        "params": [
+          {
+            "desc": "",
+            "name": "n",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "col",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          },
+          {
+            "desc": "at least 1",
+            "name": "tw",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          }
+        ],
+        "prose": "The byte on screen column `col` of line `n`, with tabs `tw` wide. A column inside a wide char or\na tab gives the byte of that char; a column past the end gives the end of the line, and a line\npast the last one means the last.\n\nErrors: `tab width must be at least 1`.\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "buf-line_ending",
+        "kind": "function",
+        "name": "buf:line_ending",
+        "params": [],
+        "prose": "The line ending of the first line break: `lf` for `\\n`, `crlf` for `\\r\\n`, `cr` for a `\\r`\nalone; nil when the text has none.\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "",
+            "type": [
+              {
+                "text": "\"lf\" | \"crlf\" | \"cr\" | nil"
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "buf-ends_with_newline",
+        "kind": "function",
+        "name": "buf:ends_with_newline",
+        "params": [],
+        "prose": "Whether the text ends with a line break, `\\n` or `\\r`.\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "",
+            "type": [
+              {
+                "text": "boolean"
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "buf-indent",
+        "kind": "function",
+        "name": "buf:indent",
+        "params": [],
+        "prose": "A guess at the indentation, from how it grows from one line to the next over the first 1000\nlines. nil without a clear winner.\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "",
+            "type": [
+              {
+                "text": "{ style: \"tabs\" | \"spaces\", size?: integer }?"
+              }
+            ]
+          }
+        ],
+        "type": null
+      }
+    ]
+  },
+  "data": {
+    "intro": "\nJSON, TOML, Helix's language table, globs and the system clipboard: plain calls that finish\nbefore they return.",
+    "items": [
+      {
+        "fields": [],
+        "id": "gauchito-json-null",
+        "kind": "value",
+        "name": "gauchito.json.null",
+        "params": [],
+        "prose": "Stands for JSON's null, which nil can't be inside a table. `decode` gives it, `encode` takes it.\n",
+        "returns": [],
+        "type": [
+          {
+            "text": "lightuserdata"
+          }
+        ]
+      },
+      {
+        "fields": [],
+        "id": "gauchito-json-array",
+        "kind": "function",
+        "name": "gauchito.json.array",
+        "params": [
+          {
+            "desc": "",
+            "name": "t",
+            "type": [
+              {
+                "text": "T"
+              }
+            ]
+          }
+        ],
+        "prose": "Marks `t` as an array, so it encodes as `[]` even empty, and answers it. `decode` marks every\narray it makes.\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "",
+            "type": [
+              {
+                "text": "T"
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "gauchito-json-encode",
+        "kind": "function",
+        "name": "gauchito.json.encode",
+        "params": [
+          {
+            "desc": "",
+            "name": "value",
+            "type": [
+              {
+                "text": "any"
+              }
+            ]
+          }
+        ],
+        "prose": "A table with a list part encodes as an array, with only that list; any other as an object, `{}`\nwhen empty. A function or any other value JSON has no form for is an error.\n\nErrors: `json.encode: ...`.\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "gauchito-json-decode",
+        "kind": "function",
+        "name": "gauchito.json.decode",
+        "params": [
+          {
+            "desc": "",
+            "name": "text",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          }
+        ],
+        "prose": "Text that doesn't parse answers nil and the parser's message.\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "",
+            "type": [
+              {
+                "text": "any"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "err",
+            "type": [
+              {
+                "text": "string?"
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "gauchito-toml-decode",
+        "kind": "function",
+        "name": "gauchito.toml.decode",
+        "params": [
+          {
+            "desc": "",
+            "name": "text",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          }
+        ],
+        "prose": "Arrays come marked as [`gauchito.json.decode`](../data/#gauchito-json-decode) marks them. Text that doesn't parse answers nil and\nthe parser's message.\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "",
+            "type": [
+              {
+                "text": "table?"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "err",
+            "type": [
+              {
+                "text": "string?"
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "gauchito-languages",
+        "kind": "function",
+        "name": "gauchito.languages",
+        "params": [],
+        "prose": "Helix's languages.toml as [`gauchito.toml.decode`](../data/#gauchito-toml-decode) reads it, a new table on each call. `gau`\ncarries a copy pinned to one Helix commit, under the MPL-2.0; the header of\n`gauchito-script/languages.toml` says which. `gau` applies none of it.\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "",
+            "type": [
+              {
+                "text": "{ language: table[], [\"language-server\"]: table<string, table>, grammar: table[] }"
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "gauchito-glob",
+        "kind": "function",
+        "name": "gauchito.glob",
+        "params": [
+          {
+            "desc": "",
+            "name": "pattern",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "path",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          }
+        ],
+        "prose": "Whether `path` matches the glob `pattern`, as Helix's `file-types` globs match: `*` crosses `/`.\n\nErrors: `glob: ...` for a pattern that doesn't parse.\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "",
+            "type": [
+              {
+                "text": "boolean"
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "gauchito-clipboard-get",
+        "kind": "function",
+        "name": "gauchito.clipboard.get",
+        "params": [],
+        "prose": "The text on the system clipboard. There is one clipboard for the whole run.\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "text",
+            "type": [
+              {
+                "text": "string?"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "err",
+            "type": [
+              {
+                "text": "string?"
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "gauchito-clipboard-set",
+        "kind": "function",
+        "name": "gauchito.clipboard.set",
+        "params": [
+          {
+            "desc": "",
+            "name": "text",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../buffers/#text",
+                "text": "Text"
+              },
+              {
+                "text": ""
+              }
+            ]
+          }
+        ],
+        "prose": "Puts `text` on the system clipboard. On X11 and Wayland it stays available while gau runs, and\nafter it only if a clipboard manager took it.\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "ok",
+            "type": [
+              {
+                "text": "true?"
+              }
+            ]
+          },
+          {
+            "desc": "`not utf-8`, or the system's",
+            "name": "err",
+            "type": [
+              {
+                "text": "string?"
+              }
+            ]
+          }
+        ],
+        "type": null
+      }
+    ]
+  },
+  "drawing": {
+    "intro": "\nA frame is a blank screen the size of the terminal. The config draws text and buffer lines into\nit, cuts regions out of it for panes and popups, and puts it on screen with `draw`. See\n[Drawing](../../concepts/drawing/).",
+    "items": [
+      {
+        "fields": [],
+        "id": "gauchito-frame",
+        "kind": "function",
+        "name": "gauchito.frame",
+        "params": [],
+        "prose": "A blank frame the size of the terminal. The first frame, [`gauchito.mouse`](../input/#gauchito-mouse) or `input` of a run\ntakes the terminal; a config that asks for none never does. In the config's top level it is an\nerror, and so it is when stdout isn't a terminal.\n\nErrors: `frame: no terminal at the top level, or when stdout isn't one`.\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../drawing/#frame",
+                "text": "Frame"
+              },
+              {
+                "text": ""
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [
+          {
+            "desc": "width in cells",
+            "name": "w",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          },
+          {
+            "desc": "height in cells",
+            "name": "h",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          }
+        ],
+        "id": "frame",
+        "kind": "type",
+        "name": "Frame",
+        "params": [],
+        "prose": "A blank screen to draw on. Nothing reaches the terminal until `draw`.\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [
+          {
+            "desc": "",
+            "name": "fg?",
+            "type": [
+              {
+                "text": "string | integer"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "bg?",
+            "type": [
+              {
+                "text": "string | integer"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "bold?",
+            "type": [
+              {
+                "text": "boolean"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "dim?",
+            "type": [
+              {
+                "text": "boolean"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "italic?",
+            "type": [
+              {
+                "text": "boolean"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "underline?",
+            "type": [
+              {
+                "text": "boolean"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "reverse?",
+            "type": [
+              {
+                "text": "boolean"
+              }
+            ]
+          }
+        ],
+        "id": "style",
+        "kind": "type",
+        "name": "Style",
+        "params": [],
+        "prose": "How a cell is drawn. A color is a name (`red`, `light-blue`, `dark-gray`), `#rrggbb`, or an\nindex from 0 to 255, and `reset` is the terminal's own. A style patches what is already in the\ncell: a modifier set to true adds it, false takes it off, and what is left out stays as drawn\nbefore, so the order of drawing is the order of the layers. Unknown fields are ignored.\n\nErrors, wherever a style is drawn: `fg: unknown color ...` (or `bg:`); `fg: a color index is 0\nto 255`.\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [
+          {
+            "desc": "",
+            "name": "from?",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "to?",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "at?",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "style",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../drawing/#style",
+                "text": "Style"
+              },
+              {
+                "text": ""
+              }
+            ]
+          }
+        ],
+        "id": "span",
+        "kind": "type",
+        "name": "Span",
+        "params": [],
+        "prose": "What [`f:line`](../drawing/#f-line) draws with `style`: the bytes from `from` to `to`, or the cell of the position\n`at`. Where spans overlap they patch each other in order, so a match after a selection shows as\nboth.\n\nBytes over the line break paint the cell after the line, and a span with no bytes, `from == to`,\npaints nothing. `at` paints the cell a cursor at that position stands on: the char that starts\nthere, or the cell after the line at its end, which is where the end of the text is too.\n\nErrors: `f:line: a span is from and to, or at`.\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "f-text",
+        "kind": "function",
+        "name": "f:text",
+        "params": [
+          {
+            "desc": "",
+            "name": "x",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "y",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "text",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "style?",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../drawing/#style",
+                "text": "Style"
+              },
+              {
+                "text": ""
+              }
+            ]
+          }
+        ],
+        "prose": "Writes `text` at cell `x`, `y` with `style`, cut at the right edge. Off the screen, it does\nnothing.\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "f-line",
+        "kind": "function",
+        "name": "f:line",
+        "params": [
+          {
+            "desc": "",
+            "name": "x",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "y",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "buf",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../buffers/#buffer",
+                "text": "Buffer"
+              },
+              {
+                "text": ""
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "n",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          },
+          {
+            "desc": "the first screen column shown, for horizontal scroll",
+            "name": "col",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          },
+          {
+            "desc": "at least 1",
+            "name": "tw",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "spans?",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../drawing/#span",
+                "text": "Span"
+              },
+              {
+                "text": "[]"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "at?",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          }
+        ],
+        "prose": "Draws line `n` of `buf` from `x`, `y` to the right edge of the frame, starting at screen column\n`col`, with tabs `tw` wide. Tabs become spaces, control chars show as `^A`, and invisible chars\nas their code point, so every char takes visible room. Past the last line it draws nothing. To\nstop it short of the edge, draw it into a region.\n\nReturns the screen `x` where byte `at` landed, or nil when `at` is left out, on another line or\noff the window.\n\nErrors: `tab width must be at least 1`.\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "",
+            "type": [
+              {
+                "text": "integer?"
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "f-region",
+        "kind": "function",
+        "name": "f:region",
+        "params": [
+          {
+            "desc": "",
+            "name": "x",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "y",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "w",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "h",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          }
+        ],
+        "prose": "A frame for the rect at `x`, `y`, `w` by `h` of this one, with cells counted from its corner.\nWhat falls outside the rect, or outside this frame, isn't drawn, so a pane or a popup can't\nspill into its neighbour. It shares the cells and the cursor of the frame it was cut from, and\n`draw` on either draws everything. Its `w` and `h` are what was asked, even past the edge.\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../drawing/#frame",
+                "text": "Frame"
+              },
+              {
+                "text": ""
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "f-clear",
+        "kind": "function",
+        "name": "f:clear",
+        "params": [],
+        "prose": "Blanks every cell this frame shows, symbol and style, so a popup drawn next covers what is under\nit.\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "f-style",
+        "kind": "function",
+        "name": "f:style",
+        "params": [
+          {
+            "desc": "",
+            "name": "style",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../drawing/#style",
+                "text": "Style"
+              },
+              {
+                "text": ""
+              }
+            ]
+          }
+        ],
+        "prose": "Patches `style` over every cell this frame shows and leaves their symbols as drawn, as a\nhighlight over a whole row does.\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "f-cursor",
+        "kind": "function",
+        "name": "f:cursor",
+        "params": [
+          {
+            "desc": "",
+            "name": "x",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "y",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "shape",
+            "type": [
+              {
+                "text": "\"block\" | \"bar\" | \"underline\""
+              }
+            ]
+          }
+        ],
+        "prose": "Where the terminal cursor shows, and its shape. The last call wins, across a frame and its\nregions. Without it the cursor is hidden, and so it is when it falls where this frame doesn't\nshow.\n\nErrors: `unknown cursor shape: ...`.\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "f-draw",
+        "kind": "function",
+        "name": "f:draw",
+        "params": [],
+        "prose": "Puts the whole frame on screen, the regions cut from it too, now, sending only the cells that\nchanged. It doesn't yield.\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "gauchito-width",
+        "kind": "function",
+        "name": "gauchito.width",
+        "params": [
+          {
+            "desc": "",
+            "name": "text",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          }
+        ],
+        "prose": "How many cells `text` takes on screen, as [`f:text`](../drawing/#f-text) draws it: 2 for a wide char, 0 for a\ncombining mark, and control chars left out.\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          }
+        ],
+        "type": null
+      }
+    ]
+  },
+  "files": {
+    "intro": "\nReading, writing and moving files, and hearing when they change. A write never leaves a file\nhalf written, and a stamp says whether a file is still what you last saw. See\n[Files](../../concepts/files/).",
+    "items": [
+      {
+        "fields": [],
+        "id": "stamp",
+        "kind": "type",
+        "name": "Stamp",
+        "params": [],
+        "prose": "A file's identity on disk at one moment: its size and modification time. Opaque: compare it with\n`==` and nothing else. `false` stands for no file.\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [
+          {
+            "desc": "",
+            "name": "buffer?",
+            "type": [
+              {
+                "text": "boolean"
+              }
+            ]
+          }
+        ],
+        "id": "read-request",
+        "kind": "request",
+        "name": "read",
+        "params": [
+          {
+            "desc": "",
+            "name": "path",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          }
+        ],
+        "prose": "Answers the file's bytes and its stamp. The bytes are as they are on disk; whether they are text\nis [`gauchito.buf.new`](../buffers/#gauchito-buf-new)'s call.\n\nFails with `missing`, `is not a file`, or the system's message. Reads and writes of one folder\ntake its lock one at a time, so a read never sees a write halfway. Two coroutines that ask at\nonce are answered in any order; to keep an order, ask from one coroutine.\n\nWith `buffer = true` it answers a buffer made from the bytes instead, and fails with `not utf-8`\ntoo, so opening a file never copies its text into Lua.\n\n```lua\nlocal bytes, stamp = coroutine.yield({ 'read', path })\nif not bytes and stamp ~= 'missing' then error(stamp) end\n```\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [
+          {
+            "desc": "the stamp you last saw; false when there should be no file",
+            "name": "expected?",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../files/#stamp",
+                "text": "Stamp"
+              },
+              {
+                "text": " | false"
+              }
+            ]
+          },
+          {
+            "desc": "write over whatever is there",
+            "name": "force?",
+            "type": [
+              {
+                "text": "boolean"
+              }
+            ]
+          },
+          {
+            "desc": "create the missing folders first",
+            "name": "parents?",
+            "type": [
+              {
+                "text": "boolean"
+              }
+            ]
+          }
+        ],
+        "id": "write-request",
+        "kind": "request",
+        "name": "write",
+        "params": [
+          {
+            "desc": "",
+            "name": "path",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "text",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../buffers/#text",
+                "text": "Text"
+              },
+              {
+                "text": ""
+              }
+            ]
+          }
+        ],
+        "prose": "Writes the bytes and answers the new stamp. A crash at any moment leaves the old content or the\nnew one on disk, never half of each; a write in flight finishes even when gau ends. A symlink\nstays a symlink, and a file with several hard links keeps all of them.\n\nOne of `expected` or `force` is required.\n\nErrors: `write: needs expected, or force = true`; `write: expected must be a stamp or false`.\n\nFails with:\n\n- `changed on disk`: the file's stamp isn't `expected`. With `expected = false`, a file appeared.\n- `read only`: this user can't write the file.\n- `no folder`: the folder doesn't exist, unless `parents = true`.\n- the system's message.\n\n```lua\nlocal stamp, err = coroutine.yield({ 'write', path, buf, expected = stamp })\n```\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "stat-request",
+        "kind": "request",
+        "name": "stat",
+        "params": [
+          {
+            "desc": "",
+            "name": "path",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          }
+        ],
+        "prose": "Answers the file's stamp as it is now, or `false` when there is no file. A read or a write of\nthe file already on its way finishes first, so it never answers in the middle of a write.\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [
+          {
+            "desc": "create the missing folders first",
+            "name": "parents?",
+            "type": [
+              {
+                "text": "boolean"
+              }
+            ]
+          }
+        ],
+        "id": "mkdir-request",
+        "kind": "request",
+        "name": "mkdir",
+        "params": [
+          {
+            "desc": "",
+            "name": "path",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          }
+        ],
+        "prose": "Makes the folder `path` and answers true. It never takes a folder that is already there.\n\nFails with:\n\n- `exists`: something is already at `path`.\n- `no folder`: the folder it goes in doesn't exist, unless `parents = true`.\n- the system's message.\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [
+          {
+            "desc": "create the missing folders first",
+            "name": "parents?",
+            "type": [
+              {
+                "text": "boolean"
+              }
+            ]
+          }
+        ],
+        "id": "rename-request",
+        "kind": "request",
+        "name": "rename",
+        "params": [
+          {
+            "desc": "",
+            "name": "from",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "to",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          }
+        ],
+        "prose": "Moves a file, folder or symlink to `to` and answers true. A symlink moves itself, never its\ntarget. It never lands on something already at `to`; a new name that only changes case does.\n\nFails with `missing`, `exists`, `no folder` (unless `parents = true`), `inside itself` when a\nfolder would move into itself, or the system's message, as when `to` is on another disk.\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [
+          {
+            "desc": "create the missing folders first",
+            "name": "parents?",
+            "type": [
+              {
+                "text": "boolean"
+              }
+            ]
+          }
+        ],
+        "id": "copy-request",
+        "kind": "request",
+        "name": "copy",
+        "params": [
+          {
+            "desc": "",
+            "name": "from",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "to",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          }
+        ],
+        "prose": "Copies a file, or a folder with everything inside it, to `to` and answers true. A symlink is\ncopied as a link. It never lands on something already at `to`.\n\nFails with `missing`, `exists`, `no folder` (unless `parents = true`), `inside itself`, or the\nsystem's message.\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "remove-request",
+        "kind": "request",
+        "name": "remove",
+        "params": [
+          {
+            "desc": "",
+            "name": "path",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          }
+        ],
+        "prose": "Removes a file or symlink, or a folder with everything inside it, and answers true. A symlink\ngoes, never its target. Nothing goes to a trash.\n\nFails with `missing` or the system's message.\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "editorconfig-request",
+        "kind": "request",
+        "name": "editorconfig",
+        "params": [
+          {
+            "desc": "",
+            "name": "path",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          }
+        ],
+        "prose": "Answers the EditorConfig properties for `path`, values lowercased: `{ indent_style = 'space',\n... }`, or nil and the message when an `.editorconfig` is malformed. EditorConfig's fallbacks\napply, like `indent_size` from `tab_width`.\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [
+          {
+            "desc": "",
+            "name": "since",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../files/#stamp",
+                "text": "Stamp"
+              },
+              {
+                "text": " | false"
+              }
+            ]
+          }
+        ],
+        "id": "changed-request",
+        "kind": "request",
+        "name": "changed",
+        "params": [
+          {
+            "desc": "",
+            "name": "path",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          }
+        ],
+        "prose": "Answers the file's stamp once it differs from `since`, right away if it already does. `false`\nmeans the file is gone. It never answers in the middle of a write.\n\nA write of your own changes the stamp too, and its answer reaches you first. One request is one\nanswer: to keep watching, ask again with `since` set to the last answer.\n\nFails with the system's message when the path can't be resolved or its folder can't be watched,\nas when the folder doesn't exist.\n\nErrors: `changed: since must be a stamp or false`.\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [
+          {
+            "desc": "names",
+            "name": "exclude?",
+            "type": [
+              {
+                "text": "string[]"
+              }
+            ]
+          }
+        ],
+        "id": "watch-request",
+        "kind": "request",
+        "name": "watch",
+        "params": [
+          {
+            "desc": "",
+            "name": "dir",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          }
+        ],
+        "prose": "Watches `dir` and every folder under it, and answers a handle at once; read what changed with\n`recv`. A path with a part named in `exclude`, like `.git` or `target`, is left out. Fails with\n`missing`, `is not a folder`, or the system's message.\n\n```lua\nlocal w = coroutine.yield({ 'watch', gauchito.cwd, exclude = { '.git', 'target' } })\n```\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "watch",
+        "kind": "type",
+        "name": "Watch",
+        "params": [],
+        "prose": "A folder watched with `watch`. Opaque.\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "watch-recv-request",
+        "kind": "request",
+        "name": "recv",
+        "params": [
+          {
+            "desc": "",
+            "name": "watch",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../files/#watch",
+                "text": "Watch"
+              },
+              {
+                "text": ""
+              }
+            ]
+          }
+        ],
+        "prose": "Answers what changed under a watched folder since the last `recv`, waiting for the first change,\nin the order they happened; nil after `close`. A rename is its old path removed and its new one\ncreated. Writes of your own show too. Only one coroutine at a time can read a watch.\n\nErrors: `recv: another coroutine is reading`.\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "watch-close-request",
+        "kind": "request",
+        "name": "close",
+        "params": [
+          {
+            "desc": "",
+            "name": "watch",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../files/#watch",
+                "text": "Watch"
+              },
+              {
+                "text": ""
+              }
+            ]
+          }
+        ],
+        "prose": "Stops watching, and answers true; a `recv` waiting on it answers nil.\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [
+          {
+            "desc": "absolute, as the system names it",
+            "name": "path",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "kind",
+            "type": [
+              {
+                "text": "\"created\" | \"changed\" | \"removed\""
+              }
+            ]
+          }
+        ],
+        "id": "change",
+        "kind": "type",
+        "name": "Change",
+        "params": [],
+        "prose": "One change under a watched folder.\n",
+        "returns": [],
+        "type": null
+      }
+    ]
+  },
+  "input": {
+    "intro": "\nKeys, the mouse, resizes, pastes, signals and the config's own events all arrive through one\nqueue, read with `input`. A key is never bound to anything: the config reads it and decides. See\n[Input](../../concepts/input/).",
+    "items": [
+      {
+        "fields": [
+          {
+            "desc": "a `kind`",
+            "name": "only?",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          },
+          {
+            "desc": "milliseconds",
+            "name": "timeout?",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          }
+        ],
+        "id": "input-request",
+        "kind": "request",
+        "name": "input",
+        "params": [],
+        "prose": "Waits for the next event. Only one coroutine can wait on `input` at a time.\n\n`only` takes the next event of that `kind` and leaves the others queued, in order. `timeout`\nanswers nil when no event comes in that many milliseconds; with 0 and nothing queued, at once.\n\nKeys, the mouse, resizes and pastes come from the terminal, so asking for them takes it; with an\n`only` of any other kind, like one of your own posted events or `signal`, it is left alone.\n\nErrors: `input: another coroutine is reading`.\n\n```lua\nlocal key = coroutine.yield({ 'input', only = 'key', timeout = 1000 })\nif key and key.ch == 'g' then place(0) end\n```\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "post-request",
+        "kind": "request",
+        "name": "post",
+        "params": [
+          {
+            "desc": "",
+            "name": "event",
+            "type": [
+              {
+                "text": "table"
+              }
+            ]
+          }
+        ],
+        "prose": "Puts `event` at the end of the input queue, and returns right away. `event.kind` is what `only`\nmatches. The table arrives as is, the same table.\n\n```lua\ncoroutine.yield({ 'post', { kind = 'counted', words = 12 } })\n```\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "event",
+        "kind": "type",
+        "name": "Event",
+        "params": [],
+        "prose": "What `input` can answer: a key, a mouse event, a resize, a paste, a signal, a failure, or a\ntable the config posted.\n",
+        "returns": [],
+        "type": [
+          {
+            "text": ""
+          },
+          {
+            "href": "../input/#key",
+            "text": "Key"
+          },
+          {
+            "text": " | "
+          },
+          {
+            "href": "../input/#mouse",
+            "text": "Mouse"
+          },
+          {
+            "text": " | "
+          },
+          {
+            "href": "../input/#resize",
+            "text": "Resize"
+          },
+          {
+            "text": " | "
+          },
+          {
+            "href": "../input/#paste",
+            "text": "Paste"
+          },
+          {
+            "text": " | "
+          },
+          {
+            "href": "../input/#signal",
+            "text": "Signal"
+          },
+          {
+            "text": " | "
+          },
+          {
+            "href": "../input/#failure",
+            "text": "Failure"
+          },
+          {
+            "text": " | table"
+          }
+        ]
+      },
+      {
+        "fields": [
+          {
+            "desc": "",
+            "name": "kind",
+            "type": [
+              {
+                "text": "\"key\""
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "code",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "ch?",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "ctrl",
+            "type": [
+              {
+                "text": "boolean"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "alt",
+            "type": [
+              {
+                "text": "boolean"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "shift",
+            "type": [
+              {
+                "text": "boolean"
+              }
+            ]
+          }
+        ],
+        "id": "key",
+        "kind": "type",
+        "name": "Key",
+        "params": [],
+        "prose": "A key press.\n\n| `code` | `ch` |\n|---|---|\n| `char` | the character, as typed: `a`, `A`, `ñ` |\n| `space` | `' '` |\n| `enter`, `esc`, `backspace`, `del`, `ins`, `tab` | nil |\n| `left`, `right`, `up`, `down`, `home`, `end`, `pageup`, `pagedown` | nil |\n| `f1` to `f12` | nil |\n| `unknown` | nil |\n\n`ctrl-s` arrives as `{ code = 'char', ch = 's', ctrl = true }`. A char carries its own shift, so\nshift-a is `{ code = 'char', ch = 'A', shift = true }`, and shift-tab is `tab` with `shift`.\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [
+          {
+            "desc": "",
+            "name": "kind",
+            "type": [
+              {
+                "text": "\"mouse\""
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "action",
+            "type": [
+              {
+                "text": "\"press\" | \"release\" | \"drag\" | \"move\" | \"scroll\""
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "button?",
+            "type": [
+              {
+                "text": "\"left\" | \"right\" | \"middle\""
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "direction?",
+            "type": [
+              {
+                "text": "\"up\" | \"down\" | \"left\" | \"right\""
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "x",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "y",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "shift",
+            "type": [
+              {
+                "text": "boolean"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "ctrl",
+            "type": [
+              {
+                "text": "boolean"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "alt",
+            "type": [
+              {
+                "text": "boolean"
+              }
+            ]
+          }
+        ],
+        "id": "mouse",
+        "kind": "type",
+        "name": "Mouse",
+        "params": [],
+        "prose": "A mouse event, once the config turned the mouse on with `gauchito.mouse(true)`. `x` and `y` are\nthe cell, from 0. `button` comes with `press`, `release` and `drag`, `direction` with `scroll`.\nSome terminals don't say which button a release or a drag is, and those come as `left`.\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [
+          {
+            "desc": "",
+            "name": "kind",
+            "type": [
+              {
+                "text": "\"resize\""
+              }
+            ]
+          },
+          {
+            "desc": "width in cells",
+            "name": "w",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          },
+          {
+            "desc": "height in cells",
+            "name": "h",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          }
+        ],
+        "id": "resize",
+        "kind": "type",
+        "name": "Resize",
+        "params": [],
+        "prose": "The terminal changed size. A frame made before it has the old size, so a config draws again.\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [
+          {
+            "desc": "",
+            "name": "kind",
+            "type": [
+              {
+                "text": "\"paste\""
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "text",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          }
+        ],
+        "id": "paste",
+        "kind": "type",
+        "name": "Paste",
+        "params": [],
+        "prose": "Text pasted into the terminal, whole, as the terminal sent it: line breaks often come as `\\r`.\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [
+          {
+            "desc": "",
+            "name": "kind",
+            "type": [
+              {
+                "text": "\"signal\""
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "name",
+            "type": [
+              {
+                "text": "\"term\" | \"hup\""
+              }
+            ]
+          }
+        ],
+        "id": "signal",
+        "kind": "type",
+        "name": "Signal",
+        "params": [],
+        "prose": "The process got `SIGTERM` (`term`), or `SIGHUP` (`hup`) because the terminal closed. gau keeps\nrunning until the config returns, so a config that ignores it never quits on a signal.\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [
+          {
+            "desc": "",
+            "name": "kind",
+            "type": [
+              {
+                "text": "\"error\""
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "message",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          }
+        ],
+        "id": "failure",
+        "kind": "type",
+        "name": "Failure",
+        "params": [],
+        "prose": "A background coroutine failed. `message` is the error, with its traceback when Lua code raised\nit. The coroutine never runs again, and everything else goes on.\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "gauchito-mouse",
+        "kind": "function",
+        "name": "gauchito.mouse",
+        "params": [
+          {
+            "desc": "",
+            "name": "on",
+            "type": [
+              {
+                "text": "boolean"
+              }
+            ]
+          }
+        ],
+        "prose": "Turns mouse events on or off. Off, the terminal selects text on its own; on, every click, drag,\nmove and scroll arrives as an event. It starts off, and gau turns it off when it ends.\n\nErrors: `mouse: no terminal at the top level, or when stdout isn't one`.\n",
+        "returns": [],
+        "type": null
+      }
+    ]
+  },
+  "marks": {
+    "intro": "\nMarks are ranges that follow the text, each with data gau never looks at: diagnostics, search\nmatches, folds, anything a config wants to keep on the text. See [Marks](../../concepts/marks/).",
+    "items": [
+      {
+        "fields": [],
+        "id": "gauchito-ns",
+        "kind": "function",
+        "name": "gauchito.ns",
+        "params": [],
+        "prose": "A new namespace for marks.\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../marks/#namespace",
+                "text": "Namespace"
+              },
+              {
+                "text": ""
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "namespace",
+        "kind": "type",
+        "name": "Namespace",
+        "params": [],
+        "prose": "Who a set of marks belongs to, from [`gauchito.ns()`](../marks/#gauchito-ns). Once nothing holds it, its marks go from\nevery buffer, since nobody can read them any more.\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [
+          {
+            "desc": "",
+            "name": "from",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          },
+          {
+            "desc": "at least `from`",
+            "name": "to",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "gravity?",
+            "type": [
+              {
+                "text": "{ [1]: \"left\" | \"right\", [2]: \"left\" | \"right\" }"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "data?",
+            "type": [
+              {
+                "text": "any"
+              }
+            ]
+          }
+        ],
+        "id": "mark-spec",
+        "kind": "type",
+        "name": "MarkSpec",
+        "params": [],
+        "prose": "A mark to make. By default, `{ 'right', 'left' }`, it doesn't grow: text typed at either edge\nstays out. `gravity` says where each end goes when text comes in exactly at it, `'left'` before\nthe text and `'right'` after it, so `{ 'left', 'right' }` grows. `data` is booleans, numbers,\nstrings and tables of those, copied in; anything else, or a table that holds itself, is an\nerror.\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [
+          {
+            "desc": "",
+            "name": "id",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "from",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "to",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "data?",
+            "type": [
+              {
+                "text": "any"
+              }
+            ]
+          }
+        ],
+        "id": "mark",
+        "kind": "type",
+        "name": "Mark",
+        "params": [],
+        "prose": "A mark as it is now. `data` is a new copy on every read.\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "buf-mark",
+        "kind": "function",
+        "name": "buf:mark",
+        "params": [
+          {
+            "desc": "",
+            "name": "ns",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../marks/#namespace",
+                "text": "Namespace"
+              },
+              {
+                "text": ""
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "marks",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../marks/#mark-spec",
+                "text": "MarkSpec"
+              },
+              {
+                "text": "[]"
+              }
+            ]
+          }
+        ],
+        "prose": "Ranges that follow the text, each with data the host never looks at. All or none: a mark asked\nthe wrong way makes none. An emptied mark stays, with nothing between its ends, and one that\ndoesn't grow stays empty where its end is when text is typed into it.\n\nErrors: `buf:mark: from N is past to M`; `buf:mark: unknown gravity ..., 'left' or 'right'`;\n`buf:mark: data holds itself`; `buf:mark: data is booleans, numbers, strings and tables of\nthose, not a ...`.\n\n```lua\nlocal diagnostics = gauchito.ns()\nbuf:mark(diagnostics, { { from = 10, to = 15, data = { severity = 'error', message = 'x is nil' } } })\n```\n",
+        "returns": [
+          {
+            "desc": "in the order of `marks`",
+            "name": "ids",
+            "type": [
+              {
+                "text": "integer[]"
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "buf-unmark",
+        "kind": "function",
+        "name": "buf:unmark",
+        "params": [
+          {
+            "desc": "",
+            "name": "ns",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../marks/#namespace",
+                "text": "Namespace"
+              },
+              {
+                "text": ""
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "ids",
+            "type": [
+              {
+                "text": "integer[]"
+              }
+            ]
+          }
+        ],
+        "prose": "All or none: an id that isn't a live mark of `ns` is an error, since marks of a live namespace\nonly go when the config takes them out.\n\nErrors: `buf:unmark: N is not a mark of this namespace`.\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "buf-marks",
+        "kind": "function",
+        "name": "buf:marks",
+        "params": [
+          {
+            "desc": "",
+            "name": "ns",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../marks/#namespace",
+                "text": "Namespace"
+              },
+              {
+                "text": ""
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "ids",
+            "type": [
+              {
+                "text": "integer[]"
+              }
+            ]
+          }
+        ],
+        "prose": "The marks with `ids`, in that order.\n\nErrors: `buf:marks: N is not a mark of this namespace`.\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../marks/#mark",
+                "text": "Mark"
+              },
+              {
+                "text": "[]"
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "buf-clear",
+        "kind": "function",
+        "name": "buf:clear",
+        "params": [
+          {
+            "desc": "",
+            "name": "ns",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../marks/#namespace",
+                "text": "Namespace"
+              },
+              {
+                "text": ""
+              }
+            ]
+          }
+        ],
+        "prose": "Takes out every mark of `ns`.\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "buf-marks_in",
+        "kind": "function",
+        "name": "buf:marks_in",
+        "params": [
+          {
+            "desc": "",
+            "name": "ns",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../marks/#namespace",
+                "text": "Namespace"
+              },
+              {
+                "text": ""
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "from",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "to",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          }
+        ],
+        "prose": "The marks of `ns` that start from `from` to `to`, both included, or that start before `from` and\nend after it, sorted by `from`, then `to`. Line `n` is `buf:bol(n)` to `buf:eol(n)`, and the\nwhole text is 0 to [`buf:len()`](../buffers/#buf-len). A `from` past `to` finds nothing, as `slice` gives no text.\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../marks/#mark",
+                "text": "Mark"
+              },
+              {
+                "text": "[]"
+              }
+            ]
+          }
+        ],
+        "type": null
+      }
+    ]
+  },
+  "programs": {
+    "intro": "\nRunning a program and waiting for it, or starting one that keeps running and talking to it over\nits stdin and stdout. There is no shell in between. See [Tools](../../concepts/tools/).",
+    "items": [
+      {
+        "fields": [
+          {
+            "desc": "",
+            "name": "input?",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../buffers/#text",
+                "text": "Text"
+              },
+              {
+                "text": ""
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "cwd?",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          },
+          {
+            "desc": "variables set on top of gau's own",
+            "name": "env?",
+            "type": [
+              {
+                "text": "table<string, string>"
+              }
+            ]
+          }
+        ],
+        "id": "run-request",
+        "kind": "request",
+        "name": "run",
+        "params": [
+          {
+            "desc": "",
+            "name": "program",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          }
+        ],
+        "prose": "Runs a program with no shell in between, each of its arguments a string of its own, waits for it\nto exit, and answers `{ code, stdout, stderr }`. `code` is nil when a signal killed it. A\nprogram that exits with an error still answers; only one that can't start, or a `cwd` that\ndoesn't exist, fails, with the program's name and the system's message. There is no timeout:\ncancel the coroutine to give up on it.\n\n`input` goes to its stdin; without it stdin is empty. The program dies with gau.\n\nErrors: `run: no program to run`.\n\n```lua\nlocal out = coroutine.yield({ 'run', 'wc', '-w', input = buf })\nlocal words = tonumber(out.stdout)\n```\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [
+          {
+            "desc": "",
+            "name": "cwd?",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          },
+          {
+            "desc": "variables set on top of gau's own",
+            "name": "env?",
+            "type": [
+              {
+                "text": "table<string, string>"
+              }
+            ]
+          },
+          {
+            "desc": "a file its stderr goes to the end of",
+            "name": "stderr?",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          }
+        ],
+        "id": "spawn-request",
+        "kind": "request",
+        "name": "spawn",
+        "params": [
+          {
+            "desc": "",
+            "name": "program",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          }
+        ],
+        "prose": "Starts a program that keeps running, with no shell in between and its arguments as in `run`, and\nanswers its handle at once. Talk to it with `send`, `recv` and `close`. Its stderr goes to the\nend of the file `stderr` names, or nowhere. It dies with gau, or once nothing holds its handle.\nA program that can't start, or a `stderr` that can't be opened, answers nil and the system's\nmessage.\n\nErrors: `spawn: no program to run`.\n\n```lua\nlocal server = coroutine.yield({ 'spawn', 'rust-analyzer', stderr = '/tmp/ra.log' })\n```\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "process",
+        "kind": "type",
+        "name": "Process",
+        "params": [],
+        "prose": "A program started with `spawn`. Opaque.\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "send-request",
+        "kind": "request",
+        "name": "send",
+        "params": [
+          {
+            "desc": "",
+            "name": "process",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../programs/#process",
+                "text": "Process"
+              },
+              {
+                "text": ""
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "text",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../buffers/#text",
+                "text": "Text"
+              },
+              {
+                "text": ""
+              }
+            ]
+          }
+        ],
+        "prose": "Writes `text` to a spawned program's stdin and answers true once it is all written. A send runs\nto the end even if its coroutine is cancelled, so the program never gets half of one, and sends\nreach it in the order they were asked. Answers nil and `closed` after `close`, or the system's\nmessage when the program is gone.\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [
+          {
+            "desc": "",
+            "name": "upto?",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "n?",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          }
+        ],
+        "id": "recv-request",
+        "kind": "request",
+        "name": "recv",
+        "params": [
+          {
+            "desc": "",
+            "name": "process",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../programs/#process",
+                "text": "Process"
+              },
+              {
+                "text": ""
+              }
+            ]
+          }
+        ],
+        "prose": "Reads a spawned program's stdout: up to and with `upto`, or exactly `n` bytes. Answers nil once\nthe output ends, or fails to read, before the answer is complete; what it read stays for the\nnext `recv`, as it does for a cancelled one. Only one coroutine at a time can read a program.\n\nErrors: `recv: either a non empty upto or n`; `recv: another coroutine is reading`.\n\n```lua\nlocal header = coroutine.yield({ 'recv', server, upto = '\\r\\n\\r\\n' })\nlocal body = coroutine.yield({ 'recv', server, n = tonumber(header:match('Content%-Length: (%d+)')) })\n```\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "close-request",
+        "kind": "request",
+        "name": "close",
+        "params": [
+          {
+            "desc": "",
+            "name": "process",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../programs/#process",
+                "text": "Process"
+              },
+              {
+                "text": ""
+              }
+            ]
+          }
+        ],
+        "prose": "Closes a spawned program's stdin once the sends asked before it are written, and answers true.\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "kill-request",
+        "kind": "request",
+        "name": "kill",
+        "params": [
+          {
+            "desc": "",
+            "name": "process",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../programs/#process",
+                "text": "Process"
+              },
+              {
+                "text": ""
+              }
+            ]
+          }
+        ],
+        "prose": "Kills a spawned program at once, as gau does when it quits, and answers true; a `recv` on it\nanswers nil from then on. For a program that doesn't exit when asked to.\n\nErrors: `kill: not a program`, for [`gauchito.stdio`](../programs/#gauchito-stdio).\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "gauchito-stdio",
+        "kind": "value",
+        "name": "gauchito.stdio",
+        "params": [],
+        "prose": "gau's own stdin and stdout, read and written as a spawned program is: `send` writes to stdout,\n`recv` reads stdin up to `upto` or `n` bytes, and `close` ends stdout: a pipe or a file reading\nit sees the end then, and later sends answer nil and `closed`.\n\nThe screen draws on the terminal, so a `send` once gau has taken it is an error. It never takes\nit when stdout is a file or a pipe, or when the config asks for no frame, mouse, suspend or\ninput from the terminal. Keys come from the terminal, so a `recv` when stdin is the terminal is\nan error too.\n\nErrors: `send: the screen has the terminal`; `recv: stdin is the terminal`.\n\n```lua\ncoroutine.yield({ 'send', gauchito.stdio, 'hola\\n' })\nlocal line = coroutine.yield({ 'recv', gauchito.stdio, upto = '\\n' })\n```\n",
+        "returns": [],
+        "type": [
+          {
+            "text": ""
+          },
+          {
+            "href": "../programs/#process",
+            "text": "Process"
+          },
+          {
+            "text": ""
+          }
+        ]
+      }
+    ]
+  },
+  "runtime": {
+    "intro": "\ngau runs the config once, top to bottom, and calls the function it returns: that function is\nthe editor, and gau quits when it returns. It and every coroutine it starts ask gau for what\ntakes time by yielding a request, a table whose first entry names it, and gau continues them with\nthe answer. Everything else is a plain call that finishes before it returns. See\n[The runtime](../../concepts/runtime/).\n\nThe config sees the `gauchito` table; Lua's string, table, utf8, math and coroutine; os.time,\nos.clock and os.date; and the base functions except print, warn, load, loadfile, dofile and _G.\nrequire and package aren't there either.\n\nSome errors can come from any call, and the calls below don't repeat them: `position N is not a\nchar boundary`, for a position inside a char or past the end; `bad argument #N to ...`, for a\nvalue of the wrong type or a negative number where a position, a count or a size goes; `error\nconverting Lua X to Y`, for a field of a request of the wrong type; and, wherever a\n[`gauchito.Text`](../buffers/#text) goes, `<name>: a string, a buffer or { buf, from, to }`. An error raised by a\nrequest stops the coroutine that yielded it. See [Errors](../../concepts/errors/).",
+    "items": [
+      {
+        "fields": [],
+        "id": "request",
+        "kind": "type",
+        "name": "Request",
+        "params": [],
+        "prose": "Everything a config can yield. A table names a request; a coroutine made with `coroutine.create`\nstarts in the background and the yield answers at once. A coroutine starts once, and only one\nthat never ran.\n\nErrors: `unknown request: ...`, for a misspelled name, a table with no name, or a function from\n`coroutine.wrap`; `a coroutine starts once: that one already ran`.\n",
+        "returns": [],
+        "type": [
+          {
+            "text": ""
+          },
+          {
+            "href": "../input/#input-request",
+            "text": "InputRequest"
+          },
+          {
+            "text": " | "
+          },
+          {
+            "href": "../input/#post-request",
+            "text": "PostRequest"
+          },
+          {
+            "text": " | "
+          },
+          {
+            "href": "../background-work/#cancel-request",
+            "text": "CancelRequest"
+          },
+          {
+            "text": " | "
+          },
+          {
+            "href": "../runtime/#suspend-request",
+            "text": "SuspendRequest"
+          },
+          {
+            "text": " | "
+          },
+          {
+            "href": "../background-work/#sleep-request",
+            "text": "SleepRequest"
+          },
+          {
+            "text": " | "
+          },
+          {
+            "href": "../files/#read-request",
+            "text": "ReadRequest"
+          },
+          {
+            "text": " | "
+          },
+          {
+            "href": "../files/#write-request",
+            "text": "WriteRequest"
+          },
+          {
+            "text": " | "
+          },
+          {
+            "href": "../files/#stat-request",
+            "text": "StatRequest"
+          },
+          {
+            "text": " | "
+          },
+          {
+            "href": "../files/#mkdir-request",
+            "text": "MkdirRequest"
+          },
+          {
+            "text": " | "
+          },
+          {
+            "href": "../files/#rename-request",
+            "text": "RenameRequest"
+          },
+          {
+            "text": " | "
+          },
+          {
+            "href": "../files/#copy-request",
+            "text": "CopyRequest"
+          },
+          {
+            "text": " | "
+          },
+          {
+            "href": "../files/#remove-request",
+            "text": "RemoveRequest"
+          },
+          {
+            "text": " | "
+          },
+          {
+            "href": "../files/#editorconfig-request",
+            "text": "EditorconfigRequest"
+          },
+          {
+            "text": " | "
+          },
+          {
+            "href": "../files/#changed-request",
+            "text": "ChangedRequest"
+          },
+          {
+            "text": " | "
+          },
+          {
+            "href": "../programs/#run-request",
+            "text": "RunRequest"
+          },
+          {
+            "text": " | "
+          },
+          {
+            "href": "../programs/#spawn-request",
+            "text": "SpawnRequest"
+          },
+          {
+            "text": " | "
+          },
+          {
+            "href": "../programs/#send-request",
+            "text": "SendRequest"
+          },
+          {
+            "text": " | "
+          },
+          {
+            "href": "../programs/#recv-request",
+            "text": "RecvRequest"
+          },
+          {
+            "text": " | "
+          },
+          {
+            "href": "../programs/#close-request",
+            "text": "CloseRequest"
+          },
+          {
+            "text": " | "
+          },
+          {
+            "href": "../programs/#kill-request",
+            "text": "KillRequest"
+          },
+          {
+            "text": " | "
+          },
+          {
+            "href": "../background-work/#channel-send-request",
+            "text": "ChannelSendRequest"
+          },
+          {
+            "text": " | "
+          },
+          {
+            "href": "../background-work/#channel-recv-request",
+            "text": "ChannelRecvRequest"
+          },
+          {
+            "text": " | "
+          },
+          {
+            "href": "../background-work/#channel-close-request",
+            "text": "ChannelCloseRequest"
+          },
+          {
+            "text": " | "
+          },
+          {
+            "href": "../files/#watch-request",
+            "text": "WatchRequest"
+          },
+          {
+            "text": " | "
+          },
+          {
+            "href": "../files/#watch-recv-request",
+            "text": "WatchRecvRequest"
+          },
+          {
+            "text": " | "
+          },
+          {
+            "href": "../files/#watch-close-request",
+            "text": "WatchCloseRequest"
+          },
+          {
+            "text": " | "
+          },
+          {
+            "href": "../search/#walk-request",
+            "text": "WalkRequest"
+          },
+          {
+            "text": " | "
+          },
+          {
+            "href": "../search/#search-request",
+            "text": "SearchRequest"
+          },
+          {
+            "text": " | "
+          },
+          {
+            "href": "../search/#match-request",
+            "text": "MatchRequest"
+          },
+          {
+            "text": " | "
+          },
+          {
+            "href": "../search/#grep-request",
+            "text": "GrepRequest"
+          },
+          {
+            "text": " | thread"
+          }
+        ]
+      },
+      {
+        "fields": [],
+        "id": "gauchito-version",
+        "kind": "value",
+        "name": "gauchito.version",
+        "params": [],
+        "prose": "gau's version.\n",
+        "returns": [],
+        "type": [
+          {
+            "text": "string"
+          }
+        ]
+      },
+      {
+        "fields": [],
+        "id": "gauchito-argv",
+        "kind": "value",
+        "name": "gauchito.argv",
+        "params": [],
+        "prose": "The arguments meant for the config: everything gau doesn't take, and everything after `--`.\n",
+        "returns": [],
+        "type": [
+          {
+            "text": "string[]"
+          }
+        ]
+      },
+      {
+        "fields": [],
+        "id": "gauchito-cwd",
+        "kind": "value",
+        "name": "gauchito.cwd",
+        "params": [],
+        "prose": "The folder gau started in, absolute.\n",
+        "returns": [],
+        "type": [
+          {
+            "text": "string"
+          }
+        ]
+      },
+      {
+        "fields": [],
+        "id": "gauchito-dirs",
+        "kind": "value",
+        "name": "gauchito.dirs",
+        "params": [],
+        "prose": "Where gau's files go, absolute. `config` holds `init.lua`; `state` and `cache` are\n`$XDG_STATE_HOME/gauchito` and `$XDG_CACHE_HOME/gauchito`, or `~/.local/state/gauchito` and\n`~/.cache/gauchito`. gau makes none of them: `mkdir` with `parents = true` before writing there.\n",
+        "returns": [],
+        "type": [
+          {
+            "text": "{ home: string, config: string, state: string, cache: string }"
+          }
+        ]
+      },
+      {
+        "fields": [],
+        "id": "suspend-request",
+        "kind": "request",
+        "name": "suspend",
+        "params": [],
+        "prose": "Gives the terminal back and stops gau and everything it runs, as ctrl-z does in a shell. It\nanswers once the shell continues it (`fg`), with the terminal taken again, the mouse as it was,\nand the screen cleared, so the config draws again. In raw mode ctrl-z is a key like any other,\nand this is what a config binds it to.\n\nErrors: `suspend: no terminal at the top level, or when stdout isn't one`.\n",
+        "returns": [],
+        "type": null
+      }
+    ]
+  },
+  "search": {
+    "intro": "\nRegex search over a buffer, listing and grepping a folder, and fuzzy matching. They run off the\nthread Lua runs on, so the editor keeps answering meanwhile. See [Tools](../../concepts/tools/).",
+    "items": [
+      {
+        "fields": [],
+        "id": "search-request",
+        "kind": "request",
+        "name": "search",
+        "params": [
+          {
+            "desc": "",
+            "name": "buf",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../buffers/#buffer",
+                "text": "Buffer"
+              },
+              {
+                "text": ""
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "pattern",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "from?",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "to?",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          }
+        ],
+        "prose": "Answers the matches of the regex `pattern` between `from` and `to`, in order, as `{ from, to }`\nspans in bytes. The syntax is Rust's regex crate, Unicode aware: `(?i)` ignores case, `\\b` is a\nword boundary. It runs on a worker over a copy of the text that costs a pointer, so the buffer\ncan change meanwhile; the spans speak about the text as it was asked.\n\n`from` and `to` default to the whole text, are clamped as `slice` clamps them, and must sit on\nchar boundaries. Fails with the regex's message when the pattern doesn't parse.\n\n```lua\nlocal spans = coroutine.yield({ 'search', buf, '(?i)hola', head })\n```\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [
+          {
+            "desc": "how many levels down; 1 lists only what is directly in `dir`, 0 nothing",
+            "name": "depth?",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "ignore?",
+            "type": [
+              {
+                "text": "boolean"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "skip_hidden?",
+            "type": [
+              {
+                "text": "boolean"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "exclude?",
+            "type": [
+              {
+                "text": "string[]"
+              }
+            ]
+          }
+        ],
+        "id": "walk-request",
+        "kind": "request",
+        "name": "walk",
+        "params": [
+          {
+            "desc": "",
+            "name": "dir",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          }
+        ],
+        "prose": "Answers the paths under `dir`, relative to it, siblings sorted by name, and a folder ends in\n`/`. Every entry shows unless an option leaves it out: `ignore` applies ignore files\n(`.gitignore` in a repo, `.ignore` anywhere, git's global and exclude files), `skip_hidden`\ndrops the names that start with `.`, and `exclude` drops entries by name, with what's under\nthem.\n\nFails with `missing`, `is not a folder`, or the system's message. An entry it can't read is left\nout.\n\n```lua\nlocal paths = coroutine.yield({ 'walk', gauchito.cwd, ignore = true, exclude = { '.git' } })\n```\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [
+          {
+            "desc": "",
+            "name": "depth?",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "ignore?",
+            "type": [
+              {
+                "text": "boolean"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "skip_hidden?",
+            "type": [
+              {
+                "text": "boolean"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "exclude?",
+            "type": [
+              {
+                "text": "string[]"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "skip_binary?",
+            "type": [
+              {
+                "text": "boolean"
+              }
+            ]
+          }
+        ],
+        "id": "grep-request",
+        "kind": "request",
+        "name": "grep",
+        "params": [
+          {
+            "desc": "",
+            "name": "dir",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "pattern",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          }
+        ],
+        "prose": "Answers every line under `dir` that matches the regex `pattern`, in the regular files `walk`\nlists, symlinks left out, as `{ path, line, column, text }`: the path relative to `dir`, the\nline and the byte of the first match in it from 0, and the line without its line break. It takes\n`walk`'s options, and `skip_binary` skips a file with a NUL byte, as rg does. A `dir` that is a\nfile searches that file, with `path = ''` in its hits; one that doesn't exist answers an empty\nlist. Fails with the regex's message when the pattern doesn't parse.\n\n```lua\nlocal hits = coroutine.yield({ 'grep', gauchito.cwd, 'TODO', ignore = true, skip_binary = true })\n```\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "gauchito-matcher-new",
+        "kind": "function",
+        "name": "gauchito.matcher.new",
+        "params": [
+          {
+            "desc": "",
+            "name": "items",
+            "type": [
+              {
+                "text": "string[]"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "opts?",
+            "type": [
+              {
+                "text": "{ paths?: boolean }"
+              }
+            ]
+          }
+        ],
+        "prose": "`paths` scores the way a file picker wants: a match right after a `/` counts more.\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../search/#matcher",
+                "text": "Matcher"
+              },
+              {
+                "text": ""
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [
+          {
+            "desc": "how many items",
+            "name": "len",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          }
+        ],
+        "id": "matcher",
+        "kind": "type",
+        "name": "Matcher",
+        "params": [],
+        "prose": "A list of strings kept in the host for `match`, so a big one crosses into Rust once.\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "match-request",
+        "kind": "request",
+        "name": "match",
+        "params": [
+          {
+            "desc": "",
+            "name": "matcher",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../search/#matcher",
+                "text": "Matcher"
+              },
+              {
+                "text": ""
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "query",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "n",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          }
+        ],
+        "prose": "Answers the best `n` items of `matcher` for `query`, best first, and how many match at all. The\nquery is fzf's: words match in any order, `'exact`, `^prefix`, `suffix$`, `!not`, and smart\ncase. An empty query keeps the items in order. Each hit is `{ index, positions }`: where the\nitem is in the list given to [`gauchito.matcher.new`](../search/#gauchito-matcher-new), and the byte where each matched grapheme\nstarts, from 0.\n\n```lua\nlocal hits, total = coroutine.yield({ 'match', files, query, 50 })\n```\n",
+        "returns": [],
+        "type": null
+      }
+    ]
+  },
+  "selections": {
+    "intro": "\nA selection is one author's ranges on a buffer, a window's or a user's. Its ranges follow every\nedit, as any position does. See [Selections](../../concepts/selections/).",
+    "items": [
+      {
+        "fields": [],
+        "id": "gauchito-selection-new",
+        "kind": "function",
+        "name": "gauchito.selection.new",
+        "params": [
+          {
+            "desc": "",
+            "name": "buf",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../buffers/#buffer",
+                "text": "Buffer"
+              },
+              {
+                "text": ""
+              }
+            ]
+          }
+        ],
+        "prose": "A new author on `buf`, with one cursor at 0.\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../selections/#selection",
+                "text": "Selection"
+              },
+              {
+                "text": ""
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [
+          {
+            "desc": "the buffer it lives on, a new handle on each read: compare `.id`",
+            "name": "buf",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../buffers/#buffer",
+                "text": "Buffer"
+              },
+              {
+                "text": ""
+              }
+            ]
+          },
+          {
+            "desc": "a copy, as the ranges are right now",
+            "name": "ranges",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../selections/#range",
+                "text": "Range"
+              },
+              {
+                "text": "[]"
+              }
+            ]
+          },
+          {
+            "desc": "index into `ranges`",
+            "name": "primary",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          }
+        ],
+        "id": "selection",
+        "kind": "type",
+        "name": "Selection",
+        "params": [],
+        "prose": "The ranges of one window or user over one buffer. The ranges are live: every edit moves them, by\nthe rule in [`buf:apply`](../buffers/#buf-apply).\n\nReading `ranges` gives them as they are now, as plain numbers: whole graphemes, sorted, with\nranges that overlap merged into one, as Helix does. Two that only touch stay apart, and two that\nstart at the same place are one. A cursor inside a grapheme reads as the start of it, and a\nrange grows to cover every grapheme it touches.\n\n```lua\nlocal sel = gauchito.selection.new(buf)\nsel:set({ { anchor = 0, head = 0 }, { anchor = 6, head = 6 } })\nlocal _, edits = buf:apply({ gauchito.splice.new(0, 0, 'x'), gauchito.splice.new(6, 6, 'x') })\n-- both cursors stay before their x: 0 and 7\nsel:set({ { anchor = edits[1].new_to, head = edits[1].new_to }, { anchor = edits[2].new_to, head = edits[2].new_to } })\n-- now after it: 1 and 8\n```\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [
+          {
+            "desc": "",
+            "name": "anchor",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "head",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          }
+        ],
+        "id": "range",
+        "kind": "type",
+        "name": "Range",
+        "params": [],
+        "prose": "A range in bytes. `anchor` stays, `head` moves. Equal, it is a cursor.\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "sel-set",
+        "kind": "function",
+        "name": "sel:set",
+        "params": [
+          {
+            "desc": "at least one",
+            "name": "ranges",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../selections/#range",
+                "text": "Range"
+              },
+              {
+                "text": "[]"
+              }
+            ]
+          },
+          {
+            "desc": "index into `ranges`, 1 when left out, clamped to the list",
+            "name": "primary?",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          }
+        ],
+        "prose": "Replaces every range. The ranges are normalized like `ranges` reads them, and `primary` follows\nthe range that holds it.\n\nErrors: `sel:set: at least one range required`.\n",
+        "returns": [],
+        "type": null
+      }
+    ]
+  }
+}

@@ -1,0 +1,332 @@
+:root {
+    color-scheme: light dark;
+    --paper: light-dark(#fbfaf7, #15171a);
+    --raised: light-dark(#f1efe9, #1d2024);
+    --line: light-dark(#e2dfd6, #2c3036);
+    --ink: light-dark(#1f2328, #dcdfe4);
+    --soft: light-dark(#5c636e, #979fab);
+    --accent: light-dark(#a8481f, #e39a6e);
+    --text: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+    --ui: system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+    --top: 3.25rem;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+html {
+    scroll-padding-top: calc(var(--top) + 1rem);
+}
+
+body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font: 1.0625rem/1.65 var(--text);
+}
+
+a {
+    color: var(--accent);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.18em;
+}
+
+code,
+pre {
+    font-family: var(--mono);
+    font-size: 0.86em;
+}
+
+.top {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 1.5rem;
+    height: var(--top);
+    padding: 0 1.5rem;
+    background: var(--paper);
+    border-bottom: 1px solid var(--line);
+    font-family: var(--ui);
+    font-size: 0.9rem;
+
+    .brand {
+        color: var(--ink);
+        font: 600 1.05rem var(--mono);
+        text-decoration: none;
+    }
+
+    .repository {
+        color: var(--soft);
+        text-decoration: none;
+    }
+}
+
+.search {
+    position: relative;
+    flex: 1;
+    max-width: 28rem;
+    margin-left: auto;
+
+    input {
+        width: 100%;
+        padding: 0.4rem 0.75rem;
+        background: var(--raised);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        color: var(--ink);
+        font: inherit;
+    }
+
+    .results {
+        position: absolute;
+        top: calc(100% + 0.4rem);
+        left: 0;
+        right: 0;
+        max-height: 70vh;
+        margin: 0;
+        padding: 0.3rem;
+        overflow-y: auto;
+        list-style: none;
+        background: var(--paper);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        box-shadow: 0 12px 32px rgb(0 0 0 / 18%);
+    }
+
+    .results a {
+        display: block;
+        padding: 0.4rem 0.6rem;
+        border-radius: 5px;
+        color: var(--ink);
+        text-decoration: none;
+    }
+
+    .results a:hover,
+    .results a:focus {
+        background: var(--raised);
+        outline: none;
+    }
+
+    .results small {
+        display: block;
+        color: var(--soft);
+    }
+}
+
+.layout {
+    display: grid;
+    grid-template-columns: 15rem minmax(0, 46rem) 14rem;
+    gap: 3rem;
+    max-width: 84rem;
+    margin: 0 auto;
+    padding: 0 1.5rem;
+}
+
+.sidebar,
+.contents {
+    position: sticky;
+    top: var(--top);
+    align-self: start;
+    max-height: calc(100vh - var(--top));
+    padding: 2rem 0;
+    overflow-y: auto;
+    font-family: var(--ui);
+    font-size: 0.875rem;
+    line-height: 1.4;
+
+    h2 {
+        margin: 1.6rem 0 0.5rem;
+        color: var(--soft);
+        font-size: 0.72rem;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+    }
+
+    h2:first-child {
+        margin-top: 0;
+    }
+
+    ul {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+
+    a {
+        display: block;
+        padding: 0.22rem 0.6rem;
+        border-left: 2px solid transparent;
+        color: var(--soft);
+        text-decoration: none;
+    }
+
+    a:hover {
+        color: var(--ink);
+    }
+
+    a[aria-current] {
+        border-left-color: var(--accent);
+        color: var(--ink);
+        font-weight: 600;
+    }
+
+    code {
+        font-size: 0.8rem;
+    }
+}
+
+main {
+    min-width: 0;
+    padding: 2.5rem 0 6rem;
+}
+
+.prose {
+    h1 {
+        margin: 0 0 1.5rem;
+        font-size: 2.3rem;
+        line-height: 1.15;
+        letter-spacing: -0.01em;
+    }
+
+    h2 {
+        margin: 2.8rem 0 0.8rem;
+        font-size: 1.45rem;
+        line-height: 1.25;
+    }
+
+    h3 {
+        margin: 2rem 0 0.6rem;
+        font-size: 1.15rem;
+    }
+
+    h1 a,
+    h2 a,
+    h3 a {
+        color: inherit;
+        text-decoration: none;
+    }
+
+    :not(pre) > code {
+        padding: 0.1em 0.3em;
+        background: var(--raised);
+        border-radius: 4px;
+    }
+
+    pre {
+        padding: 0.9rem 1.1rem;
+        overflow-x: auto;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        line-height: 1.5;
+    }
+
+    table {
+        display: block;
+        width: 100%;
+        overflow-x: auto;
+        border-collapse: collapse;
+        font-family: var(--ui);
+        font-size: 0.9rem;
+    }
+
+    th,
+    td {
+        padding: 0.45rem 0.8rem 0.45rem 0;
+        border-bottom: 1px solid var(--line);
+        text-align: left;
+        vertical-align: top;
+    }
+
+    th {
+        color: var(--soft);
+        font-weight: 600;
+    }
+}
+
+.kicker {
+    margin: 0 0 0.4rem;
+    color: var(--accent);
+    font: 600 0.72rem var(--ui);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+.reference .item {
+    margin-top: 2.8rem;
+    padding-top: 1.6rem;
+    border-top: 1px solid var(--line);
+
+    h2 {
+        margin: 0 0 0.9rem;
+        font-size: 1.05rem;
+    }
+
+    h2 code {
+        padding: 0;
+        background: none;
+        font-size: 1rem;
+        font-weight: 600;
+    }
+
+    h3 {
+        margin: 1.3rem 0 0.4rem;
+        color: var(--soft);
+        font: 600 0.72rem var(--ui);
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+    }
+
+    dl {
+        margin: 0;
+    }
+
+    dt {
+        margin-top: 0.55rem;
+    }
+
+    dd {
+        margin: 0.1rem 0 0 1.2rem;
+        color: var(--soft);
+    }
+
+    .type {
+        background: none;
+        color: var(--soft);
+    }
+
+    .is {
+        font-family: var(--ui);
+        font-size: 0.9rem;
+    }
+}
+
+@media (max-width: 70rem) {
+    .layout {
+        grid-template-columns: 14rem minmax(0, 1fr);
+    }
+
+    .contents {
+        display: none;
+    }
+}
+
+@media (max-width: 46rem) {
+    .layout {
+        display: block;
+    }
+
+    .sidebar {
+        position: static;
+        max-height: none;
+        padding-bottom: 0;
+    }
+
+    .top .repository {
+        display: none;
+    }
+}

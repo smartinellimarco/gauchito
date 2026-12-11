@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}{{ config.title }}{% endblock %}</title>
+    <meta name="description" content="{{ config.description }}">
+    <link rel="stylesheet" href="{{ get_url(path='site.css', cachebust=true) }}">
+</head>
+<body>
+    {%- set root = get_section(path="_index.md") %}
+    {%- set here = current_path | default(value="/") %}
+    <header class="top">
+        <a class="brand" href="{{ root.permalink }}">gauchito</a>
+        <div class="search" data-reference="{{ get_url(path='reference.json') }}" data-base="{{ config.base_url }}">
+            <input type="search" placeholder="Search the docs" aria-label="Search the docs" autocomplete="off">
+            <ol class="results" hidden></ol>
+        </div>
+        <a class="repository" href="{{ config.extra.repository }}">GitHub</a>
+    </header>
+    <div class="layout">
+        <nav class="sidebar" aria-label="Pages">
+            <ul>
+                {%- for page in root.pages %}
+                <li><a href="{{ page.permalink }}"{% if page.path == here %} aria-current="page"{% endif %}>{{ page.title }}</a></li>
+                {%- endfor %}
+            </ul>
+            {%- for path in root.subsections %}
+            {%- set section = get_section(path=path) %}
+            <h2>{{ section.title }}</h2>
+            <ul>
+                {%- for page in section.pages %}
+                <li><a href="{{ page.permalink }}"{% if page.path == here %} aria-current="page"{% endif %}>{{ page.title }}</a></li>
+                {%- endfor %}
+            </ul>
+            {%- endfor %}
+        </nav>
+        <main>
+            {% block main %}{% endblock %}
+        </main>
+        <aside class="contents" aria-label="On this page">
+            {% block contents %}{% endblock %}
+        </aside>
+    </div>
+    <script src="{{ get_url(path='elasticlunr.min.js') }}" defer></script>
+    <script src="{{ get_url(path='search_index.en.js') }}" defer></script>
+    <script src="{{ get_url(path='search.js', cachebust=true) }}" defer></script>
+</body>
+</html>

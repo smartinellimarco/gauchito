@@ -5,8 +5,8 @@ struct Example {
     code: String,
 }
 
-fn docs() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs")
+pub(super) fn docs() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/content")
 }
 
 fn pages(dir: &Path) -> Vec<PathBuf> {
@@ -40,7 +40,7 @@ fn checked(page: &Path) -> Vec<Example> {
                 example.code.push_str(line);
                 example.code.push('\n');
             }
-        } else if line == "```lua check" {
+        } else if line == "```lua,check" {
             open = Some(Example { place: format!("{}:{}", page.display(), n + 1), code: String::new() });
         }
     }

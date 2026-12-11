@@ -1,0 +1,25 @@
+{% component signature(item) -%}
+{%- if item.kind == "function" -%}
+{{ item.name }}({% for param in item.params %}{{ param.name }}{% if not loop.last %}, {% endif %}{% endfor %})
+{%- elif item.kind == "request" -%}
+{ '{{ item.name }}'{% for param in item.params %}, {{ param.name }}{% endfor %} }
+{%- else -%}
+{{ item.name }}
+{%- endif -%}
+{%- endcomponent signature %}
+
+{% component type(parts) -%}
+<code class="type">{% for part in parts %}{% if part.href %}<a href="{{ part.href }}">{{ part.text }}</a>{% else %}{{ part.text }}{% endif %}{% endfor %}</code>
+{%- endcomponent type %}
+
+{% component entries(title, entries) %}
+{%- if entries %}
+<h3>{{ title }}</h3>
+<dl>
+    {%- for entry in entries %}
+    <dt>{% if entry.name %}<code>{{ entry.name }}</code> {% endif %}{{ <type parts={entry.type} /> }}</dt>
+    <dd>{{ entry.desc | markdown(inline=true) | safe }}</dd>
+    {%- endfor %}
+</dl>
+{%- endif %}
+{% endcomponent entries %}

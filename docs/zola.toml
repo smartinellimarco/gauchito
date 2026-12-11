@@ -1,0 +1,15 @@
+base_url = "https://smartinellimarco.github.io/gauchito"
+title = "gauchito"
+description = "A host for building text editors in Lua"
+compile_sass = true
+build_search_index = true
+
+[markdown]
+insert_anchor_links = "heading"
+
+[markdown.highlighting]
+light_theme = "github-light"
+dark_theme = "github-dark"
+
+[extra]
+repository = "https://github.com/smartinellimarco/gauchito"
