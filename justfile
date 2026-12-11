@@ -21,3 +21,4 @@ docs:
 # record the demos of the docs again
 demo:
     ls docs/demos/*.tape | xargs -n 1 vhs
+    ls docs/demos/*.tape | xargs -I % sh -c "sed 's/Latte/Mocha/; s/^Output \\(.*\\)\\.gif/Output \\1-dark.gif/' % | vhs"

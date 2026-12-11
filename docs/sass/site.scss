@@ -256,6 +256,20 @@ main {
     border-radius: 8px;
 }
 
+.prose img.dark {
+    display: none;
+}
+
+@media (prefers-color-scheme: dark) {
+    .prose img.light {
+        display: none;
+    }
+
+    .prose img.dark {
+        display: block;
+    }
+}
+
 .kicker {
     margin: 0 0 0.4rem;
     color: var(--accent);

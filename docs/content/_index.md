@@ -8,7 +8,8 @@ the host program `gau` runs.
 
 It is a work in progress: the Lua API changes without notice until 1.0.
 
-![An editor made with gauchito: every `total` in a function changes at once under four cursors, then a file picker opens another file and a search finds a word in it](demos/tour.gif)
+<img class="light" src="demos/tour.gif" alt="An editor made with gauchito: every total in a function changes at once under four cursors, then a file picker opens another file and a search finds a word in it">
+<img class="dark" src="demos/tour-dark.gif" alt="An editor made with gauchito: every total in a function changes at once under four cursors, then a file picker opens another file and a search finds a word in it">
 
 This editor is `configs/helix.lua` in the repository, a config modeled on Helix.
 

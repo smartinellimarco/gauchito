@@ -21,7 +21,8 @@ end
 
 This one waits for a key and quits. Nothing shows: `gau` draws only what the config draws.
 
-![Running gau clears the screen and shows nothing, and a key press gives the shell back](../demos/tutorial-quits.gif)
+<img class="light" src="../demos/tutorial-quits.gif" alt="Running gau clears the screen and shows nothing, and a key press gives the shell back">
+<img class="dark" src="../demos/tutorial-quits-dark.gif" alt="Running gau clears the screen and shows nothing, and a key press gives the shell back">
 
 ## Opening the file
 
@@ -60,7 +61,8 @@ The last line is there to see that it worked. This config never asks for a key o
 output (see [Standard input and output](@/concepts/tools.md#standard-input-and-output)). The next
 step puts the main loop in its place.
 
-![Running gau with a file prints its name and its size in bytes, and with a file that doesn't exist it prints 0 bytes](../demos/tutorial-opening.gif)
+<img class="light" src="../demos/tutorial-opening.gif" alt="Running gau with a file prints its name and its size in bytes, and with a file that doesn't exist it prints 0 bytes">
+<img class="dark" src="../demos/tutorial-opening-dark.gif" alt="Running gau with a file prints its name and its size in bytes, and with a file that doesn't exist it prints 0 bytes">
 
 ## Drawing
 
@@ -99,7 +101,8 @@ end
 `top` is the first line on screen, moved so the cursor's line shows. [`f:line`](../reference/drawing/#f-line) answers the cell
 where `head` landed, and the cursor goes there (see [Drawing](@/concepts/drawing.md)).
 
-![The editor showing a file of four lines, with the cursor at its start and the file's name on a reversed status line at the bottom](../demos/tutorial-drawing.gif)
+<img class="light" src="../demos/tutorial-drawing.gif" alt="The editor showing a file of four lines, with the cursor at its start and the file's name on a reversed status line at the bottom">
+<img class="dark" src="../demos/tutorial-drawing-dark.gif" alt="The editor showing a file of four lines, with the cursor at its start and the file's name on a reversed status line at the bottom">
 
 ## Moving and typing
 
@@ -163,7 +166,8 @@ end
 [`buf:left`](../reference/buffers/#buf-left) and [`buf:right`](../reference/buffers/#buf-right) step over whole characters, so backspace never cuts `ñ` or an emoji in
 half (see [Positions](@/concepts/text.md#positions)).
 
-![The cursor moves down two lines and to the end, types a word, opens a new line and types on it, then deletes a word with backspace and types another](../demos/tutorial-typing.gif)
+<img class="light" src="../demos/tutorial-typing.gif" alt="The cursor moves down two lines and to the end, types a word, opens a new line and types on it, then deletes a word with backspace and types another">
+<img class="dark" src="../demos/tutorial-typing-dark.gif" alt="The cursor moves down two lines and to the end, types a word, opens a new line and types on it, then deletes a word with backspace and types another">
 
 ## Saving
 
@@ -183,7 +187,8 @@ local function save()
 end
 ```
 
-![Typing marks the file as changed with a plus on the status line, and ctrl-s takes the mark away and says saved](../demos/tutorial-saving.gif)
+<img class="light" src="../demos/tutorial-saving.gif" alt="Typing marks the file as changed with a plus on the status line, and ctrl-s takes the mark away and says saved">
+<img class="dark" src="../demos/tutorial-saving-dark.gif" alt="Typing marks the file as changed with a plus on the status line, and ctrl-s takes the mark away and says saved">
 
 ## The main loop
 
@@ -218,7 +223,8 @@ them:
 
 A resize needs nothing of its own: every event ends in `show()`, and a new frame has the new size.
 
-![With a change not saved, ctrl-q stays in the editor and the status line asks for ctrl-q again to quit](../demos/tutorial-quitting.gif)
+<img class="light" src="../demos/tutorial-quitting.gif" alt="With a change not saved, ctrl-q stays in the editor and the status line asks for ctrl-q again to quit">
+<img class="dark" src="../demos/tutorial-quitting-dark.gif" alt="With a change not saved, ctrl-q stays in the editor and the status line asks for ctrl-q again to quit">
 
 ## The whole file
 
