@@ -313,7 +313,7 @@ checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
 name = "gauchito-cli"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "anyhow",
  "gauchito-core",
@@ -324,7 +324,7 @@ dependencies = [
 
 [[package]]
 name = "gauchito-core"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "anyhow",
  "dirs",
@@ -343,7 +343,7 @@ dependencies = [
 
 [[package]]
 name = "gauchito-script"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "anyhow",
  "arboard",
@@ -361,7 +361,7 @@ dependencies = [
 
 [[package]]
 name = "gauchito-ui"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "anyhow",
  "gauchito-core",
