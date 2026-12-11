@@ -62,6 +62,19 @@ fn a_position_or_a_line_past_the_end_and_a_range_backwards_are_lua_errors() {
 }
 
 #[test]
+fn mapping_a_position_inside_a_char_is_a_lua_error() {
+    let (rt, _keys) = runtime(vec![]);
+    let error = rt
+        .lua
+        .load("local buf = gauchito.buffer('ñ') return buf:map(1, buf.version, 'left')")
+        .set_environment(rt.env.clone())
+        .exec()
+        .unwrap_err();
+
+    assert!(error.to_string().contains("position 1 is not a char boundary"), "{error}");
+}
+
+#[test]
 fn indent_comes_back_as_a_style_and_a_size() {
     let (rt, _keys) = runtime(vec![]);
     let seen = eval::<String>(
