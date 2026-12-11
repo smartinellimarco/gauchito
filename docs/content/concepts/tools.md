@@ -14,12 +14,9 @@ local out = coroutine.yield({ 'run', 'stylua', '-', input = buf })
 -- out.code: the exit code; out.stdout and out.stderr: what it printed
 ```
 
-| Part | What |
-|---|---|
-| after `'run'` | the program, then each argument as its own string |
-| `input` | optional: what the program reads on stdin, a string, a buffer, or `{ buf, from, to }`; without it, stdin is empty |
-| `cwd` | optional: the folder to run it in |
-| `env` | optional: variables to set, as `{ NAME = 'value' }`, on top of the ones gau has |
+After `'run'` come the program and each of its arguments as a string of its own. `input` is what the
+program reads on stdin, and it can be a buffer, so the text never passes through Lua. The
+[reference](../../reference/programs/#run-request) has every option.
 
 It answers when the program exits. A program that exits with an error still answers, with its
 `code`; `code` is `nil` when the program was killed. If the program can't start, for example
@@ -45,13 +42,9 @@ local line = coroutine.yield({ 'recv', cat, upto = '\n' })   -- 'hola\n'
 coroutine.yield({ 'close', cat })
 ```
 
-| Request | What |
-|---|---|
-| `spawn` | the program and its arguments, as in `run`; `cwd` and `env` as in `run`; `stderr`, optional, a file its stderr goes to the end of, nowhere without it |
-| `send` | writes a string, a buffer or `{ buf, from, to }` to its stdin, and answers `true` once it is all written |
-| `recv` | reads its stdout up to and with `upto`, or exactly `n` bytes; `nil` once its output ends |
-| `close` | closes its stdin, after the sends asked before it |
-| `kill` | kills it at once, for a program that doesn't exit when asked to; `recv` answers `nil` from then on |
+`send` writes to its stdin, `recv` reads its stdout up to a delimiter or an exact number of bytes,
+`close` closes its stdin, and `kill` ends it at once. The
+[reference](../../reference/programs/#spawn-request) has each of them.
 
 `gau` knows nothing about what the bytes mean. A protocol that sends a header with the length of
 the body is read in two steps:
@@ -163,14 +156,8 @@ local paths = coroutine.yield({ 'walk', gauchito.cwd, ignore = true, exclude = {
 ```
 
 It answers every path under the folder, relative to it, sorted by name, with folders ending in `/`.
-Everything is listed unless an option leaves it out:
-
-| Option | Leaves out |
-|---|---|
-| `ignore = true` | what `.ignore` files ignore, and, inside a git repository, what its `.gitignore` files, `.git/info/exclude` and git's global ignore file ignore |
-| `skip_hidden = true` | names starting with `.` |
-| `exclude = { ... }` | entries with those names, and everything inside them |
-| `depth = n` | anything more than `n` levels down; `depth = 1` lists only what is directly in the folder |
+Everything is listed unless an option leaves it out: `gau` applies no ignore file and hides nothing
+on its own. The [reference](../../reference/search/#walk-request) has the options.
 
 When it fails, it answers `nil` and a message (see [Errors](@/concepts/errors.md#request-failures)).
 
