@@ -21,6 +21,8 @@ end
 
 This one waits for a key and quits. Nothing shows: `gau` draws only what the config draws.
 
+![Running gau clears the screen and shows nothing, and a key press gives the shell back](../demos/tutorial-quits.gif)
+
 ## Opening the file
 
 The file to edit is the first argument. Reading it is a request, and `buffer = true` makes the
@@ -44,13 +46,21 @@ return function()
     end
     file.saved = buf.version
     sel = gauchito.selection(buf)
-    ...
+
+    coroutine.yield({ 'send', gauchito.stdio, file.path .. ': ' .. buf:len() .. ' bytes\n' })
 end
 ```
 
 `file` keeps what the buffer doesn't know: its path, its [stamp](@/concepts/files.md#stamps), and
 the [version](@/concepts/edits.md#versions) the buffer had when it was last saved. A selection holds
 the cursor, at position 0 to start.
+
+The last line is there to see that it worked. This config never asks for a key or a frame, so
+`gau` leaves the terminal alone and the config can print to it: `gauchito.stdio` is `gau`'s own
+output (see [Standard input and output](@/concepts/tools.md#standard-input-and-output)). The next
+step puts the main loop in its place.
+
+![Running gau with a file prints its name and its size in bytes, and with a file that doesn't exist it prints 0 bytes](../demos/tutorial-opening.gif)
 
 ## Drawing
 
