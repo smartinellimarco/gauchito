@@ -10,6 +10,11 @@
     <h1>{{ page.title }}</h1>
     {{ part.intro | markdown | safe }}
     {%- for item in part.items %}
+    {%- if item.kind == "group" %}
+    <h2 class="group" id="{{ item.id }}"><a href="#{{ item.id }}">{{ item.name }}</a></h2>
+    {{ item.prose | markdown | safe }}
+    {%- continue %}
+    {%- endif %}
     <section class="item" id="{{ item.id }}">
         <h2><a href="#{{ item.id }}"><code>{{ <signature item={item} /> }}</code></a></h2>
         {{ item.prose | markdown | safe }}
@@ -38,7 +43,11 @@
 <h2>On this page</h2>
 <ul>
     {%- for item in data[page.slug].items %}
+    {%- if item.kind == "group" %}
+    <li class="group"><a href="#{{ item.id }}">{{ item.name }}</a></li>
+    {%- else %}
     <li><a href="#{{ item.id }}"><code>{{ item.name }}</code></a></li>
+    {%- endif %}
     {%- endfor %}
 </ul>
 {% endblock %}

@@ -59,15 +59,6 @@ gauchito.cwd = nil
 ---@type { home: string, config: string, state: string, cache: string }
 gauchito.dirs = nil
 
---- Gives the terminal back and stops gau and everything it runs, as ctrl-z does in a shell. It
---- answers once the shell continues it (`fg`), with the terminal taken again, the mouse as it was,
---- and the screen cleared, so the config draws again. In raw mode ctrl-z is a key like any other,
---- and this is what a config binds it to.
----
---- Errors: `suspend: no terminal at the top level, or when stdout isn't one`.
----@class gauchito.SuspendRequest
----@field [1] "suspend"
-
 -- # Input
 --
 -- Keys, the mouse, resizes, pastes, signals and the config's own events all arrive through one
@@ -166,6 +157,11 @@ gauchito.dirs = nil
 ---@field kind "error"
 ---@field message string
 
+-- ## The terminal
+--
+-- gau takes the terminal the first time the config asks for a frame, the mouse or a key, and gives
+-- it back when it ends.
+
 --- Turns mouse events on or off. Off, the terminal selects text on its own; on, every click, drag,
 --- move and scroll arrives as an event. It starts off, and gau turns it off when it ends.
 ---
@@ -173,11 +169,25 @@ gauchito.dirs = nil
 ---@param on boolean
 function gauchito.mouse(on) end
 
+--- Gives the terminal back and stops gau and everything it runs, as ctrl-z does in a shell. It
+--- answers once the shell continues it (`fg`), with the terminal taken again, the mouse as it was,
+--- and the screen cleared, so the config draws again. In raw mode ctrl-z is a key like any other,
+--- and this is what a config binds it to.
+---
+--- Errors: `suspend: no terminal at the top level, or when stdout isn't one`.
+---@class gauchito.SuspendRequest
+---@field [1] "suspend"
+
 -- # Buffers
 --
 -- A buffer is text, the positions that live on it, and a version. `apply` is the only way the
 -- text changes, and every position on the buffer follows the text through each change. See
 -- [Text](../../concepts/text/), [Edits](../../concepts/edits/) and [Undo](../../concepts/undo/).
+
+-- ## Making and changing
+--
+-- A buffer changes only through batches of splices, and every batch has a version to undo or to map
+-- positions from.
 
 --- A buffer holding `bytes`, empty without them. Nothing is guessed: bytes that aren't UTF-8 are
 --- refused. A byte order mark stays, as the first char.
@@ -314,6 +324,10 @@ function buf:forget(v) end
 ---@return string? err # `not utf-8`, and nothing changes
 function buf:replace(bytes) end
 
+-- ## Reading
+--
+-- What the text is, and what it looks like it was written with.
+
 --- The length of the text, in bytes.
 ---@return integer
 function buf:len() end
@@ -327,6 +341,18 @@ function buf:line_count() end
 ---@return string
 function buf:char(pos) end
 
+--- The class of the char at `pos`: `eol` for `\n` and `\r`, `whitespace` for spaces, tabs and the
+--- rest of Unicode's whitespace, `word` for letters, digits and the chars in `word`, like zsh's
+--- WORDCHARS, and `punct` for the rest. At the end of the text, `eol`.
+---
+--- ```lua
+--- buf:char_class(pos, '_')
+--- ```
+---@param pos integer
+---@param word? string
+---@return "eol" | "whitespace" | "word" | "punct"
+function buf:char_class(pos, word) end
+
 --- The text from `from` to `to`, so `buf:slice(0, buf:len())` is the
 --- whole text. This copies it into Lua; a request that takes text takes the buffer itself.
 ---@param from integer
@@ -338,6 +364,24 @@ function buf:slice(from, to) end
 ---@param n integer
 ---@return string
 function buf:line(n) end
+
+--- The line ending of the first line break: `lf` for `\n`, `crlf` for `\r\n`, `cr` for a `\r`
+--- alone; nil when the text has none.
+---@return "lf" | "crlf" | "cr" | nil
+function buf:line_ending() end
+
+--- Whether the text ends with a line break, `\n` or `\r`.
+---@return boolean
+function buf:ends_with_newline() end
+
+--- A guess at the indentation, from how it grows from one line to the next over the first 1000
+--- lines. nil without a clear winner.
+---@return { style: "tabs" | "spaces", size?: integer }?
+function buf:indent() end
+
+-- ## Lines
+--
+-- From a line to its positions and back.
 
 --- Where line `n` starts.
 ---@param n integer
@@ -353,6 +397,15 @@ function buf:eol(n) end
 ---@param pos integer
 ---@return integer
 function buf:line_at(pos) end
+
+--- The first char of the line that isn't whitespace, or the end of the line.
+---@param pos integer
+---@return integer
+function buf:first_non_ws(pos) end
+
+-- ## Moving
+--
+-- One grapheme at a time, so a position never lands inside a char the user sees as one.
 
 --- The previous grapheme. Stops at 0.
 ---@param pos integer
@@ -374,22 +427,10 @@ function buf:left_inline(pos) end
 ---@return integer
 function buf:right_inline(pos) end
 
---- The first char of the line that isn't whitespace, or the end of the line.
----@param pos integer
----@return integer
-function buf:first_non_ws(pos) end
-
---- The class of the char at `pos`: `eol` for `\n` and `\r`, `whitespace` for spaces, tabs and the
---- rest of Unicode's whitespace, `word` for letters, digits and the chars in `word`, like zsh's
---- WORDCHARS, and `punct` for the rest. At the end of the text, `eol`.
----
---- ```lua
---- buf:char_class(pos, '_')
---- ```
----@param pos integer
----@param word? string
----@return "eol" | "whitespace" | "word" | "punct"
-function buf:char_class(pos, word) end
+-- ## Columns
+--
+-- Between positions and screen columns, counting tabs and wide chars the way the terminal draws
+-- them.
 
 --- The screen column of `pos` on its line, with tabs `tw` wide. A position inside a grapheme gives the
 --- column where the grapheme starts. `buf:col_of(1, 4)` on `'\tab'` is 4.
@@ -409,20 +450,6 @@ function buf:col_of(pos, tw) end
 ---@param tw integer # at least 1
 ---@return integer
 function buf:byte_of(n, col, tw) end
-
---- The line ending of the first line break: `lf` for `\n`, `crlf` for `\r\n`, `cr` for a `\r`
---- alone; nil when the text has none.
----@return "lf" | "crlf" | "cr" | nil
-function buf:line_ending() end
-
---- Whether the text ends with a line break, `\n` or `\r`.
----@return boolean
-function buf:ends_with_newline() end
-
---- A guess at the indentation, from how it grows from one line to the next over the first 1000
---- lines. nil without a clear winner.
----@return { style: "tabs" | "spaces", size?: integer }?
-function buf:indent() end
 
 -- # Selections
 --
@@ -537,9 +564,12 @@ function buf:marks(ns, ids) end
 ---@param ns gauchito.Namespace
 function buf:clear(ns) end
 
---- The marks of `ns` that start from `from` to `to`, both included, or that start before `from` and
---- end after it, sorted by `from`, then `to`. Line `n` is `buf:bol(n)` to `buf:eol(n)`, and the
---- whole text is 0 to `buf:len()`.
+--- The marks of `ns` in the window from `from` to `to`, sorted by `from`, then `to`. The window holds
+--- its bytes and its positions, `to` too: a mark is in it when it shares a byte with it, and an empty
+--- mark when it sits from `from` to `to`. So the window of line `n` is `buf:bol(n)` to
+--- `buf:eol(n)`, which takes its line break and an empty mark at its end, and the whole text is 0 to
+--- `buf:len()`. It is the one range that includes `to`: an empty mark at the end of the text has no
+--- byte after it for a window to stop before.
 ---@param ns gauchito.Namespace
 ---@param from integer
 ---@param to integer
@@ -1108,6 +1138,8 @@ function gauchito.matcher(items, opts) end
 -- JSON, TOML, Helix's language table, globs and the system clipboard: plain calls that finish
 -- before they return.
 
+-- ## JSON
+
 gauchito.json = {}
 
 --- Stands for JSON's null, which nil can't be inside a table. `decode` gives it, `encode` takes it.
@@ -1135,6 +1167,8 @@ function gauchito.json.encode(value) end
 ---@return string? err
 function gauchito.json.decode(text) end
 
+-- ## TOML
+
 gauchito.toml = {}
 
 --- Arrays come marked as `gauchito.json.decode` marks them. Text that doesn't parse answers nil and
@@ -1143,6 +1177,8 @@ gauchito.toml = {}
 ---@return table?
 ---@return string? err
 function gauchito.toml.decode(text) end
+
+-- ## Languages
 
 --- Helix's languages.toml as `gauchito.toml.decode` reads it, a new table on each call. `gau`
 --- carries a copy pinned to one Helix commit, under the MPL-2.0; the header of
@@ -1157,6 +1193,8 @@ function gauchito.languages() end
 ---@param path string
 ---@return boolean
 function gauchito.glob(pattern, path) end
+
+-- ## The clipboard
 
 --- The system clipboard, one for the whole run.
 gauchito.clipboard = {}

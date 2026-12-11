@@ -256,6 +256,16 @@ main {
     text-transform: uppercase;
 }
 
+.reference .group {
+    margin-top: 4rem;
+}
+
+.contents .group a {
+    margin-top: 0.8rem;
+    color: var(--ink);
+    font-weight: 600;
+}
+
 .reference .item {
     margin-top: 2.8rem;
     padding-top: 1.6rem;

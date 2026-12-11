@@ -255,6 +255,22 @@ fn parse(source: &str) -> Vec<Section> {
             let intro: Vec<&str> = intro.lines().map(|line| line.strip_prefix("-- ").unwrap_or("")).collect();
 
             sections.push(Section { title: title.to_string(), intro: intro.join("\n"), items: Vec::new() });
+        } else if let Some(rest) = chunk.strip_prefix("-- ## ") {
+            let (title, intro) = rest.split_once('\n').unwrap_or((rest, ""));
+            let intro: Vec<&str> = intro.lines().map(|line| line.strip_prefix("-- ").unwrap_or("")).collect();
+            let group = Item {
+                kind: "group",
+                class: String::new(),
+                name: title.to_string(),
+                id: slug(title),
+                prose: intro.join("\n"),
+                ty: None,
+                fields: Vec::new(),
+                params: Vec::new(),
+                returns: Vec::new(),
+            };
+
+            sections.last_mut().unwrap().items.push(group);
         } else if let Some(section) = sections.last_mut() {
             section.items.extend(item(&block(chunk)));
         }
@@ -272,6 +288,7 @@ fn links(sections: &[Section]) -> HashMap<String, String> {
             let taken = match item.kind {
                 "type" => found.insert(format!("gauchito.{}", item.name), link),
                 "request" => found.insert(item.class.clone(), link),
+                "group" => None,
                 _ => found.insert(item.name.clone(), link),
             };
 

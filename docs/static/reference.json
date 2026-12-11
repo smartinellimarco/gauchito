@@ -206,6 +206,16 @@
     "items": [
       {
         "fields": [],
+        "id": "making-and-changing",
+        "kind": "group",
+        "name": "Making and changing",
+        "params": [],
+        "prose": "\nA buffer changes only through batches of splices, and every batch has a version to undo or to map\npositions from.",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [],
         "id": "gauchito-buffer",
         "kind": "function",
         "name": "gauchito.buffer",
@@ -700,6 +710,16 @@
       },
       {
         "fields": [],
+        "id": "reading",
+        "kind": "group",
+        "name": "Reading",
+        "params": [],
+        "prose": "\nWhat the text is, and what it looks like it was written with.",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [],
         "id": "buf-len",
         "kind": "function",
         "name": "buf:len",
@@ -762,6 +782,45 @@
             "type": [
               {
                 "text": "string"
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "buf-char_class",
+        "kind": "function",
+        "name": "buf:char_class",
+        "params": [
+          {
+            "desc": "",
+            "name": "pos",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "word?",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          }
+        ],
+        "prose": "The class of the char at `pos`: `eol` for `\\n` and `\\r`, `whitespace` for spaces, tabs and the\nrest of Unicode's whitespace, `word` for letters, digits and the chars in `word`, like zsh's\nWORDCHARS, and `punct` for the rest. At the end of the text, `eol`.\n\n```lua\nbuf:char_class(pos, '_')\n```\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "",
+            "type": [
+              {
+                "text": "\"eol\" | \"whitespace\" | \"word\" | \"punct\""
               }
             ]
           }
@@ -835,6 +894,76 @@
             ]
           }
         ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "buf-line_ending",
+        "kind": "function",
+        "name": "buf:line_ending",
+        "params": [],
+        "prose": "The line ending of the first line break: `lf` for `\\n`, `crlf` for `\\r\\n`, `cr` for a `\\r`\nalone; nil when the text has none.\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "",
+            "type": [
+              {
+                "text": "\"lf\" | \"crlf\" | \"cr\" | nil"
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "buf-ends_with_newline",
+        "kind": "function",
+        "name": "buf:ends_with_newline",
+        "params": [],
+        "prose": "Whether the text ends with a line break, `\\n` or `\\r`.\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "",
+            "type": [
+              {
+                "text": "boolean"
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "buf-indent",
+        "kind": "function",
+        "name": "buf:indent",
+        "params": [],
+        "prose": "A guess at the indentation, from how it grows from one line to the next over the first 1000\nlines. nil without a clear winner.\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "",
+            "type": [
+              {
+                "text": "{ style: \"tabs\" | \"spaces\", size?: integer }?"
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "lines",
+        "kind": "group",
+        "name": "Lines",
+        "params": [],
+        "prose": "\nFrom a line to its positions and back.",
+        "returns": [],
         "type": null
       },
       {
@@ -925,6 +1054,46 @@
             ]
           }
         ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "buf-first_non_ws",
+        "kind": "function",
+        "name": "buf:first_non_ws",
+        "params": [
+          {
+            "desc": "",
+            "name": "pos",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          }
+        ],
+        "prose": "The first char of the line that isn't whitespace, or the end of the line.\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "moving",
+        "kind": "group",
+        "name": "Moving",
+        "params": [],
+        "prose": "\nOne grapheme at a time, so a position never lands inside a char the user sees as one.",
+        "returns": [],
         "type": null
       },
       {
@@ -1049,71 +1218,12 @@
       },
       {
         "fields": [],
-        "id": "buf-first_non_ws",
-        "kind": "function",
-        "name": "buf:first_non_ws",
-        "params": [
-          {
-            "desc": "",
-            "name": "pos",
-            "type": [
-              {
-                "text": "integer"
-              }
-            ]
-          }
-        ],
-        "prose": "The first char of the line that isn't whitespace, or the end of the line.\n",
-        "returns": [
-          {
-            "desc": "",
-            "name": "",
-            "type": [
-              {
-                "text": "integer"
-              }
-            ]
-          }
-        ],
-        "type": null
-      },
-      {
-        "fields": [],
-        "id": "buf-char_class",
-        "kind": "function",
-        "name": "buf:char_class",
-        "params": [
-          {
-            "desc": "",
-            "name": "pos",
-            "type": [
-              {
-                "text": "integer"
-              }
-            ]
-          },
-          {
-            "desc": "",
-            "name": "word?",
-            "type": [
-              {
-                "text": "string"
-              }
-            ]
-          }
-        ],
-        "prose": "The class of the char at `pos`: `eol` for `\\n` and `\\r`, `whitespace` for spaces, tabs and the\nrest of Unicode's whitespace, `word` for letters, digits and the chars in `word`, like zsh's\nWORDCHARS, and `punct` for the rest. At the end of the text, `eol`.\n\n```lua\nbuf:char_class(pos, '_')\n```\n",
-        "returns": [
-          {
-            "desc": "",
-            "name": "",
-            "type": [
-              {
-                "text": "\"eol\" | \"whitespace\" | \"word\" | \"punct\""
-              }
-            ]
-          }
-        ],
+        "id": "columns",
+        "kind": "group",
+        "name": "Columns",
+        "params": [],
+        "prose": "\nBetween positions and screen columns, counting tabs and wide chars the way the terminal draws\nthem.",
+        "returns": [],
         "type": null
       },
       {
@@ -1202,72 +1312,22 @@
           }
         ],
         "type": null
-      },
-      {
-        "fields": [],
-        "id": "buf-line_ending",
-        "kind": "function",
-        "name": "buf:line_ending",
-        "params": [],
-        "prose": "The line ending of the first line break: `lf` for `\\n`, `crlf` for `\\r\\n`, `cr` for a `\\r`\nalone; nil when the text has none.\n",
-        "returns": [
-          {
-            "desc": "",
-            "name": "",
-            "type": [
-              {
-                "text": "\"lf\" | \"crlf\" | \"cr\" | nil"
-              }
-            ]
-          }
-        ],
-        "type": null
-      },
-      {
-        "fields": [],
-        "id": "buf-ends_with_newline",
-        "kind": "function",
-        "name": "buf:ends_with_newline",
-        "params": [],
-        "prose": "Whether the text ends with a line break, `\\n` or `\\r`.\n",
-        "returns": [
-          {
-            "desc": "",
-            "name": "",
-            "type": [
-              {
-                "text": "boolean"
-              }
-            ]
-          }
-        ],
-        "type": null
-      },
-      {
-        "fields": [],
-        "id": "buf-indent",
-        "kind": "function",
-        "name": "buf:indent",
-        "params": [],
-        "prose": "A guess at the indentation, from how it grows from one line to the next over the first 1000\nlines. nil without a clear winner.\n",
-        "returns": [
-          {
-            "desc": "",
-            "name": "",
-            "type": [
-              {
-                "text": "{ style: \"tabs\" | \"spaces\", size?: integer }?"
-              }
-            ]
-          }
-        ],
-        "type": null
       }
     ]
   },
   "data": {
     "intro": "\nJSON, TOML, Helix's language table, globs and the system clipboard: plain calls that finish\nbefore they return.",
     "items": [
+      {
+        "fields": [],
+        "id": "json",
+        "kind": "group",
+        "name": "JSON",
+        "params": [],
+        "prose": "",
+        "returns": [],
+        "type": null
+      },
       {
         "fields": [],
         "id": "gauchito-json-null",
@@ -1383,6 +1443,16 @@
       },
       {
         "fields": [],
+        "id": "toml",
+        "kind": "group",
+        "name": "TOML",
+        "params": [],
+        "prose": "",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [],
         "id": "gauchito-toml-decode",
         "kind": "function",
         "name": "gauchito.toml.decode",
@@ -1418,6 +1488,16 @@
             ]
           }
         ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "languages",
+        "kind": "group",
+        "name": "Languages",
+        "params": [],
+        "prose": "",
+        "returns": [],
         "type": null
       },
       {
@@ -1477,6 +1557,16 @@
             ]
           }
         ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "the-clipboard",
+        "kind": "group",
+        "name": "The clipboard",
+        "params": [],
+        "prose": "",
+        "returns": [],
         "type": null
       },
       {
@@ -3116,6 +3206,16 @@
       },
       {
         "fields": [],
+        "id": "the-terminal",
+        "kind": "group",
+        "name": "The terminal",
+        "params": [],
+        "prose": "\ngau takes the terminal the first time the config asks for a frame, the mouse or a key, and gives\nit back when it ends.",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [],
         "id": "gauchito-mouse",
         "kind": "function",
         "name": "gauchito.mouse",
@@ -3131,6 +3231,16 @@
           }
         ],
         "prose": "Turns mouse events on or off. Off, the terminal selects text on its own; on, every click, drag,\nmove and scroll arrives as an event. It starts off, and gau turns it off when it ends.\n\nErrors: `mouse: no terminal at the top level, or when stdout isn't one`.\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "suspend-request",
+        "kind": "request",
+        "name": "suspend",
+        "params": [],
+        "prose": "Gives the terminal back and stops gau and everything it runs, as ctrl-z does in a shell. It\nanswers once the shell continues it (`fg`), with the terminal taken again, the mouse as it was,\nand the screen cleared, so the config draws again. In raw mode ctrl-z is a key like any other,\nand this is what a config binds it to.\n\nErrors: `suspend: no terminal at the top level, or when stdout isn't one`.\n",
         "returns": [],
         "type": null
       }
@@ -3480,7 +3590,7 @@
             ]
           }
         ],
-        "prose": "The marks of `ns` that start from `from` to `to`, both included, or that start before `from` and\nend after it, sorted by `from`, then `to`. Line `n` is `buf:bol(n)` to `buf:eol(n)`, and the\nwhole text is 0 to [`buf:len()`](../buffers/#buf-len).\n",
+        "prose": "The marks of `ns` in the window from `from` to `to`, sorted by `from`, then `to`. The window holds\nits bytes and its positions, `to` too: a mark is in it when it shares a byte with it, and an empty\nmark when it sits from `from` to `to`. So the window of line `n` is `buf:bol(n)` to\n`buf:eol(n)`, which takes its line break and an empty mark at its end, and the whole text is 0 to\n[`buf:len()`](../buffers/#buf-len). It is the one range that includes `to`: an empty mark at the end of the text has no\nbyte after it for a window to stop before.\n",
         "returns": [
           {
             "desc": "",
@@ -3889,7 +3999,7 @@
             "text": " | "
           },
           {
-            "href": "../runtime/#suspend-request",
+            "href": "../input/#suspend-request",
             "text": "SuspendRequest"
           },
           {
@@ -4134,16 +4244,6 @@
             "text": "{ home: string, config: string, state: string, cache: string }"
           }
         ]
-      },
-      {
-        "fields": [],
-        "id": "suspend-request",
-        "kind": "request",
-        "name": "suspend",
-        "params": [],
-        "prose": "Gives the terminal back and stops gau and everything it runs, as ctrl-z does in a shell. It\nanswers once the shell continues it (`fg`), with the terminal taken again, the mouse as it was,\nand the screen cleared, so the config draws again. In raw mode ctrl-z is a key like any other,\nand this is what a config binds it to.\n\nErrors: `suspend: no terminal at the top level, or when stdout isn't one`.\n",
-        "returns": [],
-        "type": null
       }
     ]
   },

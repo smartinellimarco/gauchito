@@ -8,7 +8,7 @@ fetch(box.dataset.reference)
     .then((response) => response.json())
     .then((sections) => {
         for (const [slug, section] of Object.entries(sections)) {
-            for (const item of section.items) {
+            for (const item of section.items.filter((item) => item.kind !== 'group')) {
                 reference.push({ title: item.name, where: `Reference, ${slug}`, url: `${box.dataset.base}/reference/${slug}/#${item.id}` })
             }
         }
