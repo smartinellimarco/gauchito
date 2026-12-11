@@ -41,6 +41,38 @@ end
 `walk` lists folders too, ending in `/`; a picker that wants only files filters them out before
 making the matcher.
 
+## Filling it as the walk goes
+
+A big project takes a while to list. With `into`, `walk` sends the paths to a channel as it finds
+them, and `matcher:add` takes them, so the picker opens at once and fills in. One coroutine walks,
+another reads the channel and tells the main loop:
+
+```lua,check
+local function fill(files, matcher)
+    local found = gauchito.channel()
+    coroutine.yield(coroutine.create(function()
+        coroutine.yield({ 'walk', gauchito.cwd, ignore = true, exclude = { '.git' }, into = found })
+        coroutine.yield({ 'close', found })
+    end))
+    coroutine.yield(coroutine.create(function()
+        while true do
+            local paths = coroutine.yield({ 'recv', found })
+            if not paths then break end
+            for _, path in ipairs(paths) do
+                files[#files + 1] = path
+            end
+            matcher:add(paths)
+            coroutine.yield({ 'post', { kind = 'filled' } })
+        end
+    end))
+end
+```
+
+`pick_file` then starts with `local files, matcher = {}, gauchito.matcher({}, { paths = true })`
+and `fill(files, matcher)`, reads `{ 'input' }` without `only`, and on a `filled` event asks the
+matcher again with the query it has. `files` and the matcher grow in the same order, so
+`hit.index` still names the path.
+
 ## Drawing it
 
 The picker goes in a region over the text, cleared first so the text doesn't show through. The

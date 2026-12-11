@@ -385,3 +385,167 @@ fn the_external_changes_recipe_saves_hears_another_program_and_reloads() {
         vec![],
     ))
 }
+
+#[test]
+fn the_comments_recipe_toggles_the_lines_of_the_selection() {
+    run(drive(
+        "comments.md",
+        r#"
+            buf = gauchito.buffer('a\n  b\n\nc')
+            sel = gauchito.selection(buf)
+            sel:set({ { anchor = 0, head = buf:len() } })
+            toggle_comment('--')
+            assert(buf:slice(0, buf:len()) == '-- a\n  -- b\n\n-- c')
+            toggle_comment('--')
+            assert(buf:slice(0, buf:len()) == 'a\n  b\n\nc')
+        "#,
+        vec![],
+        vec![],
+    ))
+}
+
+#[test]
+fn the_auto_pairs_recipe_inserts_steps_over_and_deletes_a_pair() {
+    run(drive(
+        "autopairs.md",
+        r#"
+            buf = gauchito.buffer('')
+            sel = gauchito.selection(buf)
+            type_char(0, '(')
+            assert(buf:slice(0, buf:len()) == '()' and sel.ranges[1].head == 1)
+            type_char(1, 'x')
+            type_char(2, ')')
+            assert(buf:slice(0, buf:len()) == '(x)' and sel.ranges[1].head == 3)
+            backspace(2)
+            backspace(1)
+            assert(buf:slice(0, buf:len()) == '')
+        "#,
+        vec![],
+        vec![],
+    ))
+}
+
+#[test]
+fn the_surround_recipe_adds_a_pair_and_takes_one_away() {
+    run(drive(
+        "surround.md",
+        r#"
+            buf = gauchito.buffer('hola mundo')
+            sel = gauchito.selection(buf)
+            sel:set({ { anchor = 0, head = 4 }, { anchor = 7, head = 7 } })
+            surround('(', ')')
+            assert(buf:slice(0, buf:len()) == '(hola) mu()ndo')
+            sel:set({ { anchor = 1, head = 5 } })
+            unsurround()
+            assert(buf:slice(0, buf:len()) == 'hola mu()ndo')
+        "#,
+        vec![],
+        vec![],
+    ))
+}
+
+#[test]
+fn the_status_line_recipe_says_where_the_cursor_is() {
+    run(drive(
+        "statusline.md",
+        r#"
+            buf = gauchito.buffer('uno\n\tdos\ntres\nfin')
+            sel = gauchito.selection(buf)
+            file.path, file.saved = 'notes.txt', buf.version
+            sel:set({ { anchor = 6, head = 6 } })
+            assert(position() == '2:6', position())
+            assert(progress() == '50%')
+            assert(joined(LEFT) == 'notes.txt')
+            statusline(gauchito.frame())
+        "#,
+        vec![],
+        vec![],
+    ))
+}
+
+#[test]
+fn the_completion_recipe_offers_the_words_that_start_with_what_was_typed() {
+    let keys = vec![named(KeyCode::Down), named(KeyCode::Enter)];
+
+    run(drive(
+        "completion.md",
+        r#"
+            buf = gauchito.buffer('alpha alpine beta al')
+            sel = gauchito.selection(buf)
+            file.path, file.saved = 'notes.txt', buf.version
+            local words, from = candidates(buf:len())
+            assert(#words == 2 and from == 18, #words .. ' ' .. from)
+            sel:set({ { anchor = buf:len(), head = buf:len() } })
+            complete(buf:len())
+            assert(buf:slice(18, buf:len()):find('^alp'), buf:slice(0, buf:len()))
+            assert(menu == nil)
+        "#,
+        vec![],
+        keys,
+    ))
+}
+
+#[test]
+fn the_jump_labels_recipe_goes_to_the_place_its_letter_names() {
+    run(drive(
+        "jump-labels.md",
+        r#"
+            buf = gauchito.buffer('banana\nabc')
+            sel = gauchito.selection(buf)
+            file.path, file.saved = 'notes.txt', buf.version
+            local found = targets('a', 2)
+            assert(#found == 4 and found[3] == 5 and found[4] == 7)
+            assert(#targets('.', 2) == 0)
+            jump('a', 2)
+            assert(sel.ranges[1].head == 5, sel.ranges[1].head)
+            assert(labels == nil)
+        "#,
+        vec![],
+        typed("d"),
+    ))
+}
+
+#[test]
+fn the_language_server_recipe_frames_messages_and_pairs_answers_by_id() {
+    run(drive(
+        "lsp.md",
+        r#"
+            buf = gauchito.buffer('x')
+            local echo = coroutine.yield({ 'spawn', 'cat' })
+            write(echo, { id = 7, result = 'ñ' })
+            local message = read(echo)
+            assert(message.id == 7 and message.result == 'ñ' and message.jsonrpc == '2.0')
+
+            coroutine.yield(coroutine.create(function() listen(echo) end))
+            write(echo, { method = 'window/logMessage', params = { message = 'hi' } })
+            local said = coroutine.yield({ 'input', only = 'lsp' })
+            assert(said.method == 'window/logMessage' and said.params.message == 'hi')
+
+            local answer = gauchito.channel()
+            waiting[41] = answer
+            write(echo, { id = 41, result = { contents = { value = 'doc' } } })
+            assert(coroutine.yield({ 'recv', answer }).result.contents.value == 'doc')
+            coroutine.yield({ 'kill', echo })
+        "#,
+        vec![],
+        vec![],
+    ))
+}
+
+#[test]
+fn the_file_picker_recipe_fills_in_as_the_walk_goes() {
+    run(drive(
+        "file-picker.md",
+        r#"
+            local files, matcher = {}, gauchito.matcher({}, { paths = true })
+            fill(files, matcher)
+            repeat
+                coroutine.yield({ 'input', only = 'filled' })
+                local hits = coroutine.yield({ 'match', matcher, 'cargotoml', 5 })
+            until #hits > 0
+            assert(matcher.len == #files)
+        "#,
+        vec![],
+        vec![],
+    ))
+}
