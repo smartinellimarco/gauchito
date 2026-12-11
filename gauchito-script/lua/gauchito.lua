@@ -1069,8 +1069,9 @@ gauchito.stdio = nil
 --- drops the names that start with `.`, and `exclude` drops entries by name, with what's under
 --- them.
 ---
---- With `into`, the paths go to that channel as it finds them, in lists, each one sent once it is
---- full or a moment has passed, and the request answers true when the walk is over. A picker shows
+--- With `into`, the paths go to that channel as it finds them, in lists: the first as soon as there
+--- is one, then what was found since the last a moment later, and the request answers true when the
+--- walk is over. A picker shows
 --- what was found so far instead of waiting for a big folder. It stops early once the channel is
 --- closed, or when its coroutine is cancelled.
 ---

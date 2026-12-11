@@ -4,7 +4,7 @@ use std::ffi::c_void;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use mlua::prelude::*;
 use tokio::sync::{Notify, mpsc};
@@ -25,32 +25,8 @@ impl Drop for StopOnDrop {
     }
 }
 
-const BATCH: usize = 1024;
+const BATCH: usize = 16384;
 const PACE: Duration = Duration::from_millis(50);
-
-struct Batch<T> {
-    items: Vec<T>,
-    sent: Instant,
-    out: mpsc::UnboundedSender<Vec<T>>,
-}
-
-impl<T> Batch<T> {
-    fn push(&mut self, item: T) {
-        self.items.push(item);
-
-        if self.items.len() >= BATCH || self.sent.elapsed() >= PACE {
-            self.flush();
-        }
-    }
-
-    fn flush(&mut self) {
-        if !self.items.is_empty() {
-            let _ = self.out.send(std::mem::take(&mut self.items));
-        }
-
-        self.sent = Instant::now();
-    }
-}
 
 #[derive(Default)]
 pub(crate) struct Host {
@@ -113,20 +89,20 @@ impl Host {
         self.wait(co, async move {
             let stop = Arc::new(AtomicBool::new(false));
             let stopper = StopOnDrop(stop.clone());
-            let (out, mut batches) = mpsc::unbounded_channel();
+            let (out, mut found) = mpsc::unbounded_channel();
             let worker = spawn_blocking(move || {
-                let mut batch = Batch { items: Vec::new(), sent: Instant::now(), out };
-                let done = work(&stop, &mut |item| batch.push(item));
-
-                batch.flush();
-
-                done
+                work(&stop, &mut |item| {
+                    let _ = out.send(item);
+                })
             });
+            let mut items = Vec::new();
 
-            while let Some(items) = batches.recv().await {
-                if !deliver(items) {
+            while found.recv_many(&mut items, BATCH).await > 0 {
+                if !deliver(std::mem::take(&mut items)) {
                     break;
                 }
+
+                tokio::time::sleep(PACE).await;
             }
 
             drop(stopper);
