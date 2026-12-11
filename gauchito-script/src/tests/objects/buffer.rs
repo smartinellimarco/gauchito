@@ -505,10 +505,12 @@ fn apply_undo_and_replace_answer_their_version_and_edits_and_nothing_changed_is_
             local undone = show(buf:undo({ v }))
             local empty = show(buf:apply({}))
             local same = show(buf:replace('abcdef'))
+            local version, changes, err = buf:replace('\xff')
+            local refused = tostring(version) .. ' ' .. tostring(changes) .. ' ' .. err
 
-            return table.concat({ applied, undone, empty, same }, '|')
+            return table.concat({ applied, undone, empty, same, refused }, '|')
         "#,
     );
 
-    assert_eq!(seen, "true 1::2 5:e:7|true 1:Z:1 4:XY:5|false|false");
+    assert_eq!(seen, "true 1::2 5:e:7|true 1:Z:1 4:XY:5|false|false|nil nil not utf-8");
 }

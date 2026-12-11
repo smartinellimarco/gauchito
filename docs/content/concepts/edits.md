@@ -92,7 +92,7 @@ assert(sel.ranges[1].head == 10)          -- still inside 'tres'
 ```
 
 Cursors and marks on text that didn't change stay where they were, which is what a reload from disk
-needs. With bytes that aren't UTF-8 it answers `nil` and `'not utf-8'`, and nothing changes.
+needs. With bytes that aren't UTF-8 it answers `nil`, `nil` and `'not utf-8'`, and nothing changes.
 
 ## How positions move
 

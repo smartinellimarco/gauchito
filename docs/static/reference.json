@@ -625,7 +625,7 @@
         "prose": "Takes in a whole new text through the edits that differ, made by nobody, so positions on text\nthat didn't change stay on it. The edits come from a diff by lines, then by chars inside each\nchanged block of up to 10,000 bytes, old and new together. This is how a reload keeps the\ncursors in place.\n\n```lua\nlocal new, stamp = coroutine.yield({ 'read', path, buffer = true })\nbuf:replace(new)\n```\n",
         "returns": [
           {
-            "desc": "nil when the text was the same or isn't utf-8",
+            "desc": "nil when the text was the same, or on an error",
             "name": "version",
             "type": [
               {
@@ -641,7 +641,7 @@
             ]
           },
           {
-            "desc": "what changed, or `not utf-8`, and nothing changes",
+            "desc": "what changed, empty when nothing did, nil on an error",
             "name": "edits",
             "type": [
               {
@@ -652,7 +652,16 @@
                 "text": "Edit"
               },
               {
-                "text": "[] | string"
+                "text": "[]?"
+              }
+            ]
+          },
+          {
+            "desc": "`not utf-8`, and nothing changes",
+            "name": "err",
+            "type": [
+              {
+                "text": "string?"
               }
             ]
           }

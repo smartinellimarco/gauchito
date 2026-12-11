@@ -306,8 +306,9 @@ function buf:forget(v) end
 --- buf:replace(new)
 --- ```
 ---@param bytes gauchito.Text
----@return gauchito.Version? version # nil when the text was the same or isn't utf-8
----@return gauchito.Edit[] | string edits # what changed, or `not utf-8`, and nothing changes
+---@return gauchito.Version? version # nil when the text was the same, or on an error
+---@return gauchito.Edit[]? edits # what changed, empty when nothing did, nil on an error
+---@return string? err # `not utf-8`, and nothing changes
 function buf:replace(bytes) end
 
 --- The length of the text, in bytes.

@@ -433,7 +433,7 @@ impl LuaUserData for LuaBuffer {
 
             match buf.replace(&bytes) {
                 Ok(done) => changed(lua, buf.id, done),
-                Err(e) => (LuaNil, e.to_string()).into_lua_multi(lua),
+                Err(e) => (LuaNil, LuaNil, e.to_string()).into_lua_multi(lua),
             }
         });
 
