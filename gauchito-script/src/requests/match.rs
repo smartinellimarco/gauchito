@@ -10,7 +10,7 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
     let query: String = request.get(3)?;
     let n: usize = request.get(4)?;
 
-    let items = matcher.items.clone();
+    let items = matcher.items.borrow().clone();
     let paths = matcher.paths;
 
     rt.host.work(

@@ -4,12 +4,12 @@ use std::collections::VecDeque;
 use mlua::prelude::*;
 
 use super::Port;
-use crate::ScriptRuntime;
 use crate::requests::Answer;
+use crate::{Host, ScriptRuntime};
 
 #[derive(Default)]
 struct Queue {
-    values: VecDeque<LuaValue>,
+    values: VecDeque<Answer>,
     reader: Option<LuaThread>,
     closed: bool,
 }
@@ -36,32 +36,47 @@ impl Queue {
 #[derive(Default)]
 pub(crate) struct Channel(RefCell<Queue>);
 
+impl Channel {
+    pub(crate) fn push(&self, host: &Host, value: Answer) -> bool {
+        let mut queue = self.0.borrow_mut();
+
+        if queue.closed {
+            return false;
+        }
+
+        match queue.waiting() {
+            Some(reader) => host.answer(reader, value),
+            None => queue.values.push_back(value),
+        }
+
+        true
+    }
+}
+
 impl Port for Channel {
     fn send(&self, rt: &ScriptRuntime, _co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
         let value: LuaValue = request.get(3)?;
-        let mut queue = self.0.borrow_mut();
 
         if value.is_nil() {
             return Err(LuaError::runtime("send: nothing to send"));
         }
 
-        if queue.closed {
+        if !self.push(&rt.host, Answer::value(value)) {
             return Ok(Some(Answer::failed("closed")));
         }
 
-        match queue.waiting() {
-            Some(reader) => rt.host.answer(reader, Answer::value(value)),
-            None => queue.values.push_back(value),
-        }
-
         Ok(Some(Answer::done()))
+    }
+
+    fn channel(&self) -> Option<&Channel> {
+        Some(self)
     }
 
     fn recv(&self, _rt: &ScriptRuntime, co: LuaThread, _request: &LuaTable) -> LuaResult<Option<Answer>> {
         let mut queue = self.0.borrow_mut();
 
         if let Some(value) = queue.values.pop_front() {
-            return Ok(Some(Answer::value(value)));
+            return Ok(Some(value));
         }
 
         if queue.closed {

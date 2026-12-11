@@ -1069,11 +1069,25 @@ gauchito.stdio = nil
 --- drops the names that start with `.`, and `exclude` drops entries by name, with what's under
 --- them.
 ---
+--- With `into`, the paths go to that channel as it finds them, in lists, each one sent once it is
+--- full or a moment has passed, and the request answers true when the walk is over. A picker shows
+--- what was found so far instead of waiting for a big folder. It stops early once the channel is
+--- closed, or when its coroutine is cancelled.
+---
 --- Fails with `missing`, `is not a folder`, or the system's message. An entry it can't read is left
 --- out.
 ---
+--- Errors: `walk: into takes a channel`.
+---
 --- ```lua
 --- local paths = coroutine.yield({ 'walk', gauchito.cwd, ignore = true, exclude = { '.git' } })
+---
+--- local found = gauchito.channel()
+--- coroutine.yield(coroutine.create(function()
+---     coroutine.yield({ 'walk', gauchito.cwd, ignore = true, into = found })
+---     coroutine.yield({ 'close', found })
+--- end))
+--- local some = coroutine.yield({ 'recv', found })
 --- ```
 ---@class gauchito.WalkRequest
 ---@field [1] "walk"
@@ -1082,7 +1096,8 @@ gauchito.stdio = nil
 ---@field ignore? boolean
 ---@field skip_hidden? boolean
 ---@field exclude? string[]
----@answer string[] paths
+---@field into? gauchito.Channel # where the paths go as they are found
+---@answer string[] | true paths # true with `into`
 
 --- Answers every line under `dir` that matches the regex `pattern`, in the regular files `walk`
 --- lists, symlinks left out, as `{ path, line, column, text }`: the path relative to `dir`, the
@@ -1104,7 +1119,8 @@ gauchito.stdio = nil
 ---@field skip_hidden? boolean
 ---@field exclude? string[]
 ---@field skip_binary? boolean
----@answer { path: string, line: integer, column: integer, text: string }[] hits
+---@field into? gauchito.Channel # where the hits go as they are found, as in `walk`
+---@answer { path: string, line: integer, column: integer, text: string }[] | true hits # true with `into`
 
 --- `paths` scores the way a file picker wants: a match right after a `/` counts more.
 ---@param items string[]
@@ -1115,6 +1131,12 @@ function gauchito.matcher(items, opts) end
 --- A list of strings kept in the host for `match`, so a big one crosses into Rust once.
 ---@class gauchito.Matcher
 ---@field len integer # how many items
+local matcher = {}
+
+--- Puts `items` at the end of the list, as a walk into a channel hands them over. A match already
+--- asked ranks the list as it was.
+---@param items string[]
+function matcher:add(items) end
 
 --- Answers the best `n` items of `matcher` for `query`, best first, and how many match at all. The
 --- query is fzf's: words match in any order, `'exact`, `^prefix`, `suffix$`, `!not`, and smart

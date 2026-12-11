@@ -28,6 +28,10 @@ pub(crate) trait Port {
     fn kill(&self) -> LuaResult<Option<Answer>> {
         Err(LuaError::runtime("kill: not a program"))
     }
+
+    fn channel(&self) -> Option<&Channel> {
+        None
+    }
 }
 
 pub(crate) struct LuaPort(pub(crate) Rc<dyn Port>);
@@ -41,6 +45,19 @@ impl LuaPort {
         let port: LuaUserDataRef<LuaPort> = request.get(2)?;
 
         Ok(port.0.clone())
+    }
+
+    pub(crate) fn into(request: &LuaTable, who: &str) -> LuaResult<Option<Rc<dyn Port>>> {
+        let port: Option<LuaUserDataRef<LuaPort>> = request.get("into")?;
+        let Some(port) = port else {
+            return Ok(None);
+        };
+
+        if port.0.channel().is_none() {
+            return Err(LuaError::runtime(format!("{who}: into takes a channel")));
+        }
+
+        Ok(Some(port.0.clone()))
     }
 }
 

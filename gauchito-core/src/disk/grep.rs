@@ -22,12 +22,26 @@ pub fn grep(
     skip_binary: bool,
     cancelled: &AtomicBool,
 ) -> anyhow::Result<Vec<Hit>> {
+    let mut hits = Vec::new();
+
+    grep_each(dir, pattern, filter, skip_binary, cancelled, |hit| hits.push(hit))?;
+
+    Ok(hits)
+}
+
+pub fn grep_each(
+    dir: &Path,
+    pattern: &str,
+    filter: Filter,
+    skip_binary: bool,
+    cancelled: &AtomicBool,
+    mut each: impl FnMut(Hit),
+) -> anyhow::Result<()> {
     folder(dir)?;
 
     let matcher = RegexMatcher::new(pattern)?;
     let binary = if skip_binary { BinaryDetection::quit(b'\x00') } else { BinaryDetection::none() };
     let mut searcher = SearcherBuilder::new().binary_detection(binary).build();
-    let mut hits = Vec::new();
 
     for entry in entries(dir, filter) {
         if cancelled.load(Ordering::Relaxed) {
@@ -47,7 +61,7 @@ pub fn grep(
             Lossy(|number, line| {
                 let column = matcher.find(line.as_bytes())?.map_or(0, |m| m.start());
 
-                hits.push(Hit {
+                each(Hit {
                     path: relative.to_string(),
                     line: number as usize - 1,
                     column,
@@ -59,5 +73,5 @@ pub fn grep(
         );
     }
 
-    Ok(hits)
+    Ok(())
 }

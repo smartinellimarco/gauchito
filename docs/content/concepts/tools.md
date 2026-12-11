@@ -161,6 +161,22 @@ on its own. The [reference](../../reference/search/#walk-request) has the option
 
 When it fails, it answers `nil` and a message (see [Errors](@/concepts/errors.md#request-failures)).
 
+A big folder takes a while to list. With `into = channel`, `walk` sends the paths to a
+[channel](@/concepts/background.md) as it finds them, a list at a time, so a picker can show the
+first ones at once:
+
+```lua
+local found = gauchito.channel()
+coroutine.yield(coroutine.create(function()
+    coroutine.yield({ 'walk', gauchito.cwd, ignore = true, into = found })
+    coroutine.yield({ 'close', found })
+end))
+
+local paths = coroutine.yield({ 'recv', found })   -- the first list; nil once the walk is over
+```
+
+`grep` takes `into` the same way.
+
 ## Grep
 
 ```lua

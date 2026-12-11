@@ -11,6 +11,17 @@ fn match_ranks_the_items_the_matcher_holds() {
 }
 
 #[test]
+fn a_matcher_takes_more_items_after_it_was_made() {
+    let seen = answered(
+        "local m = gauchito.matcher({ 'src/main.rs' })
+         m:add({ 'src/lib.rs', 'lib/x' })
+         local hits, total = coroutine.yield({ 'match', m, 'x', 5 })
+         seen = m.len .. ' ' .. total .. ' ' .. hits[1].index",
+    );
+    assert_eq!(seen, "3 1 3");
+}
+
+#[test]
 fn cancelling_a_match_stops_its_worker() {
     let seen = answered(
         "local items = {}

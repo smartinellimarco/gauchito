@@ -4351,6 +4351,22 @@
                 "text": "string[]"
               }
             ]
+          },
+          {
+            "desc": "where the paths go as they are found",
+            "name": "into?",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../background-work/#channel",
+                "text": "Channel"
+              },
+              {
+                "text": ""
+              }
+            ]
           }
         ],
         "id": "walk-request",
@@ -4367,14 +4383,14 @@
             ]
           }
         ],
-        "prose": "Answers the paths under `dir`, relative to it, siblings sorted by name, and a folder ends in\n`/`. Every entry shows unless an option leaves it out: `ignore` applies ignore files\n(`.gitignore` in a repo, `.ignore` anywhere, git's global and exclude files), `skip_hidden`\ndrops the names that start with `.`, and `exclude` drops entries by name, with what's under\nthem.\n\nFails with `missing`, `is not a folder`, or the system's message. An entry it can't read is left\nout.\n\n```lua\nlocal paths = coroutine.yield({ 'walk', gauchito.cwd, ignore = true, exclude = { '.git' } })\n```\n",
+        "prose": "Answers the paths under `dir`, relative to it, siblings sorted by name, and a folder ends in\n`/`. Every entry shows unless an option leaves it out: `ignore` applies ignore files\n(`.gitignore` in a repo, `.ignore` anywhere, git's global and exclude files), `skip_hidden`\ndrops the names that start with `.`, and `exclude` drops entries by name, with what's under\nthem.\n\nWith `into`, the paths go to that channel as it finds them, in lists, each one sent once it is\nfull or a moment has passed, and the request answers true when the walk is over. A picker shows\nwhat was found so far instead of waiting for a big folder. It stops early once the channel is\nclosed, or when its coroutine is cancelled.\n\nFails with `missing`, `is not a folder`, or the system's message. An entry it can't read is left\nout.\n\nErrors: `walk: into takes a channel`.\n\n```lua\nlocal paths = coroutine.yield({ 'walk', gauchito.cwd, ignore = true, exclude = { '.git' } })\n\nlocal found = gauchito.channel()\ncoroutine.yield(coroutine.create(function()\n    coroutine.yield({ 'walk', gauchito.cwd, ignore = true, into = found })\n    coroutine.yield({ 'close', found })\nend))\nlocal some = coroutine.yield({ 'recv', found })\n```\n",
         "returns": [
           {
-            "desc": "",
+            "desc": "true with `into`",
             "name": "paths",
             "type": [
               {
-                "text": "string[]"
+                "text": "string[] | true"
               }
             ]
           }
@@ -4427,6 +4443,22 @@
                 "text": "boolean"
               }
             ]
+          },
+          {
+            "desc": "where the hits go as they are found, as in `walk`",
+            "name": "into?",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../background-work/#channel",
+                "text": "Channel"
+              },
+              {
+                "text": ""
+              }
+            ]
           }
         ],
         "id": "grep-request",
@@ -4455,11 +4487,11 @@
         "prose": "Answers every line under `dir` that matches the regex `pattern`, in the regular files `walk`\nlists, symlinks left out, as `{ path, line, column, text }`: the path relative to `dir`, the\nline and the byte of the first match in it from 0, and the line without its line break. It takes\n`walk`'s options, and `skip_binary` skips a file with a NUL byte, as rg does.\n\nFails as `walk` does, with `missing`, `is not a folder`, or the system's message, and with the\nregex's message when the pattern doesn't parse.\n\n```lua\nlocal hits = coroutine.yield({ 'grep', gauchito.cwd, 'TODO', ignore = true, skip_binary = true })\n```\n",
         "returns": [
           {
-            "desc": "",
+            "desc": "true with `into`",
             "name": "hits",
             "type": [
               {
-                "text": "{ path: string, line: integer, column: integer, text: string }[]"
+                "text": "{ path: string, line: integer, column: integer, text: string }[] | true"
               }
             ]
           }
@@ -4529,6 +4561,26 @@
         "name": "Matcher",
         "params": [],
         "prose": "A list of strings kept in the host for `match`, so a big one crosses into Rust once.\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "matcher-add",
+        "kind": "function",
+        "name": "matcher:add",
+        "params": [
+          {
+            "desc": "",
+            "name": "items",
+            "type": [
+              {
+                "text": "string[]"
+              }
+            ]
+          }
+        ],
+        "prose": "Puts `items` at the end of the list, as a walk into a channel hands them over. A match already\nasked ranks the list as it was.\n",
         "returns": [],
         "type": null
       },

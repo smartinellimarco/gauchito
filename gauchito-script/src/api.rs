@@ -132,7 +132,7 @@ pub(crate) fn env(lua: &Lua, argv: Vec<String>, host: Rc<Host>) -> LuaResult<Lua
             paths = asked == Some(true);
         }
 
-        Ok(LuaMatcher { items: Arc::new(items), paths })
+        Ok(LuaMatcher { items: RefCell::new(Arc::new(items)), paths })
     })?;
 
     gauchito.set("matcher", matcher)?;

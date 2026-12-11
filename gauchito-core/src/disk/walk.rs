@@ -1,6 +1,7 @@
 use std::fs;
 use std::io;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::bail;
 use ignore::{DirEntry, WalkBuilder};
@@ -36,11 +37,26 @@ pub(super) fn folder(dir: &Path) -> anyhow::Result<()> {
 }
 
 pub fn walk(dir: &Path, filter: Filter) -> anyhow::Result<Vec<String>> {
-    folder(dir)?;
-
     let mut paths = Vec::new();
 
+    walk_each(dir, filter, &AtomicBool::new(false), |path| paths.push(path))?;
+
+    Ok(paths)
+}
+
+pub fn walk_each(
+    dir: &Path,
+    filter: Filter,
+    cancelled: &AtomicBool,
+    mut each: impl FnMut(String),
+) -> anyhow::Result<()> {
+    folder(dir)?;
+
     for entry in entries(dir, filter) {
+        if cancelled.load(Ordering::Relaxed) {
+            break;
+        }
+
         let path = entry.path().strip_prefix(dir).expect("the walk stays under dir");
 
         if path.as_os_str().is_empty() {
@@ -53,8 +69,8 @@ pub fn walk(dir: &Path, filter: Filter) -> anyhow::Result<Vec<String>> {
             path.push('/');
         }
 
-        paths.push(path);
+        each(path);
     }
 
-    Ok(paths)
+    Ok(())
 }

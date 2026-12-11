@@ -5,12 +5,23 @@ use mlua::prelude::*;
 
 use super::Answer;
 use crate::ScriptRuntime;
+use crate::ports::LuaPort;
 
 pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
     let dir: String = request.get(2)?;
     let filter = filter_of(request)?;
+    let Some(into) = LuaPort::into(request, "walk")? else {
+        rt.host.work(co, move |_| disk::walk(Path::new(&dir), filter), Answer::value);
 
-    rt.host.work(co, move |_| disk::walk(Path::new(&dir), filter), Answer::value);
+        return Ok(None);
+    };
+    let host = rt.host.clone();
+
+    rt.host.stream(
+        co,
+        move |stop, each| disk::walk_each(Path::new(&dir), filter, stop, each),
+        move |paths: Vec<String>| into.channel().is_some_and(|channel| channel.push(&host, Answer::value(paths))),
+    );
 
     Ok(None)
 }

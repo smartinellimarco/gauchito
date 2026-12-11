@@ -4,9 +4,10 @@ use std::ffi::c_void;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use mlua::prelude::*;
-use tokio::sync::Notify;
+use tokio::sync::{Notify, mpsc};
 use tokio::task::{AbortHandle, spawn_blocking};
 
 use gauchito_ui::Screen;
@@ -21,6 +22,33 @@ struct StopOnDrop(Arc<AtomicBool>);
 impl Drop for StopOnDrop {
     fn drop(&mut self) {
         self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+const BATCH: usize = 1024;
+const PACE: Duration = Duration::from_millis(50);
+
+struct Batch<T> {
+    items: Vec<T>,
+    sent: Instant,
+    out: mpsc::UnboundedSender<Vec<T>>,
+}
+
+impl<T> Batch<T> {
+    fn push(&mut self, item: T) {
+        self.items.push(item);
+
+        if self.items.len() >= BATCH || self.sent.elapsed() >= PACE {
+            self.flush();
+        }
+    }
+
+    fn flush(&mut self) {
+        if !self.items.is_empty() {
+            let _ = self.out.send(std::mem::take(&mut self.items));
+        }
+
+        self.sent = Instant::now();
     }
 }
 
@@ -71,6 +99,40 @@ impl Host {
 
             match done {
                 Ok(done) => answer(done),
+                Err(e) => Answer::failed(e.to_string()),
+            }
+        });
+    }
+
+    pub(crate) fn stream<T: Send + 'static>(
+        self: &Rc<Self>,
+        co: LuaThread,
+        work: impl FnOnce(&AtomicBool, &mut dyn FnMut(T)) -> anyhow::Result<()> + Send + 'static,
+        deliver: impl Fn(Vec<T>) -> bool + 'static,
+    ) {
+        self.wait(co, async move {
+            let stop = Arc::new(AtomicBool::new(false));
+            let stopper = StopOnDrop(stop.clone());
+            let (out, mut batches) = mpsc::unbounded_channel();
+            let worker = spawn_blocking(move || {
+                let mut batch = Batch { items: Vec::new(), sent: Instant::now(), out };
+                let done = work(&stop, &mut |item| batch.push(item));
+
+                batch.flush();
+
+                done
+            });
+
+            while let Some(items) = batches.recv().await {
+                if !deliver(items) {
+                    break;
+                }
+            }
+
+            drop(stopper);
+
+            match worker.await.expect("the work on a blocking thread never panics") {
+                Ok(()) => Answer::done(),
                 Err(e) => Answer::failed(e.to_string()),
             }
         });

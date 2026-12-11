@@ -5,6 +5,7 @@ use std::path::Path;
 use super::Answer;
 use super::walk::filter_of;
 use crate::ScriptRuntime;
+use crate::ports::LuaPort;
 
 pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
     let dir: String = request.get(2)?;
@@ -13,10 +14,25 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
     let skip_binary: Option<bool> = request.get("skip_binary")?;
     let skip_binary = skip_binary == Some(true);
 
-    rt.host.work(
+    let Some(into) = LuaPort::into(request, "grep")? else {
+        rt.host.work(
+            co,
+            move |stop| disk::grep(Path::new(&dir), &pattern, filter, skip_binary, stop),
+            |hits| Answer::table(move |lua| lines_table(lua, hits)),
+        );
+
+        return Ok(None);
+    };
+    let host = rt.host.clone();
+
+    rt.host.stream(
         co,
-        move |stop| disk::grep(Path::new(&dir), &pattern, filter, skip_binary, stop),
-        |hits| Answer::table(move |lua| lines_table(lua, hits)),
+        move |stop, each| disk::grep_each(Path::new(&dir), &pattern, filter, skip_binary, stop, each),
+        move |hits: Vec<disk::Hit>| {
+            let lines = Answer::table(move |lua| lines_table(lua, hits));
+
+            into.channel().is_some_and(|channel| channel.push(&host, lines))
+        },
     );
 
     Ok(None)

@@ -19,3 +19,22 @@ fn grep_fails_as_walk_does_on_what_is_not_a_folder() {
     );
     assert_eq!(seen, "nil missing, is not a folder");
 }
+
+#[test]
+fn grep_sends_the_lines_it_finds_into_a_channel() {
+    let seen = answered(
+        "local found = gauchito.channel()
+         coroutine.yield(coroutine.create(function()
+             coroutine.yield({ 'grep', gauchito.argv[1], 'hola', into = found })
+             coroutine.yield({ 'close', found })
+         end))
+         local count, last = 0, nil
+         while true do
+             local lines = coroutine.yield({ 'recv', found })
+             if not lines then break end
+             count, last = count + #lines, lines[#lines]
+         end
+         seen = count .. ' ' .. last.path .. ':' .. last.line",
+    );
+    assert_eq!(seen, "2 a.txt:1");
+}

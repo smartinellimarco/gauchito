@@ -127,8 +127,8 @@ fn options(name: &str) -> &'static [&'static str] {
         "spawn" => &["cwd", "env", "stderr"],
         "recv" => &["upto", "n"],
         "watch" => &["exclude"],
-        "walk" => &["depth", "ignore", "skip_hidden", "exclude"],
-        "grep" => &["depth", "ignore", "skip_hidden", "exclude", "skip_binary"],
+        "walk" => &["depth", "ignore", "skip_hidden", "exclude", "into"],
+        "grep" => &["depth", "ignore", "skip_hidden", "exclude", "skip_binary", "into"],
         _ => &[],
     }
 }
