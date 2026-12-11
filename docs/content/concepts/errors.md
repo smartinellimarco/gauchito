@@ -58,7 +58,14 @@ reference lists them under it.
 
 A request that makes no sense, like a write that says neither `expected` nor `force`, is also a bug,
 but `gau` finds it after your coroutine has already paused. `pcall` can't catch it: the coroutine
-that yielded it stops. In the main function that quits `gau`; in a background coroutine, the main
+that yielded it stops. The same mistake behaves differently in a call and in a request:
+
+```lua
+local ok = pcall(buf.slice, buf, 5, 2)                      -- ok is false, and the code goes on
+local ok = pcall(coroutine.yield, { 'search', buf, 'x', 5, 2 })   -- never returns: the coroutine stops
+```
+
+So check what goes into a request before yielding it. In the main function that quits `gau`; in a background coroutine, the main
 loop gets an `error` event. The most common ones are `<request>: unknown field ...`, for a misspelled option, and
 `unknown request: ...`, for a misspelled request
 name, a table with no name, or a function from `coroutine.wrap`; the rest are under each request in the

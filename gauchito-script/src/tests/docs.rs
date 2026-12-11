@@ -9,7 +9,7 @@ pub(super) fn docs() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/content")
 }
 
-fn pages(dir: &Path) -> Vec<PathBuf> {
+pub(super) fn pages(dir: &Path) -> Vec<PathBuf> {
     let mut found = Vec::new();
 
     for entry in std::fs::read_dir(dir).unwrap() {

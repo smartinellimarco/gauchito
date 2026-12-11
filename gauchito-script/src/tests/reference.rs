@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use serde_json::{Value, json};
 
-use super::docs::docs;
+use super::docs::{docs, pages};
 
 struct Section {
     title: String,
@@ -395,5 +395,36 @@ fn the_reference_data_is_gauchito_lua_parsed() {
     if std::fs::read_to_string(&path).ok().as_deref() != Some(data.as_str()) {
         std::fs::write(&path, data).unwrap();
         panic!("docs/static/reference.json was behind gauchito.lua and is now written: run the tests again");
+    }
+}
+
+#[test]
+fn every_link_into_the_reference_names_an_entry_it_has() {
+    let source = std::fs::read_to_string(docs().join("../../gauchito-script/lua/gauchito.lua")).unwrap();
+    let sections = parse(&source);
+    let mut entries = Vec::new();
+
+    for section in &sections {
+        for item in &section.items {
+            entries.push(format!("reference/{}/#{}", slug(&section.title), item.id));
+        }
+    }
+
+    for page in pages(&docs()) {
+        let text = std::fs::read_to_string(&page).unwrap();
+
+        for (at, _) in text.match_indices("reference/") {
+            let link = &text[at..];
+            let end = link.find([')', ' ', '\n', '"']).unwrap_or(link.len());
+            let link = &link[..end];
+
+            if link.contains('#') {
+                assert!(
+                    entries.iter().any(|entry| entry == link),
+                    "{}: {link} is not in the reference",
+                    page.display()
+                );
+            }
+        }
     }
 }
