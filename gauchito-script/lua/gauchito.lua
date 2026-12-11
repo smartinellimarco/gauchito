@@ -41,15 +41,18 @@ gauchito = {}
 --- `coroutine.wrap`; `a coroutine starts once: that one already ran`.
 ---@alias gauchito.Request gauchito.InputRequest | gauchito.PostRequest | gauchito.CancelRequest | gauchito.SuspendRequest | gauchito.SleepRequest | gauchito.ReadRequest | gauchito.WriteRequest | gauchito.StatRequest | gauchito.MkdirRequest | gauchito.RenameRequest | gauchito.CopyRequest | gauchito.RemoveRequest | gauchito.EditorconfigRequest | gauchito.ChangedRequest | gauchito.RunRequest | gauchito.SpawnRequest | gauchito.SendRequest | gauchito.RecvRequest | gauchito.CloseRequest | gauchito.KillRequest | gauchito.ChannelSendRequest | gauchito.ChannelRecvRequest | gauchito.ChannelCloseRequest | gauchito.WatchRequest | gauchito.WatchRecvRequest | gauchito.WatchCloseRequest | gauchito.WalkRequest | gauchito.SearchRequest | gauchito.MatchRequest | gauchito.GrepRequest | thread
 
---- gau's version.
+--- The version of gau that is running, as in `0.3.2`. A config that needs a call from a later
+--- version can say so with it.
 ---@type string
 gauchito.version = nil
 
---- The arguments meant for the config: everything gau doesn't take, and everything after `--`.
+--- The arguments the command line left for the config, in order. gau takes its own, `-c` with its
+--- path and `--version`, and hands over the rest; everything after `--` comes as it is, so `gau --
+--- -c` gives `{ '-c' }`. Most configs read the files to open from here.
 ---@type string[]
 gauchito.argv = {}
 
---- The folder gau started in, absolute.
+--- The folder gau was started in, as an absolute path.
 ---@type string
 gauchito.cwd = nil
 
@@ -85,8 +88,9 @@ gauchito.dirs = nil
 ---@field timeout? integer # milliseconds
 ---@answer gauchito.Event? event # nil when `timeout` ran out
 
---- Puts `event` at the end of the input queue, and returns right away. `event.kind` is what `only`
---- matches. The table arrives as is, the same table.
+--- Puts `event` at the end of the input queue and returns right away. Whoever reads `input` gets
+--- that very table in its turn, among the keys, and `only` matches its `kind`. It is how a
+--- background coroutine tells the main loop what it found.
 ---
 --- ```lua
 --- coroutine.yield({ 'post', { kind = 'counted', words = 12 } })
@@ -95,8 +99,8 @@ gauchito.dirs = nil
 ---@field [1] "post"
 ---@field [2] table # event
 
---- What `input` can answer: a key, a mouse event, a resize, a paste, a signal, a failure, or a
---- table the config posted.
+--- What `input` answers. Its `kind` says which one it is: `key`, `mouse`, `resize`, `paste`,
+--- `signal` and `error` for the ones gau makes, and whatever the config gave to a table it posted.
 ---@alias gauchito.Event gauchito.Key | gauchito.Mouse | gauchito.Resize | gauchito.Paste | gauchito.Signal | gauchito.Failure | table
 
 --- A key press.
@@ -134,13 +138,15 @@ gauchito.dirs = nil
 ---@field ctrl boolean
 ---@field alt boolean
 
---- The terminal changed size. A frame made before it has the old size, so a config draws again.
+--- The terminal changed size, to `w` by `h` cells. A frame made before it keeps the old size, so
+--- the config asks for a new one and draws again.
 ---@class gauchito.Resize
 ---@field kind "resize"
 ---@field w integer # width in cells
 ---@field h integer # height in cells
 
---- Text pasted into the terminal, whole, as the terminal sent it: line breaks often come as `\r`.
+--- Text pasted into the terminal, whole and in one event, as the terminal sent it. Line breaks
+--- often come as `\r`, so a config that inserts it turns them into the buffer's own.
 ---@class gauchito.Paste
 ---@field kind "paste"
 ---@field text string
@@ -189,8 +195,16 @@ function gauchito.mouse(on) end
 -- A buffer changes only through batches of splices, and every batch has a version to undo or to map
 -- positions from.
 
---- A buffer holding `bytes`, empty without them. Nothing is guessed: bytes that aren't UTF-8 are
---- refused. A byte order mark stays, as the first char.
+--- Makes a buffer that holds `bytes`, or an empty one without them. Nothing is guessed or repaired:
+--- bytes that aren't UTF-8 are refused, with nil and `not utf-8`, and a byte order mark stays in
+--- the text as its first char.
+---
+--- A file opens through `read` with `buffer = true`, which makes the buffer without passing its
+--- text through Lua.
+---
+--- ```lua
+--- local buf = gauchito.buffer('hola\n')
+--- ```
 ---@param bytes? string
 ---@return gauchito.Buffer?
 ---@return string? err # `not utf-8`
@@ -328,15 +342,20 @@ function buf:replace(bytes) end
 --
 -- What the text is, and what it looks like it was written with.
 
---- The length of the text, in bytes.
+--- The length of the text in bytes. It is also the last position, the one after the last char, so
+--- `buf:slice(0, buf:len())` is the whole text.
 ---@return integer
 function buf:len() end
 
---- How many lines a cursor can be on, counting the empty one after a final line break.
+--- How many lines the text has, as a cursor sees them. A text that ends with a line break has an
+--- empty last line a cursor can stand on, and it counts: `'a\n'` has two lines, and an empty text
+--- has one.
 ---@return integer
 function buf:line_count() end
 
---- The char at `pos`, or `''` at the end of the text.
+--- The char that starts at `pos`, as a string, or `''` at the end of the text. It is one char,
+--- which can be less than what a user sees as one: for an `e` followed by a combining accent it
+--- gives the `e`.
 ---@param pos integer
 ---@return string
 function buf:char(pos) end
@@ -353,14 +372,15 @@ function buf:char(pos) end
 ---@return "eol" | "whitespace" | "word" | "punct"
 function buf:char_class(pos, word) end
 
---- The text from `from` to `to`, so `buf:slice(0, buf:len())` is the
---- whole text. This copies it into Lua; a request that takes text takes the buffer itself.
+--- The text from `from` to `to`, so `buf:slice(0, buf:len())` is the whole text. This copies it
+--- into Lua. A request that takes text takes the buffer itself, which is the way to hand over
+--- anything long.
 ---@param from integer
 ---@param to integer
 ---@return string
 function buf:slice(from, to) end
 
---- Line `n` without its line break.
+--- The text of line `n`, without its line break.
 ---@param n integer
 ---@return string
 function buf:line(n) end
@@ -374,8 +394,9 @@ function buf:line_ending() end
 ---@return boolean
 function buf:ends_with_newline() end
 
---- A guess at the indentation, from how it grows from one line to the next over the first 1000
---- lines. nil without a clear winner.
+--- A guess at how the text is indented, from how the indentation grows from one line to the next
+--- over the first 1000 lines: `{ style = 'tabs' }`, or `{ style = 'spaces', size = 4 }`. nil when
+--- nothing wins clearly, as in a text with no indented line.
 ---@return { style: "tabs" | "spaces", size?: integer }?
 function buf:indent() end
 
@@ -383,22 +404,24 @@ function buf:indent() end
 --
 -- From a line to its positions and back.
 
---- Where line `n` starts.
+--- The position where line `n` starts.
 ---@param n integer
 ---@return integer
 function buf:bol(n) end
 
---- Where line `n` ends, before its line break.
+--- The position where line `n` ends, before its line break. On a last line with no line break it is
+--- `buf:len()`.
 ---@param n integer
 ---@return integer
 function buf:eol(n) end
 
---- The line `pos` is on.
+--- The line `pos` is on. The position right after a final line break is on the empty last line.
 ---@param pos integer
 ---@return integer
 function buf:line_at(pos) end
 
---- The first char of the line that isn't whitespace, or the end of the line.
+--- The position of the first char that isn't whitespace on the line of `pos`, or the end of that
+--- line when it is blank. It is where `^` goes in Vim.
 ---@param pos integer
 ---@return integer
 function buf:first_non_ws(pos) end
@@ -407,22 +430,25 @@ function buf:first_non_ws(pos) end
 --
 -- One grapheme at a time, so a position never lands inside a char the user sees as one.
 
---- The previous grapheme. Stops at 0.
+--- The position one grapheme before `pos`, so a cursor never lands inside an emoji or between a
+--- letter and its accent. At 0 it stays.
 ---@param pos integer
 ---@return integer
 function buf:left(pos) end
 
---- The next grapheme. Stops at the end. `\r\n` is one grapheme.
+--- The position one grapheme after `pos`. At the end of the text it stays. `\r\n` is one grapheme,
+--- so a Windows line break is crossed in one step.
 ---@param pos integer
 ---@return integer
 function buf:right(pos) end
 
---- The previous grapheme, stopping at the start of the line.
+--- As `buf:left`, without leaving the line: at the start of the line it answers `pos`.
 ---@param pos integer
 ---@return integer
 function buf:left_inline(pos) end
 
---- The next grapheme, stopping before the line break.
+--- As `buf:right`, without leaving the line: it stops at the end of the line, before the line
+--- break.
 ---@param pos integer
 ---@return integer
 function buf:right_inline(pos) end
@@ -456,7 +482,8 @@ function buf:byte_of(n, col, tw) end
 -- A selection is one author's ranges on a buffer, a window's or a user's. Its ranges follow every
 -- edit, as any position does. See [Selections](../../concepts/selections/).
 
---- A new author on `buf`, with one cursor at 0.
+--- Makes a selection on `buf`, with one cursor at 0. Each selection is an author of its own: a
+--- window, a split or another user of the same buffer has one, and all of them follow every edit.
 ---@param buf gauchito.Buffer
 ---@return gauchito.Selection
 function gauchito.selection(buf) end
@@ -483,7 +510,8 @@ function gauchito.selection(buf) end
 ---@field primary integer # index into `ranges`
 local sel = {}
 
---- A range in bytes. `anchor` stays, `head` moves. Equal, it is a cursor.
+--- One range of a selection, in bytes. `anchor` is the end that stays and `head` the one that
+--- moves, so a range can point backwards. With both equal it is a cursor.
 ---@class gauchito.Range
 ---@field anchor integer
 ---@field head integer
@@ -501,7 +529,8 @@ function sel:set(ranges, primary) end
 -- Marks are ranges that follow the text, each with data gau never looks at: diagnostics, search
 -- matches, folds, anything a config wants to keep on the text. See [Marks](../../concepts/marks/).
 
---- A new namespace for marks.
+--- Makes a namespace, the owner of a set of marks. Each part of a config makes its own, so clearing
+--- the search matches leaves the diagnostics alone.
 ---@return gauchito.Namespace
 function gauchito.namespace() end
 
@@ -520,7 +549,8 @@ function gauchito.namespace() end
 ---@field gravity? { [1]: "left" | "right", [2]: "left" | "right" }
 ---@field data? any
 
---- A mark as it is now. `data` is a new copy on every read.
+--- A mark as it reads now: where its ends are after every edit so far, and a new copy of its `data`
+--- on each read.
 ---@class gauchito.Mark
 ---@field id integer
 ---@field from integer
@@ -560,7 +590,7 @@ function buf:unmark(ns, ids) end
 ---@return gauchito.Mark[]
 function buf:marks(ns, ids) end
 
---- Takes out every mark of `ns`.
+--- Takes every mark of `ns` out of this buffer. The namespace stays good for new ones.
 ---@param ns gauchito.Namespace
 function buf:clear(ns) end
 
@@ -590,7 +620,8 @@ function buf:marks_in(ns, from, to) end
 ---@return gauchito.Frame
 function gauchito.frame() end
 
---- A blank screen to draw on. Nothing reaches the terminal until `draw`.
+--- A blank screen the size of the terminal, to draw on. Cells count from 0 at the top left. Nothing
+--- reaches the terminal until `draw`, so a frame is drawn whole, in any order, and shown at once.
 ---@class gauchito.Frame
 ---@field w integer # width in cells
 ---@field h integer # height in cells
@@ -711,12 +742,13 @@ function gauchito.width(text) end
 ---@field [1] "cancel"
 ---@field [2] thread # co
 
---- Answers after `ms` milliseconds, with nothing.
+--- Answers after `ms` milliseconds, with nothing. The other coroutines run meanwhile.
 ---@class gauchito.SleepRequest
 ---@field [1] "sleep"
 ---@field [2] integer # ms
 
---- A new channel, for one coroutine to wait on what others send it.
+--- Makes a channel: a queue one coroutine waits on while others send to it. It is how background
+--- coroutines hand their results over, and where `walk` and `grep` put what they find with `into`.
 ---@return gauchito.Channel
 function gauchito.channel() end
 
@@ -1123,7 +1155,9 @@ gauchito.stdio = nil
 ---@field into? gauchito.Channel # where the hits go as they are found, as in `walk`
 ---@answer { path: string, line: integer, column: integer, text: string }[] | true hits # true with `into`
 
---- `paths` scores the way a file picker wants: a match right after a `/` counts more.
+--- Makes a matcher over `items`, the list `match` ranks. The list goes into the host once, so a
+--- query on a big one doesn't cross it again. `paths = true` scores the way a file picker wants: a
+--- match right after a `/` counts more.
 ---@param items string[]
 ---@param opts? { paths?: boolean }
 ---@return gauchito.Matcher
@@ -1184,7 +1218,9 @@ function gauchito.json.array(t) end
 ---@return string
 function gauchito.json.encode(value) end
 
---- Text that doesn't parse answers nil and the parser's message.
+--- Turns JSON `text` into a Lua value: objects and arrays into tables, with the arrays marked as
+--- `gauchito.json.array` marks them, and null into `gauchito.json.null`. Text that doesn't parse
+--- answers nil and the parser's message.
 ---@param text string
 ---@return any
 ---@return string? err
@@ -1194,8 +1230,8 @@ function gauchito.json.decode(text) end
 
 gauchito.toml = {}
 
---- Arrays come marked as `gauchito.json.decode` marks them. Text that doesn't parse answers nil and
---- the parser's message.
+--- Turns TOML `text` into a table, with its arrays marked as `gauchito.json.decode` marks them.
+--- Text that doesn't parse answers nil and the parser's message.
 ---@param text string
 ---@return table?
 ---@return string? err
@@ -1222,7 +1258,8 @@ function gauchito.glob(pattern, path) end
 --- The system clipboard, one for the whole run.
 gauchito.clipboard = {}
 
---- The text on the system clipboard.
+--- The text on the system clipboard, or nil and the system's message when it can't be read. Over
+--- ssh it is the clipboard of the machine gau runs on.
 ---@return string? text
 ---@return string? err
 function gauchito.clipboard.get() end

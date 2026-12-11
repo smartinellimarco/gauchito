@@ -38,7 +38,7 @@
             ]
           }
         ],
-        "prose": "Answers after `ms` milliseconds, with nothing.\n",
+        "prose": "Answers after `ms` milliseconds, with nothing. The other coroutines run meanwhile.\n",
         "returns": [],
         "type": null
       },
@@ -48,7 +48,7 @@
         "kind": "function",
         "name": "gauchito.channel",
         "params": [],
-        "prose": "A new channel, for one coroutine to wait on what others send it.\n",
+        "prose": "Makes a channel: a queue one coroutine waits on while others send to it. It is how background\ncoroutines hand their results over, and where `walk` and `grep` put what they find with `into`.\n",
         "returns": [
           {
             "desc": "",
@@ -230,7 +230,7 @@
             ]
           }
         ],
-        "prose": "A buffer holding `bytes`, empty without them. Nothing is guessed: bytes that aren't UTF-8 are\nrefused. A byte order mark stays, as the first char.\n",
+        "prose": "Makes a buffer that holds `bytes`, or an empty one without them. Nothing is guessed or repaired:\nbytes that aren't UTF-8 are refused, with nil and `not utf-8`, and a byte order mark stays in\nthe text as its first char.\n\nA file opens through `read` with `buffer = true`, which makes the buffer without passing its\ntext through Lua.\n\n```lua\nlocal buf = gauchito.buffer('hola\\n')\n```\n",
         "returns": [
           {
             "desc": "",
@@ -724,7 +724,7 @@
         "kind": "function",
         "name": "buf:len",
         "params": [],
-        "prose": "The length of the text, in bytes.\n",
+        "prose": "The length of the text in bytes. It is also the last position, the one after the last char, so\n`buf:slice(0, buf:len())` is the whole text.\n",
         "returns": [
           {
             "desc": "",
@@ -744,7 +744,7 @@
         "kind": "function",
         "name": "buf:line_count",
         "params": [],
-        "prose": "How many lines a cursor can be on, counting the empty one after a final line break.\n",
+        "prose": "How many lines the text has, as a cursor sees them. A text that ends with a line break has an\nempty last line a cursor can stand on, and it counts: `'a\\n'` has two lines, and an empty text\nhas one.\n",
         "returns": [
           {
             "desc": "",
@@ -774,7 +774,7 @@
             ]
           }
         ],
-        "prose": "The char at `pos`, or `''` at the end of the text.\n",
+        "prose": "The char that starts at `pos`, as a string, or `''` at the end of the text. It is one char,\nwhich can be less than what a user sees as one: for an `e` followed by a combining accent it\ngives the `e`.\n",
         "returns": [
           {
             "desc": "",
@@ -852,7 +852,7 @@
             ]
           }
         ],
-        "prose": "The text from `from` to `to`, so `buf:slice(0, buf:len())` is the\nwhole text. This copies it into Lua; a request that takes text takes the buffer itself.\n",
+        "prose": "The text from `from` to `to`, so `buf:slice(0, buf:len())` is the whole text. This copies it\ninto Lua. A request that takes text takes the buffer itself, which is the way to hand over\nanything long.\n",
         "returns": [
           {
             "desc": "",
@@ -882,7 +882,7 @@
             ]
           }
         ],
-        "prose": "Line `n` without its line break.\n",
+        "prose": "The text of line `n`, without its line break.\n",
         "returns": [
           {
             "desc": "",
@@ -942,7 +942,7 @@
         "kind": "function",
         "name": "buf:indent",
         "params": [],
-        "prose": "A guess at the indentation, from how it grows from one line to the next over the first 1000\nlines. nil without a clear winner.\n",
+        "prose": "A guess at how the text is indented, from how the indentation grows from one line to the next\nover the first 1000 lines: `{ style = 'tabs' }`, or `{ style = 'spaces', size = 4 }`. nil when\nnothing wins clearly, as in a text with no indented line.\n",
         "returns": [
           {
             "desc": "",
@@ -982,7 +982,7 @@
             ]
           }
         ],
-        "prose": "Where line `n` starts.\n",
+        "prose": "The position where line `n` starts.\n",
         "returns": [
           {
             "desc": "",
@@ -1012,7 +1012,7 @@
             ]
           }
         ],
-        "prose": "Where line `n` ends, before its line break.\n",
+        "prose": "The position where line `n` ends, before its line break. On a last line with no line break it is\n[`buf:len()`](../buffers/#buf-len).\n",
         "returns": [
           {
             "desc": "",
@@ -1042,7 +1042,7 @@
             ]
           }
         ],
-        "prose": "The line `pos` is on.\n",
+        "prose": "The line `pos` is on. The position right after a final line break is on the empty last line.\n",
         "returns": [
           {
             "desc": "",
@@ -1072,7 +1072,7 @@
             ]
           }
         ],
-        "prose": "The first char of the line that isn't whitespace, or the end of the line.\n",
+        "prose": "The position of the first char that isn't whitespace on the line of `pos`, or the end of that\nline when it is blank. It is where `^` goes in Vim.\n",
         "returns": [
           {
             "desc": "",
@@ -1112,7 +1112,7 @@
             ]
           }
         ],
-        "prose": "The previous grapheme. Stops at 0.\n",
+        "prose": "The position one grapheme before `pos`, so a cursor never lands inside an emoji or between a\nletter and its accent. At 0 it stays.\n",
         "returns": [
           {
             "desc": "",
@@ -1142,7 +1142,7 @@
             ]
           }
         ],
-        "prose": "The next grapheme. Stops at the end. `\\r\\n` is one grapheme.\n",
+        "prose": "The position one grapheme after `pos`. At the end of the text it stays. `\\r\\n` is one grapheme,\nso a Windows line break is crossed in one step.\n",
         "returns": [
           {
             "desc": "",
@@ -1172,7 +1172,7 @@
             ]
           }
         ],
-        "prose": "The previous grapheme, stopping at the start of the line.\n",
+        "prose": "As [`buf:left`](../buffers/#buf-left), without leaving the line: at the start of the line it answers `pos`.\n",
         "returns": [
           {
             "desc": "",
@@ -1202,7 +1202,7 @@
             ]
           }
         ],
-        "prose": "The next grapheme, stopping before the line break.\n",
+        "prose": "As [`buf:right`](../buffers/#buf-right), without leaving the line: it stops at the end of the line, before the line\nbreak.\n",
         "returns": [
           {
             "desc": "",
@@ -1418,7 +1418,7 @@
             ]
           }
         ],
-        "prose": "Text that doesn't parse answers nil and the parser's message.\n",
+        "prose": "Turns JSON `text` into a Lua value: objects and arrays into tables, with the arrays marked as\n[`gauchito.json.array`](../data/#gauchito-json-array) marks them, and null into [`gauchito.json.null`](../data/#gauchito-json-null). Text that doesn't parse\nanswers nil and the parser's message.\n",
         "returns": [
           {
             "desc": "",
@@ -1467,7 +1467,7 @@
             ]
           }
         ],
-        "prose": "Arrays come marked as [`gauchito.json.decode`](../data/#gauchito-json-decode) marks them. Text that doesn't parse answers nil and\nthe parser's message.\n",
+        "prose": "Turns TOML `text` into a table, with its arrays marked as [`gauchito.json.decode`](../data/#gauchito-json-decode) marks them.\nText that doesn't parse answers nil and the parser's message.\n",
         "returns": [
           {
             "desc": "",
@@ -1575,7 +1575,7 @@
         "kind": "function",
         "name": "gauchito.clipboard.get",
         "params": [],
-        "prose": "The text on the system clipboard.\n",
+        "prose": "The text on the system clipboard, or nil and the system's message when it can't be read. Over\nssh it is the clipboard of the machine gau runs on.\n",
         "returns": [
           {
             "desc": "",
@@ -1701,7 +1701,7 @@
         "kind": "type",
         "name": "Frame",
         "params": [],
-        "prose": "A blank screen to draw on. Nothing reaches the terminal until `draw`.\n",
+        "prose": "A blank screen the size of the terminal, to draw on. Cells count from 0 at the top left. Nothing\nreaches the terminal until `draw`, so a frame is drawn whole, in any order, and shown at once.\n",
         "returns": [],
         "type": null
       },
@@ -2862,7 +2862,7 @@
             ]
           }
         ],
-        "prose": "Puts `event` at the end of the input queue, and returns right away. `event.kind` is what `only`\nmatches. The table arrives as is, the same table.\n\n```lua\ncoroutine.yield({ 'post', { kind = 'counted', words = 12 } })\n```\n",
+        "prose": "Puts `event` at the end of the input queue and returns right away. Whoever reads `input` gets\nthat very table in its turn, among the keys, and `only` matches its `kind`. It is how a\nbackground coroutine tells the main loop what it found.\n\n```lua\ncoroutine.yield({ 'post', { kind = 'counted', words = 12 } })\n```\n",
         "returns": [],
         "type": null
       },
@@ -2872,7 +2872,7 @@
         "kind": "type",
         "name": "Event",
         "params": [],
-        "prose": "What `input` can answer: a key, a mouse event, a resize, a paste, a signal, a failure, or a\ntable the config posted.\n",
+        "prose": "What `input` answers. Its `kind` says which one it is: `key`, `mouse`, `resize`, `paste`,\n`signal` and `error` for the ones gau makes, and whatever the config gave to a table it posted.\n",
         "returns": [],
         "type": [
           {
@@ -3113,7 +3113,7 @@
         "kind": "type",
         "name": "Resize",
         "params": [],
-        "prose": "The terminal changed size. A frame made before it has the old size, so a config draws again.\n",
+        "prose": "The terminal changed size, to `w` by `h` cells. A frame made before it keeps the old size, so\nthe config asks for a new one and draws again.\n",
         "returns": [],
         "type": null
       },
@@ -3142,7 +3142,7 @@
         "kind": "type",
         "name": "Paste",
         "params": [],
-        "prose": "Text pasted into the terminal, whole, as the terminal sent it: line breaks often come as `\\r`.\n",
+        "prose": "Text pasted into the terminal, whole and in one event, as the terminal sent it. Line breaks\noften come as `\\r`, so a config that inserts it turns them into the buffer's own.\n",
         "returns": [],
         "type": null
       },
@@ -3255,7 +3255,7 @@
         "kind": "function",
         "name": "gauchito.namespace",
         "params": [],
-        "prose": "A new namespace for marks.\n",
+        "prose": "Makes a namespace, the owner of a set of marks. Each part of a config makes its own, so clearing\nthe search matches leaves the diagnostics alone.\n",
         "returns": [
           {
             "desc": "",
@@ -3376,7 +3376,7 @@
         "kind": "type",
         "name": "Mark",
         "params": [],
-        "prose": "A mark as it is now. `data` is a new copy on every read.\n",
+        "prose": "A mark as it reads now: where its ends are after every edit so far, and a new copy of its `data`\non each read.\n",
         "returns": [],
         "type": null
       },
@@ -3545,7 +3545,7 @@
             ]
           }
         ],
-        "prose": "Takes out every mark of `ns`.\n",
+        "prose": "Takes every mark of `ns` out of this buffer. The namespace stays good for new ones.\n",
         "returns": [],
         "type": null
       },
@@ -4195,7 +4195,7 @@
         "kind": "value",
         "name": "gauchito.version",
         "params": [],
-        "prose": "gau's version.\n",
+        "prose": "The version of gau that is running, as in `0.3.2`. A config that needs a call from a later\nversion can say so with it.\n",
         "returns": [],
         "type": [
           {
@@ -4209,7 +4209,7 @@
         "kind": "value",
         "name": "gauchito.argv",
         "params": [],
-        "prose": "The arguments meant for the config: everything gau doesn't take, and everything after `--`.\n",
+        "prose": "The arguments the command line left for the config, in order. gau takes its own, `-c` with its\npath and `--version`, and hands over the rest; everything after `--` comes as it is, so `gau --\n-c` gives `{ '-c' }`. Most configs read the files to open from here.\n",
         "returns": [],
         "type": [
           {
@@ -4223,7 +4223,7 @@
         "kind": "value",
         "name": "gauchito.cwd",
         "params": [],
-        "prose": "The folder gau started in, absolute.\n",
+        "prose": "The folder gau was started in, as an absolute path.\n",
         "returns": [],
         "type": [
           {
@@ -4523,7 +4523,7 @@
             ]
           }
         ],
-        "prose": "`paths` scores the way a file picker wants: a match right after a `/` counts more.\n",
+        "prose": "Makes a matcher over `items`, the list `match` ranks. The list goes into the host once, so a\nquery on a big one doesn't cross it again. `paths = true` scores the way a file picker wants: a\nmatch right after a `/` counts more.\n",
         "returns": [
           {
             "desc": "",
@@ -4676,7 +4676,7 @@
             ]
           }
         ],
-        "prose": "A new author on `buf`, with one cursor at 0.\n",
+        "prose": "Makes a selection on `buf`, with one cursor at 0. Each selection is an author of its own: a\nwindow, a split or another user of the same buffer has one, and all of them follow every edit.\n",
         "returns": [
           {
             "desc": "",
@@ -4774,7 +4774,7 @@
         "kind": "type",
         "name": "Range",
         "params": [],
-        "prose": "A range in bytes. `anchor` stays, `head` moves. Equal, it is a cursor.\n",
+        "prose": "One range of a selection, in bytes. `anchor` is the end that stays and `head` the one that\nmoves, so a range can point backwards. With both equal it is a cursor.\n",
         "returns": [],
         "type": null
       },
