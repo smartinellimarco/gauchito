@@ -4031,7 +4031,7 @@
             ]
           }
         ],
-        "prose": "Answers every line under `dir` that matches the regex `pattern`, in the regular files `walk`\nlists, symlinks left out, as `{ path, line, column, text }`: the path relative to `dir`, the\nline and the byte of the first match in it from 0, and the line without its line break. It takes\n`walk`'s options, and `skip_binary` skips a file with a NUL byte, as rg does. A `dir` that is a\nfile searches that file, with `path = ''` in its hits; one that doesn't exist answers an empty\nlist. Fails with the regex's message when the pattern doesn't parse.\n\n```lua\nlocal hits = coroutine.yield({ 'grep', gauchito.cwd, 'TODO', ignore = true, skip_binary = true })\n```\n",
+        "prose": "Answers every line under `dir` that matches the regex `pattern`, in the regular files `walk`\nlists, symlinks left out, as `{ path, line, column, text }`: the path relative to `dir`, the\nline and the byte of the first match in it from 0, and the line without its line break. It takes\n`walk`'s options, and `skip_binary` skips a file with a NUL byte, as rg does.\n\nFails as `walk` does, with `missing`, `is not a folder`, or the system's message, and with the\nregex's message when the pattern doesn't parse.\n\n```lua\nlocal hits = coroutine.yield({ 'grep', gauchito.cwd, 'TODO', ignore = true, skip_binary = true })\n```\n",
         "returns": [],
         "type": null
       },

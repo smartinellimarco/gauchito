@@ -6,7 +6,7 @@ use grep_regex::RegexMatcher;
 use grep_searcher::sinks::Lossy;
 use grep_searcher::{BinaryDetection, SearcherBuilder};
 
-use super::walk::{Filter, entries};
+use super::walk::{Filter, entries, folder};
 
 pub struct Hit {
     pub path: String,
@@ -22,6 +22,8 @@ pub fn grep(
     skip_binary: bool,
     cancelled: &AtomicBool,
 ) -> anyhow::Result<Vec<Hit>> {
+    folder(dir)?;
+
     let matcher = RegexMatcher::new(pattern)?;
     let binary = if skip_binary { BinaryDetection::quit(b'\x00') } else { BinaryDetection::none() };
     let mut searcher = SearcherBuilder::new().binary_detection(binary).build();

@@ -9,3 +9,13 @@ fn grep_answers_the_lines_that_match_under_a_folder() {
     );
     assert_eq!(seen, "2 a.txt:1:5 chau hola");
 }
+
+#[test]
+fn grep_fails_as_walk_does_on_what_is_not_a_folder() {
+    let seen = answered(
+        "local none, missing = coroutine.yield({ 'grep', gauchito.argv[1] .. '/nope', 'hola' })
+         local _, file = coroutine.yield({ 'grep', gauchito.argv[1] .. '/a.txt', 'hola' })
+         seen = tostring(none) .. ' ' .. missing .. ', ' .. file",
+    );
+    assert_eq!(seen, "nil missing, is not a folder");
+}

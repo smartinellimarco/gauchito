@@ -186,9 +186,8 @@ one entry per matching line: the path relative to the folder, the line number an
 the first match in it, both from 0, and the line's text. `skip_binary = true` skips files that
 contain a zero byte. Symlinks are skipped.
 
-`grep` doesn't fail on a bad path: a folder that doesn't exist answers an empty list, and the path
-of a file searches that one file, with `path = ''` in its hits. A pattern that doesn't parse
-answers `nil` and the parser's message.
+It fails where `walk` fails, and a pattern that doesn't parse answers `nil` and the parser's
+message.
 
 ## Fuzzy matching
 

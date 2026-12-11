@@ -26,13 +26,17 @@ pub(super) fn entries(dir: &Path, filter: Filter) -> impl Iterator<Item = DirEnt
         .flatten()
 }
 
-pub fn walk(dir: &Path, filter: Filter) -> anyhow::Result<Vec<String>> {
+pub(super) fn folder(dir: &Path) -> anyhow::Result<()> {
     match fs::metadata(dir) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => bail!("missing"),
-        Err(e) => return Err(e.into()),
+        Err(e) => Err(e.into()),
         Ok(meta) if !meta.is_dir() => bail!("is not a folder"),
-        Ok(_) => {}
+        Ok(_) => Ok(()),
     }
+}
+
+pub fn walk(dir: &Path, filter: Filter) -> anyhow::Result<Vec<String>> {
+    folder(dir)?;
 
     let mut paths = Vec::new();
 

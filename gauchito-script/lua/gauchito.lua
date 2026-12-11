@@ -1030,9 +1030,10 @@ gauchito.stdio = nil
 --- Answers every line under `dir` that matches the regex `pattern`, in the regular files `walk`
 --- lists, symlinks left out, as `{ path, line, column, text }`: the path relative to `dir`, the
 --- line and the byte of the first match in it from 0, and the line without its line break. It takes
---- `walk`'s options, and `skip_binary` skips a file with a NUL byte, as rg does. A `dir` that is a
---- file searches that file, with `path = ''` in its hits; one that doesn't exist answers an empty
---- list. Fails with the regex's message when the pattern doesn't parse.
+--- `walk`'s options, and `skip_binary` skips a file with a NUL byte, as rg does.
+---
+--- Fails as `walk` does, with `missing`, `is not a folder`, or the system's message, and with the
+--- regex's message when the pattern doesn't parse.
 ---
 --- ```lua
 --- local hits = coroutine.yield({ 'grep', gauchito.cwd, 'TODO', ignore = true, skip_binary = true })
