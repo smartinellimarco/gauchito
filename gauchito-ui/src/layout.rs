@@ -62,12 +62,20 @@ impl Line {
         self.glyph_at(byte).map_or(self.end_byte, |glyph| glyph.byte)
     }
 
+    pub fn byte_at(&self, column: usize) -> usize {
+        let glyph = self.glyphs.iter().find(|glyph| column < glyph.column + glyph.width);
+
+        glyph.map_or(self.end_byte, |glyph| glyph.byte)
+    }
+
     fn glyph_at(&self, byte: usize) -> Option<&Glyph> {
         if byte >= self.end_byte {
             return None;
         }
 
-        self.glyphs.iter().rfind(|glyph| glyph.byte <= byte)
+        let after = self.glyphs.partition_point(|glyph| glyph.byte <= byte);
+
+        self.glyphs[..after].last()
     }
 }
 
@@ -128,10 +136,7 @@ pub fn column_of(text: &RopeSlice, byte: usize, tab_width: usize, clusters: bool
 }
 
 pub fn byte_at(text: &RopeSlice, line: usize, column: usize, tab_width: usize, clusters: bool) -> usize {
-    let line = layout(text, line.min(last_navigable_line(text)), tab_width, clusters);
-    let glyph = line.glyphs.iter().find(|glyph| column < glyph.column + glyph.width);
-
-    glyph.map_or(line.end_byte, |glyph| glyph.byte)
+    layout(text, line.min(last_navigable_line(text)), tab_width, clusters).byte_at(column)
 }
 
 #[cfg(test)]

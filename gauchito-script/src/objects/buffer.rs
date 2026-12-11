@@ -6,14 +6,19 @@ use mlua::prelude::*;
 
 use gauchito_core::marks::{Data, MarkId, Read, Spec};
 use gauchito_core::movement::{
-    CharClass, LINES, char_class, last_navigable_line, move_first_non_whitespace, move_left, move_left_inline,
+    CharClass, LINES, char_class, last_navigable_line, line_of, move_first_non_whitespace, move_left, move_left_inline,
     move_line_end, move_right, move_right_inline, move_to_line,
 };
 use gauchito_core::{Buffer, BufferId, Edit, Gravity, Indent, is_batch, style};
-use gauchito_ui::{byte_at, column_of};
+use gauchito_ui::{Line, layout};
 
 use super::{LuaNamespace, LuaSplice, LuaVersion, Text, known};
 use crate::api::Clusters;
+
+struct Laid {
+    key: (BufferId, u64, usize, usize, bool),
+    line: Rc<Line>,
+}
 
 #[derive(Clone)]
 pub(crate) struct LuaBuffer(pub(crate) Rc<RefCell<Buffer>>);
@@ -45,6 +50,21 @@ impl LuaBuffer {
         }
 
         Ok(n)
+    }
+
+    fn laid(lua: &Lua, buf: &Buffer, line: usize, tab_width: usize) -> Rc<Line> {
+        let clusters = Clusters::of(lua);
+        let key = (buf.id, buf.version(), line, tab_width, clusters);
+
+        if let Some(kept) = lua.app_data_ref::<Laid>().filter(|kept| kept.key == key) {
+            return kept.line.clone();
+        }
+
+        let line = Rc::new(layout(&buf.text().slice(..), line, tab_width, clusters));
+
+        lua.set_app_data(Laid { key, line: line.clone() });
+
+        line
     }
 
     pub(crate) fn tab_width(width: usize) -> LuaResult<usize> {
@@ -351,7 +371,9 @@ impl LuaUserData for LuaBuffer {
             let buf = this.0.borrow();
             let pos = LuaBuffer::boundary(&buf, pos)?;
 
-            Ok(column_of(&buf.text().slice(..), pos, tw, Clusters::of(lua)))
+            let line = line_of(&buf.text().slice(..), pos);
+
+            Ok(LuaBuffer::laid(lua, &buf, line, tw).column_of(pos))
         });
 
         methods.add_method("byte_of", |lua, this, (line, col, tw): (usize, usize, usize)| {
@@ -359,7 +381,7 @@ impl LuaUserData for LuaBuffer {
             let buf = this.0.borrow();
             let line = LuaBuffer::line(&buf, line)?;
 
-            Ok(byte_at(&buf.text().slice(..), line, col, tw, Clusters::of(lua)))
+            Ok(LuaBuffer::laid(lua, &buf, line, tw).byte_at(col))
         });
 
         methods.add_method("apply", |lua, this, splices: Vec<LuaUserDataRef<LuaSplice>>| {

@@ -52,12 +52,15 @@ pub fn line_start(text: &RopeSlice, line: usize) -> usize {
     text.line_to_byte_idx(line, LINES)
 }
 
-fn visible_chars(text: &RopeSlice, line: usize) -> impl Iterator<Item = char> {
-    text.line(line, LINES).chars().take_while(|&c| char_class(c, "") != CharClass::Eol)
-}
-
 fn line_end(text: &RopeSlice, line: usize) -> usize {
-    line_start(text, line) + visible_chars(text, line).map(char::len_utf8).sum::<usize>()
+    if line == last_navigable_line(text) {
+        return text.len();
+    }
+
+    let next = line_start(text, line + 1);
+    let crlf = next >= 2 && text.byte(next - 1) == b'\n' && text.byte(next - 2) == b'\r';
+
+    if crlf { next - 2 } else { next - 1 }
 }
 
 pub fn move_left(text: &RopeSlice, head: usize) -> usize {
