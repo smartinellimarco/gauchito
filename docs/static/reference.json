@@ -292,7 +292,7 @@
         "kind": "type",
         "name": "Buffer",
         "params": [],
-        "prose": "Text, the positions that live on it, and a version. A buffer has no path: the config tracks\nwhich file it came from.\n\nEvery position is a byte offset from 0. A position that falls inside a char is an error. Lines\ncount from 0, and a text that ends with a line break has an empty last line a cursor can stand\non.\n",
+        "prose": "Text, the positions that live on it, and a version. A buffer has no path: the config tracks\nwhich file it came from.\n\nEvery position is a byte offset from 0. A position that falls inside a char, or past the end of\nthe text, is an error. Lines count from 0, and a text that ends with a line break has an empty\nlast line a cursor can stand on.\n",
         "returns": [],
         "type": null
       },
@@ -312,7 +312,7 @@
         "kind": "type",
         "name": "Text",
         "params": [],
-        "prose": "Text a request consumes: a string as given, or a buffer's text, whole or from `from` to `to`. A\nbuffer goes as a copy of its rope that costs a pointer, so its\ntext never crosses into Lua.\n",
+        "prose": "Text a request consumes: a string as given, or a buffer's text, whole or from `from` to `to`. A\nbuffer goes as a copy of its rope that costs a pointer, so its text never crosses into Lua.\n",
         "returns": [],
         "type": [
           {
@@ -422,7 +422,7 @@
             ]
           }
         ],
-        "prose": "The only way the text changes. Every offset in `splices` speaks about the text before the batch,\nso the order of the list doesn't matter. Splices that overlap are an error, and so are offsets\ninside a char.\n\nEvery position on the buffer holds on to a byte: a left one to the byte before it, a right one\nto the byte after it, and a cursor as a left one. Text put in exactly at a position goes after a\nleft one and before a right one, so a cursor stays before what was typed at it until [`sel:set`](../selections/#sel-set)\nmoves it. A position whose byte is deleted sits where that byte was, until an undo brings it\nback.\n\nThe version moves once, unless `splices` is empty. `undo` and `map` take versions.\n\nErrors: `buf:apply: the splices of a batch overlap`.\n\n```lua\nlocal head = sel.ranges[sel.primary].head\nlocal _, edits = buf:apply({ gauchito.splice(head, head, 'x') })\nsel:set({ { anchor = edits[1].new_to, head = edits[1].new_to } })\n```\n",
+        "prose": "Applies `splices` as one batch. It is the only way the text changes. Every position in them\nspeaks about the text before the batch, so the order of the list doesn't matter and no splice\nneeds adjusting for the ones before it. Splices that overlap are an error.\n\nEvery position on the buffer holds on to a byte: a left one to the byte before it, a right one\nto the byte after it, and a cursor as a left one. Text put in exactly at a position goes after a\nleft one and before a right one, so a cursor stays before what was typed at it until [`sel:set`](../selections/#sel-set)\nmoves it. A position whose byte is deleted sits where that byte was, until an undo brings it\nback.\n\nThe version moves once, unless `splices` is empty. `undo` and `map` take versions.\n\nErrors: `buf:apply: the splices of a batch overlap`.\n\n```lua\nlocal head = sel.ranges[sel.primary].head\nlocal _, edits = buf:apply({ gauchito.splice(head, head, 'x') })\nsel:set({ { anchor = edits[1].new_to, head = edits[1].new_to } })\n```\n",
         "returns": [
           {
             "desc": "nil when `splices` is empty",
@@ -598,7 +598,7 @@
             ]
           }
         ],
-        "prose": "Where `pos` at version `v` is now, moved by every batch since. `gravity` says where it goes when\ntext came in exactly at it: `'left'` before the text, `'right'` after it. The text of `v` is gone,\nso `pos` is checked by where it lands: one that was inside a char still is, and is an error; one\npast the end of that text lands at the end of this one.\n\nErrors: `buf:map: gravity is 'left' or 'right', not '...'`; `buf:map: a version of another\nbuffer`; `buf:map: that version was forgotten`.\n\n```lua\nlocal v = buf.version\nbuf:apply({ gauchito.splice(0, 0, '¡') })\nbuf:map(10, v, 'right') -- 12\n```\n",
+        "prose": "Where `pos` at version `v` is now, moved by every batch since. `gravity` says where it goes when\ntext came in exactly at it: `'left'` before the text, `'right'` after it. The text of `v` is\ngone, so `pos` is checked by where it lands: one that was inside a char still is, and is an\nerror; one past the end of that text lands at the end of this one.\n\nErrors: `buf:map: gravity is 'left' or 'right', not '...'`; `buf:map: a version of another\nbuffer`; `buf:map: that version was forgotten`.\n\n```lua\nlocal v = buf.version\nbuf:apply({ gauchito.splice(0, 0, '¡') })\nbuf:map(10, v, 'right') -- 12\n```\n",
         "returns": [
           {
             "desc": "",
@@ -662,7 +662,7 @@
             ]
           }
         ],
-        "prose": "Takes in a whole new text through the edits that differ, made by nobody, so positions on text\nthat didn't change stay on it. The edits come from a diff by lines, then by chars inside each\nchanged block of up to 10,000 bytes, old and new together. This is how a reload keeps the\ncursors in place.\n\n```lua\nlocal new, stamp = coroutine.yield({ 'read', path, buffer = true })\nbuf:replace(new)\n```\n",
+        "prose": "Takes in a whole new text through the edits that differ, made by nobody, so positions on text\nthat didn't change stay on it. The edits come from a diff by lines, then by chars inside each\nchanged block of up to 10,000 bytes, old and new together. This is how a reload keeps the\ncursors in place. Bytes that aren't UTF-8 change nothing and answer the error as a third value.\n\n```lua\nlocal new, stamp = coroutine.yield({ 'read', path, buffer = true })\nbuf:replace(new)\n```\n",
         "returns": [
           {
             "desc": "nil when the text was the same, or on an error",
@@ -1251,7 +1251,7 @@
             ]
           }
         ],
-        "prose": "The screen column of `pos` on its line, with tabs `tw` wide. A position inside a grapheme gives the\ncolumn where the grapheme starts. `buf:col_of(1, 4)` on `'\\tab'` is 4.\n\nErrors: `tab width must be at least 1`.\n",
+        "prose": "The screen column of `pos` on its line, with tabs `tw` wide. A position inside a grapheme gives\nthe column where the grapheme starts. `buf:col_of(1, 4)` on `'\\tab'` is 4.\n\nErrors: `tab width must be at least 1`.\n",
         "returns": [
           {
             "desc": "",
@@ -1388,7 +1388,7 @@
             ]
           }
         ],
-        "prose": "A table with a list part encodes as an array, with only that list; any other as an object, `{}`\nwhen empty. A function or any other value JSON has no form for is an error.\n\nErrors: `json.encode: ...`.\n",
+        "prose": "Turns a Lua value into JSON text. A table with a list part encodes as an array, with only that\nlist; any other as an object, `{}` when empty. A function or any other value JSON has no form\nfor is an error.\n\nErrors: `json.encode: ...`.\n",
         "returns": [
           {
             "desc": "",
@@ -1775,7 +1775,7 @@
         "kind": "type",
         "name": "Style",
         "params": [],
-        "prose": "How a cell is drawn. A style patches what is already in the cell: a modifier set to true adds\nit, false takes it off, and what is left out stays as drawn before, so the order of drawing is\nthe order of the layers.\n\nA color is one of:\n\n- a name: `black`, `red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, `gray`, `dark-gray`,\n  `light-red`, `light-green`, `light-yellow`, `light-blue`, `light-magenta`, `light-cyan`, `white`.\n  These are the 16 colors every terminal has, and what each looks like is up to the terminal's\n  theme. Case, spaces, `-` and `_` don't matter, `bright` means `light` and `grey` means `gray`.\n- a number from 0 to 255, from the terminal's 256-color palette. 0 to 15 are the 16 of the names.\n- `#rrggbb`, an exact color, the same in every terminal that supports it.\n- `reset`, the terminal's own foreground or background.\n\nErrors, wherever a style is drawn: `fg: unknown color ...` (or `bg:`); `fg: a color index is 0\nto 255`.\n",
+        "prose": "How a cell is drawn. A style patches what is already in the cell: a modifier set to true adds\nit, false takes it off, and what is left out stays as drawn before, so the order of drawing is\nthe order of the layers.\n\nA color is one of:\n\n- a name: `black`, `red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, `gray`, `dark-gray`,\n  `light-red`, `light-green`, `light-yellow`, `light-blue`, `light-magenta`, `light-cyan`,\n  `white`. These are the 16 colors every terminal has, and what each looks like is up to the\n  terminal's theme. Case, spaces, `-` and `_` don't matter, `bright` means `light` and `grey`\n  means `gray`.\n- a number from 0 to 255, from the terminal's 256-color palette. 0 to 15 are the 16 of the\n  names.\n- `#rrggbb`, an exact color, the same in every terminal that supports it.\n- `reset`, the terminal's own foreground or background.\n\nErrors, wherever a style is drawn: `fg: unknown color ...` (or `bg:`); `fg: a color index is 0\nto 255`.\n",
         "returns": [],
         "type": null
       },
@@ -2318,7 +2318,7 @@
             ]
           }
         ],
-        "prose": "Writes the bytes and answers the new stamp. A crash at any moment leaves the old content or the\nnew one on disk, never half of each; a write in flight finishes even when gau ends. A symlink\nstays a symlink, and a file with several hard links keeps all of them.\n\nOne of `expected` or `force` is required.\n\nErrors: `write: needs expected, or force = true`; `write: expected must be a stamp or false`.\n\nFails with:\n\n- `changed on disk`: the file's stamp isn't `expected`. With `expected = false`, a file appeared.\n- `read only`: this user can't write the file.\n- `no folder`: the folder doesn't exist, unless `parents = true`.\n- the system's message.\n\n```lua\nlocal stamp, err = coroutine.yield({ 'write', path, buf, expected = stamp })\n```\n",
+        "prose": "Writes the bytes and answers the new stamp. A crash at any moment leaves the old content or the\nnew one on disk, never half of each; a write in flight finishes even when gau ends. A symlink\nstays a symlink, and a file with several hard links keeps all of them.\n\nOne of `expected` or `force` is required.\n\nErrors: `write: needs expected, or force = true`; `write: expected must be a stamp or false`.\n\nFails with:\n\n- `changed on disk`: the file's stamp isn't `expected`. With `expected = false`, a file\n  appeared.\n- `read only`: this user can't write the file.\n- `no folder`: the folder doesn't exist, unless `parents = true`.\n- the system's message.\n\n```lua\nlocal stamp, err = coroutine.yield({ 'write', path, buf, expected = stamp })\n```\n",
         "returns": [
           {
             "desc": "",
@@ -3282,7 +3282,7 @@
         "kind": "type",
         "name": "Namespace",
         "params": [],
-        "prose": "Who a set of marks belongs to, from [`gauchito.namespace()`](../marks/#gauchito-namespace). Once nothing holds it, its marks go from\nevery buffer, since nobody can read them any more.\n",
+        "prose": "Who a set of marks belongs to, from [`gauchito.namespace()`](../marks/#gauchito-namespace). Once nothing holds it, its marks go\nfrom every buffer, since nobody can read them any more.\n",
         "returns": [],
         "type": null
       },
@@ -3419,7 +3419,7 @@
             ]
           }
         ],
-        "prose": "Ranges that follow the text, each with data the host never looks at. All or none: a mark asked\nthe wrong way makes none. An emptied mark stays, with nothing between its ends, and one that\ndoesn't grow stays empty where its end is when text is typed into it.\n\nErrors: `buf:mark: from N is past to M`; `buf:mark: unknown gravity ..., 'left' or 'right'`;\n`buf:mark: data holds itself`; `buf:mark: data is booleans, numbers, strings and tables of\nthose, not a ...`.\n\n```lua\nlocal diagnostics = gauchito.namespace()\nbuf:mark(diagnostics, { { from = 10, to = 15, data = { severity = 'error', message = 'x is nil' } } })\n```\n",
+        "prose": "Makes a mark in `ns` for each entry of `marks` and answers their ids. A mark is a range that\nfollows the text, with data the host never looks at. All or none: a mark asked the wrong way\nmakes none. An emptied mark stays, with nothing between its ends, and one that doesn't grow\nstays empty where its end is when text is typed into it.\n\nErrors: `buf:mark: from N is past to M`; `buf:mark: unknown gravity ..., 'left' or 'right'`;\n`buf:mark: data holds itself`; `buf:mark: data is booleans, numbers, strings and tables of\nthose, not a ...`.\n\n```lua\nlocal diagnostics = gauchito.namespace()\nbuf:mark(diagnostics, { { from = 10, to = 15, data = { severity = 'error', message = 'x is nil' } } })\n```\n",
         "returns": [
           {
             "desc": "in the order of `marks`",
@@ -3465,7 +3465,7 @@
             ]
           }
         ],
-        "prose": "All or none: an id that isn't a live mark of `ns` is an error, since marks of a live namespace\nonly go when the config takes them out.\n\nErrors: `buf:unmark: N is not a mark of this namespace`.\n",
+        "prose": "Takes the marks with `ids` out of `ns`. All or none: an id that isn't a live mark of `ns` is an\nerror, since marks of a live namespace only go when the config takes them out.\n\nErrors: `buf:unmark: N is not a mark of this namespace`.\n",
         "returns": [],
         "type": null
       },
@@ -3590,7 +3590,7 @@
             ]
           }
         ],
-        "prose": "The marks of `ns` in the window from `from` to `to`, sorted by `from`, then `to`. The window holds\nits bytes and its positions, `to` too: a mark is in it when it shares a byte with it, and an empty\nmark when it sits from `from` to `to`. So the window of line `n` is `buf:bol(n)` to\n`buf:eol(n)`, which takes its line break and an empty mark at its end, and the whole text is 0 to\n[`buf:len()`](../buffers/#buf-len). It is the one range that includes `to`: an empty mark at the end of the text has no\nbyte after it for a window to stop before.\n",
+        "prose": "The marks of `ns` in the window from `from` to `to`, sorted by `from`, then `to`. The window\nholds its bytes and its positions, `to` too: a mark is in it when it shares a byte with it, and\nan empty mark when it sits from `from` to `to`. So the window of line `n` is `buf:bol(n)` to\n`buf:eol(n)`, which takes its line break and an empty mark at its end, and the whole text is 0\nto [`buf:len()`](../buffers/#buf-len). It is the one range that includes `to`: an empty mark at the end of the text has\nno byte after it for a window to stop before.\n",
         "returns": [
           {
             "desc": "",
@@ -4237,7 +4237,7 @@
         "kind": "value",
         "name": "gauchito.dirs",
         "params": [],
-        "prose": "Where gau's files go, absolute. `home` is the user's home and `config` holds `init.lua`. `state`\nis for what should survive a restart, as logs and history, and `cache` for what can be made\nagain: they are `$XDG_STATE_HOME/gauchito` and `$XDG_CACHE_HOME/gauchito`, or\n`~/.local/state/gauchito` and `~/.cache/gauchito`. gau makes none of them: `mkdir` with `parents = true` before writing there.\n",
+        "prose": "Where gau's files go, absolute. `home` is the user's home and `config` holds `init.lua`. `state`\nis for what should survive a restart, as logs and history, and `cache` for what can be made\nagain: they are `$XDG_STATE_HOME/gauchito` and `$XDG_CACHE_HOME/gauchito`, or\n`~/.local/state/gauchito` and `~/.cache/gauchito`. gau makes none of them: `mkdir` with `parents\n= true` before writing there.\n",
         "returns": [],
         "type": [
           {
@@ -4300,7 +4300,7 @@
             ]
           }
         ],
-        "prose": "Answers the matches of the regex `pattern` between `from` and `to`, in order, as `{ from, to }`\nspans in bytes. The syntax is Rust's regex crate, Unicode aware: `(?i)` ignores case, `\\b` is a\nword boundary. It runs on a worker over a copy of the text that costs a pointer, so the buffer\ncan change meanwhile; the spans speak about the text as it was asked.\n\n`from` and `to` default to the whole text. Fails with the regex's message when the pattern doesn't parse.\n\n```lua\nlocal spans = coroutine.yield({ 'search', buf, '(?i)hola', head })\n```\n",
+        "prose": "Answers the matches of the regex `pattern` between `from` and `to`, in order, as `{ from, to }`\nspans in bytes. The syntax is Rust's regex crate, Unicode aware: `(?i)` ignores case, `\\b` is a\nword boundary. It runs on a worker over a copy of the text that costs a pointer, so the buffer\ncan change meanwhile; the spans speak about the text as it was asked.\n\n`from` and `to` default to the whole text. Fails with the regex's message when the pattern\ndoesn't parse.\n\n```lua\nlocal spans = coroutine.yield({ 'search', buf, '(?i)hola', head })\n```\n",
         "returns": [
           {
             "desc": "",
@@ -4383,7 +4383,7 @@
             ]
           }
         ],
-        "prose": "Answers the paths under `dir`, relative to it, siblings sorted by name, and a folder ends in\n`/`. Every entry shows unless an option leaves it out: `ignore` applies ignore files\n(`.gitignore` in a repo, `.ignore` anywhere, git's global and exclude files), `skip_hidden`\ndrops the names that start with `.`, and `exclude` drops entries by name, with what's under\nthem.\n\nWith `into`, the paths go to that channel as it finds them, in lists: the first as soon as there\nis one, then what was found since the last a moment later, and the request answers true when the\nwalk is over. A picker shows\nwhat was found so far instead of waiting for a big folder. It stops early once the channel is\nclosed, or when its coroutine is cancelled.\n\nFails with `missing`, `is not a folder`, or the system's message. An entry it can't read is left\nout.\n\nErrors: `walk: into takes a channel`.\n\n```lua\nlocal paths = coroutine.yield({ 'walk', gauchito.cwd, ignore = true, exclude = { '.git' } })\n\nlocal found = gauchito.channel()\ncoroutine.yield(coroutine.create(function()\n    coroutine.yield({ 'walk', gauchito.cwd, ignore = true, into = found })\n    coroutine.yield({ 'close', found })\nend))\nlocal some = coroutine.yield({ 'recv', found })\n```\n",
+        "prose": "Answers the paths under `dir`, relative to it, siblings sorted by name, and a folder ends in\n`/`. Every entry shows unless an option leaves it out: `ignore` applies ignore files\n(`.gitignore` in a repo, `.ignore` anywhere, git's global and exclude files), `skip_hidden`\ndrops the names that start with `.`, and `exclude` drops entries by name, with what's under\nthem.\n\nWith `into`, the paths go to that channel as it finds them, in lists: the first as soon as there\nis one, then what was found since the last a moment later, and the request answers true when the\nwalk is over. A picker shows what was found so far instead of waiting for a big folder. It stops\nearly once the channel is closed, or when its coroutine is cancelled.\n\nFails with `missing`, `is not a folder`, or the system's message. An entry it can't read is left\nout.\n\nErrors: `walk: into takes a channel`.\n\n```lua\nlocal paths = coroutine.yield({ 'walk', gauchito.cwd, ignore = true, exclude = { '.git' } })\n\nlocal found = gauchito.channel()\ncoroutine.yield(coroutine.create(function()\n    coroutine.yield({ 'walk', gauchito.cwd, ignore = true, into = found })\n    coroutine.yield({ 'close', found })\nend))\nlocal some = coroutine.yield({ 'recv', found })\n```\n",
         "returns": [
           {
             "desc": "true with `into`",
@@ -4625,7 +4625,7 @@
             ]
           }
         ],
-        "prose": "Answers the best `n` items of `matcher` for `query`, best first, and how many match at all. The\nquery is fzf's: words match in any order, `'exact`, `^prefix`, `suffix$`, `!not`, and smart\ncase. An empty query keeps the items in order. Each hit is `{ index, positions }`: where the\nitem is in the list given to [`gauchito.matcher`](../search/#gauchito-matcher), and the byte where each matched grapheme\nstarts, from 0.\n\n```lua\nlocal hits, total = coroutine.yield({ 'match', files, query, 50 })\n```\n",
+        "prose": "Answers the best `n` items of `matcher` for `query`, best first, and how many match at all. The\nquery is fzf's: words match in any order, `'exact`, `^prefix`, `suffix$`, `!not`, and smart\ncase. An empty query keeps the items in order. Each hit is `{ index, positions }`: where the\nitem is in the matcher's list, counting what [`matcher:add`](../search/#matcher-add) put in, and the byte where each\nmatched grapheme starts, from 0.\n\n```lua\nlocal hits, total = coroutine.yield({ 'match', files, query, 50 })\n```\n",
         "returns": [
           {
             "desc": "",

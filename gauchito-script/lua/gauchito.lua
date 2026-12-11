@@ -59,7 +59,8 @@ gauchito.cwd = nil
 --- Where gau's files go, absolute. `home` is the user's home and `config` holds `init.lua`. `state`
 --- is for what should survive a restart, as logs and history, and `cache` for what can be made
 --- again: they are `$XDG_STATE_HOME/gauchito` and `$XDG_CACHE_HOME/gauchito`, or
---- `~/.local/state/gauchito` and `~/.cache/gauchito`. gau makes none of them: `mkdir` with `parents = true` before writing there.
+--- `~/.local/state/gauchito` and `~/.cache/gauchito`. gau makes none of them: `mkdir` with `parents
+--- = true` before writing there.
 ---@type { home: string, config: string, state: string, cache: string }
 gauchito.dirs = nil
 
@@ -214,9 +215,9 @@ function gauchito.buffer(bytes) end
 --- Text, the positions that live on it, and a version. A buffer has no path: the config tracks
 --- which file it came from.
 ---
---- Every position is a byte offset from 0. A position that falls inside a char is an error. Lines
---- count from 0, and a text that ends with a line break has an empty last line a cursor can stand
---- on.
+--- Every position is a byte offset from 0. A position that falls inside a char, or past the end of
+--- the text, is an error. Lines count from 0, and a text that ends with a line break has an empty
+--- last line a cursor can stand on.
 ---@class gauchito.Buffer
 ---@field id integer # unique for the process
 ---@field version gauchito.Version
@@ -228,8 +229,7 @@ local buf = {}
 ---@class gauchito.Version
 
 --- Text a request consumes: a string as given, or a buffer's text, whole or from `from` to `to`. A
---- buffer goes as a copy of its rope that costs a pointer, so its
---- text never crosses into Lua.
+--- buffer goes as a copy of its rope that costs a pointer, so its text never crosses into Lua.
 ---@alias gauchito.Text string | gauchito.Buffer | { [1]: gauchito.Buffer, [2]?: integer, [3]?: integer }
 
 --- A splice that replaces the bytes from `from` to `to` with `text`. An insert has `from == to`, a
@@ -245,9 +245,9 @@ function gauchito.splice(from, to, text) end
 --- One replacement for `buf:apply`, made with `gauchito.splice`. Opaque.
 ---@class gauchito.Splice
 
---- The only way the text changes. Every offset in `splices` speaks about the text before the batch,
---- so the order of the list doesn't matter. Splices that overlap are an error, and so are offsets
---- inside a char.
+--- Applies `splices` as one batch. It is the only way the text changes. Every position in them
+--- speaks about the text before the batch, so the order of the list doesn't matter and no splice
+--- needs adjusting for the ones before it. Splices that overlap are an error.
 ---
 --- Every position on the buffer holds on to a byte: a left one to the byte before it, a right one
 --- to the byte after it, and a cursor as a left one. Text put in exactly at a position goes after a
@@ -299,9 +299,9 @@ function buf:apply(splices) end
 function buf:undo(versions) end
 
 --- Where `pos` at version `v` is now, moved by every batch since. `gravity` says where it goes when
---- text came in exactly at it: `'left'` before the text, `'right'` after it. The text of `v` is gone,
---- so `pos` is checked by where it lands: one that was inside a char still is, and is an error; one
---- past the end of that text lands at the end of this one.
+--- text came in exactly at it: `'left'` before the text, `'right'` after it. The text of `v` is
+--- gone, so `pos` is checked by where it lands: one that was inside a char still is, and is an
+--- error; one past the end of that text lands at the end of this one.
 ---
 --- Errors: `buf:map: gravity is 'left' or 'right', not '...'`; `buf:map: a version of another
 --- buffer`; `buf:map: that version was forgotten`.
@@ -327,7 +327,7 @@ function buf:forget(v) end
 --- Takes in a whole new text through the edits that differ, made by nobody, so positions on text
 --- that didn't change stay on it. The edits come from a diff by lines, then by chars inside each
 --- changed block of up to 10,000 bytes, old and new together. This is how a reload keeps the
---- cursors in place.
+--- cursors in place. Bytes that aren't UTF-8 change nothing and answer the error as a third value.
 ---
 --- ```lua
 --- local new, stamp = coroutine.yield({ 'read', path, buffer = true })
@@ -459,8 +459,8 @@ function buf:right_inline(pos) end
 -- Between positions and screen columns, counting tabs and wide chars the way the terminal draws
 -- them.
 
---- The screen column of `pos` on its line, with tabs `tw` wide. A position inside a grapheme gives the
---- column where the grapheme starts. `buf:col_of(1, 4)` on `'\tab'` is 4.
+--- The screen column of `pos` on its line, with tabs `tw` wide. A position inside a grapheme gives
+--- the column where the grapheme starts. `buf:col_of(1, 4)` on `'\tab'` is 4.
 ---
 --- Errors: `tab width must be at least 1`.
 ---@param pos integer
@@ -535,8 +535,8 @@ function sel:set(ranges, primary) end
 ---@return gauchito.Namespace
 function gauchito.namespace() end
 
---- Who a set of marks belongs to, from `gauchito.namespace()`. Once nothing holds it, its marks go from
---- every buffer, since nobody can read them any more.
+--- Who a set of marks belongs to, from `gauchito.namespace()`. Once nothing holds it, its marks go
+--- from every buffer, since nobody can read them any more.
 ---@class gauchito.Namespace
 
 --- A mark to make. By default, `{ 'right', 'left' }`, it doesn't grow: text typed at either edge
@@ -558,9 +558,10 @@ function gauchito.namespace() end
 ---@field to integer
 ---@field data? any
 
---- Ranges that follow the text, each with data the host never looks at. All or none: a mark asked
---- the wrong way makes none. An emptied mark stays, with nothing between its ends, and one that
---- doesn't grow stays empty where its end is when text is typed into it.
+--- Makes a mark in `ns` for each entry of `marks` and answers their ids. A mark is a range that
+--- follows the text, with data the host never looks at. All or none: a mark asked the wrong way
+--- makes none. An emptied mark stays, with nothing between its ends, and one that doesn't grow
+--- stays empty where its end is when text is typed into it.
 ---
 --- Errors: `buf:mark: from N is past to M`; `buf:mark: unknown gravity ..., 'left' or 'right'`;
 --- `buf:mark: data holds itself`; `buf:mark: data is booleans, numbers, strings and tables of
@@ -575,8 +576,8 @@ function gauchito.namespace() end
 ---@return integer[] ids # in the order of `marks`
 function buf:mark(ns, marks) end
 
---- All or none: an id that isn't a live mark of `ns` is an error, since marks of a live namespace
---- only go when the config takes them out.
+--- Takes the marks with `ids` out of `ns`. All or none: an id that isn't a live mark of `ns` is an
+--- error, since marks of a live namespace only go when the config takes them out.
 ---
 --- Errors: `buf:unmark: N is not a mark of this namespace`.
 ---@param ns gauchito.Namespace
@@ -595,12 +596,12 @@ function buf:marks(ns, ids) end
 ---@param ns gauchito.Namespace
 function buf:clear(ns) end
 
---- The marks of `ns` in the window from `from` to `to`, sorted by `from`, then `to`. The window holds
---- its bytes and its positions, `to` too: a mark is in it when it shares a byte with it, and an empty
---- mark when it sits from `from` to `to`. So the window of line `n` is `buf:bol(n)` to
---- `buf:eol(n)`, which takes its line break and an empty mark at its end, and the whole text is 0 to
---- `buf:len()`. It is the one range that includes `to`: an empty mark at the end of the text has no
---- byte after it for a window to stop before.
+--- The marks of `ns` in the window from `from` to `to`, sorted by `from`, then `to`. The window
+--- holds its bytes and its positions, `to` too: a mark is in it when it shares a byte with it, and
+--- an empty mark when it sits from `from` to `to`. So the window of line `n` is `buf:bol(n)` to
+--- `buf:eol(n)`, which takes its line break and an empty mark at its end, and the whole text is 0
+--- to `buf:len()`. It is the one range that includes `to`: an empty mark at the end of the text has
+--- no byte after it for a window to stop before.
 ---@param ns gauchito.Namespace
 ---@param from integer
 ---@param to integer
@@ -635,10 +636,12 @@ local f = {}
 --- A color is one of:
 ---
 --- - a name: `black`, `red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, `gray`, `dark-gray`,
----   `light-red`, `light-green`, `light-yellow`, `light-blue`, `light-magenta`, `light-cyan`, `white`.
----   These are the 16 colors every terminal has, and what each looks like is up to the terminal's
----   theme. Case, spaces, `-` and `_` don't matter, `bright` means `light` and `grey` means `gray`.
---- - a number from 0 to 255, from the terminal's 256-color palette. 0 to 15 are the 16 of the names.
+---   `light-red`, `light-green`, `light-yellow`, `light-blue`, `light-magenta`, `light-cyan`,
+---   `white`. These are the 16 colors every terminal has, and what each looks like is up to the
+---   terminal's theme. Case, spaces, `-` and `_` don't matter, `bright` means `light` and `grey`
+---   means `gray`.
+--- - a number from 0 to 255, from the terminal's 256-color palette. 0 to 15 are the 16 of the
+---   names.
 --- - `#rrggbb`, an exact color, the same in every terminal that supports it.
 --- - `reset`, the terminal's own foreground or background.
 ---
@@ -842,7 +845,8 @@ function gauchito.channel() end
 ---
 --- Fails with:
 ---
---- - `changed on disk`: the file's stamp isn't `expected`. With `expected = false`, a file appeared.
+--- - `changed on disk`: the file's stamp isn't `expected`. With `expected = false`, a file
+---   appeared.
 --- - `read only`: this user can't write the file.
 --- - `no folder`: the folder doesn't exist, unless `parents = true`.
 --- - the system's message.
@@ -1092,7 +1096,8 @@ gauchito.stdio = nil
 --- word boundary. It runs on a worker over a copy of the text that costs a pointer, so the buffer
 --- can change meanwhile; the spans speak about the text as it was asked.
 ---
---- `from` and `to` default to the whole text. Fails with the regex's message when the pattern doesn't parse.
+--- `from` and `to` default to the whole text. Fails with the regex's message when the pattern
+--- doesn't parse.
 ---
 --- ```lua
 --- local spans = coroutine.yield({ 'search', buf, '(?i)hola', head })
@@ -1113,9 +1118,8 @@ gauchito.stdio = nil
 ---
 --- With `into`, the paths go to that channel as it finds them, in lists: the first as soon as there
 --- is one, then what was found since the last a moment later, and the request answers true when the
---- walk is over. A picker shows
---- what was found so far instead of waiting for a big folder. It stops early once the channel is
---- closed, or when its coroutine is cancelled.
+--- walk is over. A picker shows what was found so far instead of waiting for a big folder. It stops
+--- early once the channel is closed, or when its coroutine is cancelled.
 ---
 --- Fails with `missing`, `is not a folder`, or the system's message. An entry it can't read is left
 --- out.
@@ -1186,8 +1190,8 @@ function matcher:add(items) end
 --- Answers the best `n` items of `matcher` for `query`, best first, and how many match at all. The
 --- query is fzf's: words match in any order, `'exact`, `^prefix`, `suffix$`, `!not`, and smart
 --- case. An empty query keeps the items in order. Each hit is `{ index, positions }`: where the
---- item is in the list given to `gauchito.matcher`, and the byte where each matched grapheme
---- starts, from 0.
+--- item is in the matcher's list, counting what `matcher:add` put in, and the byte where each
+--- matched grapheme starts, from 0.
 ---
 --- ```lua
 --- local hits, total = coroutine.yield({ 'match', files, query, 50 })
@@ -1220,8 +1224,9 @@ gauchito.json.null = nil
 ---@return T
 function gauchito.json.array(t) end
 
---- A table with a list part encodes as an array, with only that list; any other as an object, `{}`
---- when empty. A function or any other value JSON has no form for is an error.
+--- Turns a Lua value into JSON text. A table with a list part encodes as an array, with only that
+--- list; any other as an object, `{}` when empty. A function or any other value JSON has no form
+--- for is an error.
 ---
 --- Errors: `json.encode: ...`.
 ---@param value any
