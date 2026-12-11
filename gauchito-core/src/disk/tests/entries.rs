@@ -95,15 +95,17 @@ fn locking_two_folders_waits_for_either_one() {
     fs::create_dir_all(dir.join("a")).unwrap();
     fs::create_dir_all(dir.join("b")).unwrap();
 
+    let (taken, is_taken) = std::sync::mpsc::channel();
     let first = std::thread::spawn(move || {
         crate::disk::locked(&held, || {
+            taken.send(()).unwrap();
             std::thread::sleep(std::time::Duration::from_millis(300));
 
             Ok(())
         })
     });
 
-    std::thread::sleep(std::time::Duration::from_millis(50));
+    is_taken.recv().unwrap();
 
     let start = std::time::Instant::now();
 
