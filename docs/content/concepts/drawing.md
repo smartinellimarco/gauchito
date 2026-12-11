@@ -39,14 +39,9 @@ Tabs, wide chars and invisible chars each take a different number of cells (see
 f:line(x, y, buf, n, col, tw, spans, at)
 ```
 
-| Argument | What |
-|---|---|
-| `x`, `y` | the cell where the line starts on screen |
-| `buf`, `n` | the buffer, and the number of the line |
-| `col` | the first column of the line to show, for scrolling sideways; 0 shows it from its start |
-| `tw` | the tab width |
-| `spans` | optional: parts to color, see [spans](#spans) |
-| `at` | optional: a position in the buffer |
+It draws line `n` of `buf` at the cell `x`, `y`, starting from column `col` of the line, which
+scrolls it sideways, with tabs `tw` wide. `spans` color parts of it (see [spans](#spans)) and `at`
+is a position to find on screen. The [reference](../../reference/drawing/#f-line) has each argument.
 
 When you pass `at`, `f:line` answers the screen `x` where that position landed, or `nil` if it isn't
 visible. That is how the cursor goes where the text really is:
@@ -77,22 +72,12 @@ A **style** is a table of how cells look:
 { fg = 'black', bg = '#ffcc00', bold = true }
 ```
 
-| Field | Value |
-|---|---|
-| `fg`, `bg` | the text color and the background color |
-| `bold`, `dim`, `italic`, `underline`, `reverse` | `true` to turn on, `false` to turn off |
+`fg` and `bg` are the text color and the background color, and `bold`, `dim`, `italic`, `underline`
+and `reverse` turn on with `true` and off with `false`.
 
-A color is one of:
-
-- a name: `'black'`, `'red'`, `'green'`, `'yellow'`, `'blue'`, `'magenta'`, `'cyan'`, `'gray'`,
-  `'dark-gray'`, `'light-red'`, `'light-green'`, `'light-yellow'`, `'light-blue'`,
-  `'light-magenta'`, `'light-cyan'`, `'white'`. These are the 16 colors every terminal has, and
-  what each one looks like is up to the terminal's theme. Case, spaces, `-` and `_` don't matter,
-  `bright` means `light` and `grey` means `gray`.
-- a number from 0 to 255, from the terminal's 256-color palette. 0 to 15 are the same 16 colors as
-  the names.
-- `'#rrggbb'`, an exact color that looks the same in every terminal that supports it.
-- `'reset'`, the terminal's own default foreground or background.
+A color is a name, one of the 16 every terminal has, whose look is up to the terminal's theme; a
+number from 0 to 255, from the terminal's palette; `'#rrggbb'`, an exact color; or `'reset'`, the
+terminal's own. The [reference](../../reference/drawing/#style) lists the names.
 
 Anything else raises an error. `gau` has no themes and no palette of its own: a theme is a table of
 styles in the config.

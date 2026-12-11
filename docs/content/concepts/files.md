@@ -45,13 +45,8 @@ one (see [Errors](@/concepts/errors.md#request-failures)).
 local stamp, err = coroutine.yield({ 'write', path, buf, expected = stamp })
 ```
 
-| Argument | What |
-|---|---|
-| `path` | where to write |
-| the text | a string, a buffer, or `{ buf, from, to }` for part of one |
-| `expected` | what you expect to find on disk, explained next |
-| `force` | `true` to write no matter what is there |
-| `parents` | `true` to create missing folders on the way |
+The text can be a string, a buffer, or `{ buf, from, to }` for part of one. The
+[reference](../../reference/files/#write-request) has every option.
 
 The danger when saving is overwriting changes someone else made to the file after you opened it.
 So every write says what it expects to find, and it refuses when the file isn't that:
@@ -169,12 +164,8 @@ lands in the middle of a save. Like a write, one that started finishes even if `
 
 `gauchito.dirs` holds the folders a config writes its own files to, all absolute:
 
-| Field | What |
-|---|---|
-| `home` | the user's home |
-| `config` | where `init.lua` is |
-| `state` | `$XDG_STATE_HOME/gauchito`, or `~/.local/state/gauchito`: logs, history, what should survive a restart |
-| `cache` | `$XDG_CACHE_HOME/gauchito`, or `~/.cache/gauchito`: what can be made again |
+`home`, `config`, `state` for what should survive a restart, and `cache` for what can be made again.
+The [reference](../../reference/runtime/#gauchito-dirs) says where each one is.
 
 `gau` makes none of them. Make the one you use before writing to it:
 

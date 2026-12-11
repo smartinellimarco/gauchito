@@ -56,9 +56,10 @@ gauchito.argv = {}
 ---@type string
 gauchito.cwd = nil
 
---- Where gau's files go, absolute. `config` holds `init.lua`; `state` and `cache` are
---- `$XDG_STATE_HOME/gauchito` and `$XDG_CACHE_HOME/gauchito`, or `~/.local/state/gauchito` and
---- `~/.cache/gauchito`. gau makes none of them: `mkdir` with `parents = true` before writing there.
+--- Where gau's files go, absolute. `home` is the user's home and `config` holds `init.lua`. `state`
+--- is for what should survive a restart, as logs and history, and `cache` for what can be made
+--- again: they are `$XDG_STATE_HOME/gauchito` and `$XDG_CACHE_HOME/gauchito`, or
+--- `~/.local/state/gauchito` and `~/.cache/gauchito`. gau makes none of them: `mkdir` with `parents = true` before writing there.
 ---@type { home: string, config: string, state: string, cache: string }
 gauchito.dirs = nil
 
@@ -627,10 +628,19 @@ function gauchito.frame() end
 ---@field h integer # height in cells
 local f = {}
 
---- How a cell is drawn. A color is a name (`red`, `light-blue`, `dark-gray`), `#rrggbb`, or an
---- index from 0 to 255, and `reset` is the terminal's own. A style patches what is already in the
---- cell: a modifier set to true adds it, false takes it off, and what is left out stays as drawn
---- before, so the order of drawing is the order of the layers.
+--- How a cell is drawn. A style patches what is already in the cell: a modifier set to true adds
+--- it, false takes it off, and what is left out stays as drawn before, so the order of drawing is
+--- the order of the layers.
+---
+--- A color is one of:
+---
+--- - a name: `black`, `red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, `gray`, `dark-gray`,
+---   `light-red`, `light-green`, `light-yellow`, `light-blue`, `light-magenta`, `light-cyan`, `white`.
+---   These are the 16 colors every terminal has, and what each looks like is up to the terminal's
+---   theme. Case, spaces, `-` and `_` don't matter, `bright` means `light` and `grey` means `gray`.
+--- - a number from 0 to 255, from the terminal's 256-color palette. 0 to 15 are the 16 of the names.
+--- - `#rrggbb`, an exact color, the same in every terminal that supports it.
+--- - `reset`, the terminal's own foreground or background.
 ---
 --- Errors, wherever a style is drawn: `fg: unknown color ...` (or `bg:`); `fg: a color index is 0
 --- to 255`.

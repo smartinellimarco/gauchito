@@ -27,14 +27,9 @@ work. On a `resize`, draw again.
 
 A key event says which key it was in `code`, and the character it typed, if any, in `ch`:
 
-| `code` | `ch` |
-|---|---|
-| `'char'` | the character, as typed: `'a'`, `'A'`, `'ñ'`, `'?'` |
-| `'space'` | `' '` |
-| `'enter'`, `'esc'`, `'backspace'`, `'del'`, `'ins'`, `'tab'` | `nil` |
-| `'left'`, `'right'`, `'up'`, `'down'`, `'home'`, `'end'`, `'pageup'`, `'pagedown'` | `nil` |
-| `'f1'` to `'f12'` | `nil` |
-| `'unknown'` | `nil` |
+A key that types a character has `code = 'char'` and the character in `ch`, as typed: `'a'`,
+`'A'`, `'ñ'`, `'?'`. Every other key is named by its `code`, `'enter'`, `'esc'`, `'left'`, `'f5'`,
+and has no `ch`. The [reference](../../reference/input/#key) lists every code.
 
 `ctrl`, `alt` and `shift` are booleans. A character already includes its shift, so shift-a arrives
 as `ch = 'A'` and `shift = true`:
@@ -84,13 +79,9 @@ The mouse is off when `gau` starts, so the terminal lets you select and copy tex
 no longer selects. `gauchito.mouse(false)` turns it off again, and `gau` turns it off when it quits.
 Many terminals still select while you hold a modifier key, usually shift.
 
-| Field | What |
-|---|---|
-| `action` | `'press'`, `'release'`, `'drag'`, `'move'` or `'scroll'` |
-| `button` | `'left'`, `'right'` or `'middle'`, with press, release and drag |
-| `direction` | `'up'`, `'down'`, `'left'` or `'right'`, with scroll |
-| `x`, `y` | the cell, from 0, counted from the top left of the terminal |
-| `ctrl`, `alt`, `shift` | the modifiers held |
+A mouse event says what happened in `action`, a press, a release, a drag, a move or a scroll, and
+where in `x` and `y`, the cell counted from the top left of the terminal. The
+[reference](../../reference/input/#mouse) has every field.
 
 Some terminals report every release and drag as the left button. Turning `x` and `y` into a
 position in the text is the config's job, since only it knows where it drew what (see

@@ -1775,7 +1775,7 @@
         "kind": "type",
         "name": "Style",
         "params": [],
-        "prose": "How a cell is drawn. A color is a name (`red`, `light-blue`, `dark-gray`), `#rrggbb`, or an\nindex from 0 to 255, and `reset` is the terminal's own. A style patches what is already in the\ncell: a modifier set to true adds it, false takes it off, and what is left out stays as drawn\nbefore, so the order of drawing is the order of the layers.\n\nErrors, wherever a style is drawn: `fg: unknown color ...` (or `bg:`); `fg: a color index is 0\nto 255`.\n",
+        "prose": "How a cell is drawn. A style patches what is already in the cell: a modifier set to true adds\nit, false takes it off, and what is left out stays as drawn before, so the order of drawing is\nthe order of the layers.\n\nA color is one of:\n\n- a name: `black`, `red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, `gray`, `dark-gray`,\n  `light-red`, `light-green`, `light-yellow`, `light-blue`, `light-magenta`, `light-cyan`, `white`.\n  These are the 16 colors every terminal has, and what each looks like is up to the terminal's\n  theme. Case, spaces, `-` and `_` don't matter, `bright` means `light` and `grey` means `gray`.\n- a number from 0 to 255, from the terminal's 256-color palette. 0 to 15 are the 16 of the names.\n- `#rrggbb`, an exact color, the same in every terminal that supports it.\n- `reset`, the terminal's own foreground or background.\n\nErrors, wherever a style is drawn: `fg: unknown color ...` (or `bg:`); `fg: a color index is 0\nto 255`.\n",
         "returns": [],
         "type": null
       },
@@ -4237,7 +4237,7 @@
         "kind": "value",
         "name": "gauchito.dirs",
         "params": [],
-        "prose": "Where gau's files go, absolute. `config` holds `init.lua`; `state` and `cache` are\n`$XDG_STATE_HOME/gauchito` and `$XDG_CACHE_HOME/gauchito`, or `~/.local/state/gauchito` and\n`~/.cache/gauchito`. gau makes none of them: `mkdir` with `parents = true` before writing there.\n",
+        "prose": "Where gau's files go, absolute. `home` is the user's home and `config` holds `init.lua`. `state`\nis for what should survive a restart, as logs and history, and `cache` for what can be made\nagain: they are `$XDG_STATE_HOME/gauchito` and `$XDG_CACHE_HOME/gauchito`, or\n`~/.local/state/gauchito` and `~/.cache/gauchito`. gau makes none of them: `mkdir` with `parents = true` before writing there.\n",
         "returns": [],
         "type": [
           {
