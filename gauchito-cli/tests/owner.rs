@@ -41,40 +41,35 @@ fn a_window_edits_saves_and_reloads_through_an_owner_in_another_process() {
     let notes = dir.join("notes.txt");
     let driver = r#"
         local gau, init, path = table.unpack(gauchito.argv)
-        local said = {}
-        local function wait(what)
-            local event = coroutine.yield({ 'input', only = 'owner' })
-            owner_said(event)
-            said[#said + 1] = event.what .. ':' .. tostring(event.err)
-            assert(event.what == what, event.what)
-        end
+        local dir = path:match('^(.*)/')
 
         connect(gau, '-c', init, '--owner')
-        buf = open_remote(path)
+        local doc
+        buf, doc = open_remote(path)
         sel = gauchito.selection(buf)
-        file.saved = buf.version
-        coroutine.yield(coroutine.create(listen))
         assert(buf:slice(0, buf:len()) == 'hola\n')
 
         buf:apply({ gauchito.splice(4, 4, ' mundo') })
         sync()
         buf:apply({ gauchito.splice(0, 0, '¡') })
-        save_remote()
-        wait('saved')
-        assert(buf.version == file.saved)
+        assert(save_remote(doc) == buf.version)
         local first = coroutine.yield({ 'read', path })
 
         coroutine.yield({ 'run', 'sh', '-c', 'printf "otra cosa\n" > "$0"', path })
         buf:apply({ gauchito.splice(0, 0, 'X') })
-        save_remote()
-        wait('saved')
-        assert(buf.version ~= file.saved)
+        local saved, why = save_remote(doc)
+        assert(not saved)
 
-        put(remote.owner, { kind = 'reload', doc = remote.doc })
-        wait('ops')
+        assert(not reload_remote(doc))
+        assert(coroutine.yield({ 'input', only = 'owner' }).doc == doc)
 
-        local out = table.concat({ first, buf:slice(0, buf:len()), table.concat(said, ' ') }, '|')
-        coroutine.yield({ 'send', gauchito.stdio, out })
+        local listed = ask({ 'walk', dir })
+        local renamed = ask({ 'rename', dir .. '/init.lua', dir .. '/moved.lua' })
+        local refused, no = ask({ 'run', 'true' })
+        local missing, gone = open_remote(dir)
+
+        local out = { first, buf:slice(0, buf:len()), why, table.concat(listed, ' '), tostring(renamed), no, gone }
+        coroutine.yield({ 'send', gauchito.stdio, table.concat(out, '|') })
     "#;
 
     std::fs::create_dir_all(&dir).unwrap();
@@ -93,7 +88,8 @@ fn a_window_edits_saves_and_reloads_through_an_owner_in_another_process() {
     assert_eq!(String::from_utf8_lossy(&out.stderr), "");
     assert_eq!(
         String::from_utf8_lossy(&out.stdout),
-        "¡hola mundo\n|otra cosa\n|saved:nil saved:changed on disk ops:nil"
+        "¡hola mundo\n|otra cosa\n|changed on disk|init.lua notes.txt|true|not allowed|is not a file"
     );
+    assert!(dir.join("moved.lua").exists());
     assert_eq!(std::fs::read_to_string(&notes).unwrap(), "otra cosa\n");
 }
