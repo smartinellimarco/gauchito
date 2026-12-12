@@ -1134,6 +1134,38 @@ function gauchito.channel() end
 ---@field [2] gauchito.Process # process
 ---@answer true done
 
+--- Starts listening on a unix socket at `path` and answers the listener. Each `recv` on it answers
+--- the next connection, which sends and reads as a spawned program does, and nil once the listener
+--- is closed. `close` stops listening and removes the socket's file, as dropping the listener does.
+---
+--- Something already at `path` answers nil and `exists`, also a socket whose listener died without
+--- closing it; a missing folder answers nil and `no folder`.
+---
+--- Errors: `recv: another coroutine is reading`.
+---
+--- ```lua
+--- local door = coroutine.yield({ 'listen', gauchito.dirs.state .. '/owner.sock' })
+--- local guest = coroutine.yield({ 'recv', door })
+--- local line = coroutine.yield({ 'recv', guest, upto = '\n' })
+--- ```
+---@class gauchito.ListenRequest
+---@field [1] "listen"
+---@field [2] string # path
+---@answer gauchito.Process listener
+
+--- Connects to the unix socket at `path` and answers the connection, to `send`, `recv` and `close`
+--- as a spawned program. No socket there answers nil and `missing`; a socket nobody listens on any
+--- more answers nil and `nobody listens`.
+---
+--- ```lua
+--- local owner = coroutine.yield({ 'connect', gauchito.dirs.state .. '/owner.sock' })
+--- coroutine.yield({ 'send', owner, 'hola\n' })
+--- ```
+---@class gauchito.ConnectRequest
+---@field [1] "connect"
+---@field [2] string # path
+---@answer gauchito.Process connection
+
 --- gau's own stdin and stdout, read and written as a spawned program is: `send` writes to stdout,
 --- `recv` reads stdin up to `upto` or `n` bytes, and `close` ends stdout: a pipe or a file reading
 --- it sees the end then, and later sends answer nil and `closed`.

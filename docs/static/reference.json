@@ -4101,6 +4101,80 @@
       },
       {
         "fields": [],
+        "id": "listen-request",
+        "kind": "request",
+        "name": "listen",
+        "params": [
+          {
+            "desc": "",
+            "name": "path",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          }
+        ],
+        "prose": "Starts listening on a unix socket at `path` and answers the listener. Each `recv` on it answers\nthe next connection, which sends and reads as a spawned program does, and nil once the listener\nis closed. `close` stops listening and removes the socket's file, as dropping the listener does.\n\nSomething already at `path` answers nil and `exists`, also a socket whose listener died without\nclosing it; a missing folder answers nil and `no folder`.\n\nErrors: `recv: another coroutine is reading`.\n\n```lua\nlocal door = coroutine.yield({ 'listen', gauchito.dirs.state .. '/owner.sock' })\nlocal guest = coroutine.yield({ 'recv', door })\nlocal line = coroutine.yield({ 'recv', guest, upto = '\\n' })\n```\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "listener",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../programs/#process",
+                "text": "Process"
+              },
+              {
+                "text": ""
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "connect-request",
+        "kind": "request",
+        "name": "connect",
+        "params": [
+          {
+            "desc": "",
+            "name": "path",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          }
+        ],
+        "prose": "Connects to the unix socket at `path` and answers the connection, to `send`, `recv` and `close`\nas a spawned program. No socket there answers nil and `missing`; a socket nobody listens on any\nmore answers nil and `nobody listens`.\n\n```lua\nlocal owner = coroutine.yield({ 'connect', gauchito.dirs.state .. '/owner.sock' })\ncoroutine.yield({ 'send', owner, 'hola\\n' })\n```\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "connection",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../programs/#process",
+                "text": "Process"
+              },
+              {
+                "text": ""
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
         "id": "gauchito-stdio",
         "kind": "value",
         "name": "gauchito.stdio",

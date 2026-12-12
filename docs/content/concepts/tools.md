@@ -61,6 +61,26 @@ what it reads. A cancelled `recv` keeps what it already read for the next one, a
 
 A spawned program is also killed when `gau` quits, or once nothing holds its handle.
 
+## Sockets
+
+Two `gau` on one machine talk through a unix socket, a file one of them listens on and the others
+connect to:
+
+```lua
+local door = coroutine.yield({ 'listen', gauchito.dirs.state .. '/owner.sock' })
+local guest = coroutine.yield({ 'recv', door })        -- the next one that connects
+
+local owner = coroutine.yield({ 'connect', gauchito.dirs.state .. '/owner.sock' })
+```
+
+A connection is read and written like a program: `send`, `recv` with `upto` or `n`, and `close`.
+When the other end closes or its `gau` quits, `recv` answers `nil`.
+
+`listen` answers `nil` and `'exists'` when something is already at the path, and `connect` answers
+`nil` and `'missing'` when nothing is. A `gau` that was killed leaves its socket's file behind:
+`connect` then answers `'nobody listens'`, and whoever wants to listen there removes the file
+first. [An owner and its windows](@/recipes/owner.md) uses both.
+
 ## Standard input and output
 
 `gauchito.stdio` is gau's own stdin and stdout, with the same `send`, `recv` and `close` as a

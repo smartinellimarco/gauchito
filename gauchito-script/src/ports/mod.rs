@@ -1,5 +1,6 @@
 mod channel;
 mod process;
+mod socket;
 mod stdio;
 mod stream;
 mod watch;
@@ -13,6 +14,7 @@ use crate::requests::Answer;
 
 pub(crate) use channel::Channel;
 pub(crate) use process::{environment, spawn};
+pub(crate) use socket::{connect, listen};
 pub(crate) use stdio::Stdio;
 pub(crate) use watch::watch;
 

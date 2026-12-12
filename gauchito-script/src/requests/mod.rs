@@ -107,6 +107,8 @@ impl ScriptRuntime {
             "close" => LuaPort::of(&request)?.close(self, co),
             "kill" => LuaPort::of(&request)?.kill(),
             "watch" => ports::watch(&request),
+            "listen" => ports::listen(&request),
+            "connect" => ports::connect(self, co, &request),
             "walk" => walk::ask(self, co, &request),
             "search" => search::ask(self, co, &request),
             "match" => r#match::ask(self, co, &request),

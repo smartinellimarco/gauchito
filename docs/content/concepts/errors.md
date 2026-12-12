@@ -34,6 +34,7 @@ path, since you already have it. The reference says which request answers which:
 | `'not ops'` | the bytes given to `buf:merge` aren't ops | a bug in the config or in the peer: show it |
 | `'out of order'` | the ops or the pin name bytes this buffer never merged | merge the ops they depend on first |
 | `'not a pin'` | the bytes given to `buf:place` aren't a pin | a bug in the config or in the peer: show it |
+| `'nobody listens'` | the socket's file is there but its listener is gone | remove the file and listen, or start whoever listens |
 | `'closed'` | the program's stdin or the channel was closed with `close` | a bug in the config: nothing more goes there |
 
 Any other message comes from the system, a program, or the regex parser, and is meant to be shown

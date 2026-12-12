@@ -11,6 +11,7 @@ mod r#match;
 mod read;
 mod run;
 mod search;
+mod socket;
 mod spawn;
 mod stat;
 mod suspend;
