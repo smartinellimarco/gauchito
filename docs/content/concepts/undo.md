@@ -60,14 +60,8 @@ entering insert mode. Grouping batches into steps, deciding whether history is a
 and where the cursor goes after an undo are config choices.
 [Undo history](@/recipes/undo-history.md) shows a linear one.
 
-## Forgetting
-
-`buf:forget(v)` says the batches up to version `v`, included, will never be undone. After that,
-`map` from `v` still works, but `undo` of `v` or of anything older raises an error. A history with
-a size limit calls it when it drops its oldest step.
-
 ## Mistakes
 
-Mixing versions of two buffers, using a version `forget` dropped, or asking for the version a buffer
-had before any edit are bugs in the config, and raise an error. The reference lists each
-message under [`buf:undo`](../../reference/buffers/#buf-undo).
+The text a buffer was made with is a batch like the rest, and the version the buffer starts at
+names it. Mixing versions of two buffers is a bug in the config, and raises the error listed under
+[`buf:undo`](../../reference/buffers/#buf-undo).

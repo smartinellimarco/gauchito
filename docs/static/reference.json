@@ -302,7 +302,7 @@
         "kind": "type",
         "name": "Version",
         "params": [],
-        "prose": "Opaque: compare it with `==` and nothing else. It changes once per batch that does something,\neach `apply`, `undo` or `replace`, and only then. It belongs to its buffer: another buffer's\nversion is an error wherever one is asked for.\n",
+        "prose": "Opaque: compare it with `==` and nothing else. It changes once per batch that does something,\neach `apply`, `undo` or `replace` and each op a `merge` takes in, and only then. It belongs to\nits buffer: another buffer's version is an error wherever one is asked for.\n",
         "returns": [],
         "type": null
       },
@@ -520,7 +520,7 @@
             ]
           }
         ],
-        "prose": "Takes the batches of `versions` out of the text as it is now, in one batch. Anything edited\nsince stays: what someone else typed inside these batches is kept, and what they deleted stays\ndeleted. Text these batches cut comes back with every selection and mark end it had. Any batch\ncan be undone, a reload's or another selection's too; the config chooses which.\n\nAn undo is a batch like any other, so a redo is the undo of the undo.\n\nErrors: `buf:undo: a version of another buffer`; `buf:undo: that version was forgotten`;\n`buf:undo: the version a buffer starts at has no batch`.\n\n```lua\nlocal v = buf:apply(splices)\nlocal undone = buf:undo({ v })\nbuf:undo({ undone })\n```\n",
+        "prose": "Takes the batches of `versions` out of the text as it is now, in one batch. Anything edited\nsince stays: what someone else typed inside these batches is kept, and what they deleted stays\ndeleted. Text these batches cut comes back with every selection and mark end it had. Any batch\ncan be undone, a reload's or another selection's too; the config chooses which.\n\nAn undo is a batch like any other, so a redo is the undo of the undo. The text a buffer was\nmade with is a batch too, named by the version the buffer starts at.\n\nErrors: `buf:undo: a version of another buffer`.\n\n```lua\nlocal v = buf:apply(splices)\nlocal undone = buf:undo({ v })\nbuf:undo({ undone })\n```\n",
         "returns": [
           {
             "desc": "nil when `versions` is empty",
@@ -598,7 +598,7 @@
             ]
           }
         ],
-        "prose": "Where `pos` at version `v` is now, moved by every batch since. `gravity` says where it goes when\ntext came in exactly at it: `'left'` before the text, `'right'` after it. The text of `v` is\ngone, so `pos` is checked by where it lands: one that was inside a char still is, and is an\nerror; one past the end of that text lands at the end of this one.\n\nErrors: `buf:map: gravity is 'left' or 'right', not '...'`; `buf:map: a version of another\nbuffer`; `buf:map: that version was forgotten`.\n\n```lua\nlocal v = buf.version\nbuf:apply({ gauchito.splice(0, 0, '¡') })\nbuf:map(10, v, 'right') -- 12\n```\n",
+        "prose": "Where `pos` at version `v` is now, moved by every batch since. `gravity` says where it goes when\ntext came in exactly at it: `'left'` before the text, `'right'` after it. The text of `v` is\ngone, so `pos` is checked by where it lands: one that was inside a char still is, and is an\nerror; one past the end of that text lands at the end of this one.\n\nErrors: `buf:map: gravity is 'left' or 'right', not '...'`; `buf:map: a version of another\nbuffer`.\n\n```lua\nlocal v = buf.version\nbuf:apply({ gauchito.splice(0, 0, '¡') })\nbuf:map(10, v, 'right') -- 12\n```\n",
         "returns": [
           {
             "desc": "",
@@ -610,33 +610,6 @@
             ]
           }
         ],
-        "type": null
-      },
-      {
-        "fields": [],
-        "id": "buf-forget",
-        "kind": "function",
-        "name": "buf:forget",
-        "params": [
-          {
-            "desc": "",
-            "name": "v",
-            "type": [
-              {
-                "text": ""
-              },
-              {
-                "href": "../buffers/#version",
-                "text": "Version"
-              },
-              {
-                "text": ""
-              }
-            ]
-          }
-        ],
-        "prose": "Says the batches up to `v`, included, will never be undone. `map` from `v` still works; `undo`\nof `v` or anything before it is an error from then on.\n\nErrors: `buf:forget: a version of another buffer`.\n",
-        "returns": [],
         "type": null
       },
       {
@@ -698,6 +671,193 @@
           },
           {
             "desc": "`not utf-8`, and nothing changes",
+            "name": "err",
+            "type": [
+              {
+                "text": "string?"
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "replicas",
+        "kind": "group",
+        "name": "Replicas",
+        "params": [],
+        "prose": "\nEvery batch is kept as an op, and ops travel as bytes. Two buffers that merged the same ops hold\nthe same text, whatever order each got them in. See [Replicas](../../concepts/replicas/).",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "buf-ops",
+        "kind": "function",
+        "name": "buf:ops",
+        "params": [
+          {
+            "desc": "",
+            "name": "since?",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../buffers/#version",
+                "text": "Version"
+              },
+              {
+                "text": ""
+              }
+            ]
+          }
+        ],
+        "prose": "Answers the ops of every batch after `since`, in the order this buffer got them, the ones it\nmerged from other buffers among them. Without `since` it answers every op from the first, the\ntext the buffer was made with included, which is all an empty buffer needs to become a replica\nof this one.\n\nThe ops are bytes in a Lua string, to send, store or join: the bytes of two calls put end to end\nare ops too. With nothing after `since` the string is empty.\n\nErrors: `buf:ops: a version of another buffer`.\n\n```lua\nlocal copy = gauchito.buffer()\ncopy:merge(buf:ops())\n```\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "ops",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "buf-merge",
+        "kind": "function",
+        "name": "buf:merge",
+        "params": [
+          {
+            "desc": "",
+            "name": "ops",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          }
+        ],
+        "prose": "Takes in the ops another buffer answered from `ops`, and answers what they changed in this\ntext. Ops this buffer already has are skipped, so the same bytes merged twice change nothing\nthe second time, and a buffer can be sent its own ops back.\n\nEach op is a batch of its own, with its own version, and `merge` answers the last one's. Text\nthat two buffers put in at one place, each before seeing the other's, lands in the same order\nin both. Text deleted in either is deleted in both. An undo travels as an op that names the\nbatches it takes out, so it takes out the same ones everywhere, and whatever anyone else did\nstays.\n\nAn op names the bytes it touched and the batches it undid. When `ops` name something this\nbuffer never merged, nothing changes and it answers `out of order`: merge the ops they depend\non first. Bytes that aren't ops answer `not ops`. It is all or nothing either way.\n\n```lua\nlocal sent = buf.version\nbuf:apply(splices)\nother:merge(buf:ops(sent))\n```\n",
+        "returns": [
+          {
+            "desc": "nil when every op was already here, or on an error",
+            "name": "version",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../buffers/#version",
+                "text": "Version"
+              },
+              {
+                "text": "?"
+              }
+            ]
+          },
+          {
+            "desc": "what changed, empty when nothing did, nil on an error",
+            "name": "edits",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../buffers/#edit",
+                "text": "Edit"
+              },
+              {
+                "text": "[]?"
+              }
+            ]
+          },
+          {
+            "desc": "`not ops` or `out of order`, and nothing changes",
+            "name": "err",
+            "type": [
+              {
+                "text": "string?"
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "buf-pin",
+        "kind": "function",
+        "name": "buf:pin",
+        "params": [
+          {
+            "desc": "",
+            "name": "pos",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "gravity",
+            "type": [
+              {
+                "text": "'left'|'right'"
+              }
+            ]
+          }
+        ],
+        "prose": "Answers `pos` as a pin: bytes that name the byte the position holds on to, the one before it\nfor `'left'` and the one after it for `'right'`. A pin means the same in every replica, so it is\nhow a position travels: a cursor to show in another window, or the range of a diagnostic.\n\nErrors: `buf:pin: gravity is 'left' or 'right', not '...'`.\n\n```lua\nlocal pin = buf:pin(sel.ranges[1].head, 'left')\nlocal there = other:place(pin)\n```\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "pin",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "buf-place",
+        "kind": "function",
+        "name": "buf:place",
+        "params": [
+          {
+            "desc": "",
+            "name": "pin",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          }
+        ],
+        "prose": "Where a pin made by [`buf:pin`](../buffers/#buf-pin), in this buffer or in a replica of it, is in this text now. It\nmoves as a position on the buffer does: a pin whose byte was deleted lands where that byte was.\n\nA pin on a byte this buffer never merged answers nil and `out of order`: merge the ops that\nput the byte in, then place it. Bytes that aren't a pin answer nil and `not a pin`.\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "pos",
+            "type": [
+              {
+                "text": "integer?"
+              }
+            ]
+          },
+          {
+            "desc": "`not a pin` or `out of order`",
             "name": "err",
             "type": [
               {

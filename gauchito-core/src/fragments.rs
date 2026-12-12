@@ -1,22 +1,22 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use ropey::Rope;
 
+use crate::ops::OpId;
 use crate::seq::{ItemId, Seq, Width};
 use crate::splice::{Gravity, Splice};
-
-#[derive(Debug, PartialEq, Eq)]
-pub enum Missing {
-    Start,
-    Forgotten,
-}
 
 type Insert = (u64, usize);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Char {
-    insert: Insert,
-    at: usize,
+    pub(crate) insert: Insert,
+    pub(crate) at: usize,
+}
+
+pub(crate) struct Cut {
+    pub(crate) after: Option<Char>,
+    pub(crate) removed: Vec<(Char, usize)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,9 +51,9 @@ pub(crate) struct Fragments {
     seq: Seq<Fragment>,
     by_char: BTreeMap<(Insert, usize), ItemId>,
     hidden: Rope,
-    undos: HashMap<u64, Vec<u64>>,
+    undos: BTreeMap<u64, Vec<u64>>,
+    undoers: HashMap<u64, Vec<u64>>,
     out: HashSet<u64>,
-    forgotten: u64,
 }
 
 impl Fragments {
@@ -62,9 +62,9 @@ impl Fragments {
             seq: Seq::new(),
             by_char: BTreeMap::new(),
             hidden: Rope::new(),
-            undos: HashMap::new(),
+            undos: BTreeMap::new(),
+            undoers: HashMap::new(),
             out: HashSet::new(),
-            forgotten: 0,
         };
 
         fragments.insert(0, (0, 0), len);
@@ -72,26 +72,97 @@ impl Fragments {
         fragments
     }
 
-    pub(crate) fn edit(&mut self, version: u64, cuts: &[(Splice, String)]) {
+    pub(crate) fn edit(&mut self, version: u64, cuts: &[(Splice, String)]) -> Vec<Cut> {
+        let mut made = Vec::new();
+
         for (i, (splice, removed)) in cuts.iter().enumerate() {
-            self.delete(splice.p(), splice.q(), version, removed);
-            self.insert(splice.p(), (version, i), splice.text().len());
+            let removed = self.delete(splice.p(), splice.q(), version, removed);
+            let after = self.insert(splice.p(), (version, i), splice.text().len());
+
+            made.push(Cut { after, removed });
+        }
+
+        made
+    }
+
+    pub(crate) fn receive(&mut self, version: u64, cuts: &[Cut], texts: &[String], ids: &[OpId]) {
+        for (i, cut) in cuts.iter().enumerate() {
+            for &(from, len) in &cut.removed {
+                self.strike(from, len, version);
+            }
+
+            self.integrate((version, i), cut.after, &texts[i], ids);
         }
     }
 
-    pub(crate) fn undo(&mut self, version: u64, versions: &[u64], text: &Rope) -> Result<Vec<Splice>, Missing> {
-        for &v in versions {
-            self.check(v)?;
+    pub(crate) fn undone(&mut self, version: u64, versions: Vec<u64>) -> Vec<u64> {
+        let mut pending = BTreeSet::new();
+        let mut flipped = Vec::new();
+
+        for &v in &versions {
+            self.undoers.entry(v).or_default().push(version);
+            pending.insert(v);
         }
 
-        self.undos.insert(version, versions.to_vec());
-        self.out = self.taken_out(version);
+        self.undos.insert(version, versions);
 
-        Ok(self.refresh(text))
+        while let Some(v) = pending.pop_last() {
+            let out = self.undoers[&v].iter().any(|undo| !self.out.contains(undo));
+
+            if out == self.out.contains(&v) {
+                continue;
+            }
+
+            if out {
+                self.out.insert(v);
+            } else {
+                self.out.remove(&v);
+            }
+
+            flipped.push(v);
+
+            if let Some(targets) = self.undos.get(&v) {
+                pending.extend(targets);
+            }
+        }
+
+        flipped
     }
 
-    pub(crate) fn forget(&mut self, v: u64) {
-        self.forgotten = self.forgotten.max(v);
+    pub(crate) fn byte(&self, insert: Insert, at: usize, text: &Rope) -> u8 {
+        let id = self.holder(Char { insert, at }).expect("a named char is in a fragment");
+        let f = self.seq.get(id);
+        let offset = self.seq.offset(id);
+
+        if f.visible {
+            return text.byte(offset[0] + at - f.start);
+        }
+
+        self.hidden.byte(offset[1] + at - f.start)
+    }
+
+    pub(crate) fn len_of(&self, insert: Insert) -> usize {
+        match self.by_char.range(..=(insert, usize::MAX)).next_back() {
+            Some((&(found, start), &id)) if found == insert => start + self.seq.get(id).len,
+            _ => 0,
+        }
+    }
+
+    pub(crate) fn text_of(&self, insert: Insert, text: &Rope) -> String {
+        let mut out = String::new();
+
+        for &id in self.by_char.range((insert, 0)..=(insert, usize::MAX)).map(|(_, id)| id) {
+            let f = self.seq.get(id);
+            let at = self.seq.offset(id);
+
+            if f.visible {
+                out.push_str(&text.slice(at[0]..at[0] + f.len).to_string());
+            } else {
+                out.push_str(&self.hidden.slice(at[1]..at[1] + f.len).to_string());
+            }
+        }
+
+        out
     }
 
     pub(crate) fn anchor(&self, pos: usize, gravity: Gravity) -> Anchor {
@@ -112,15 +183,11 @@ impl Fragments {
         }
     }
 
-    pub(crate) fn map(&self, pos: usize, v: u64, gravity: Gravity) -> Result<usize, Missing> {
-        if v < self.forgotten {
-            return Err(Missing::Forgotten);
-        }
-
+    pub(crate) fn map(&self, pos: usize, v: u64, gravity: Gravity) -> usize {
         let out = self.taken_out(v);
         let anchor = self.anchor_then(pos, gravity, |f| shown_at(f, v, &out));
 
-        Ok(self.place(anchor))
+        self.place(anchor)
     }
 
     pub(crate) fn key(&self, anchor: Anchor) -> (usize, usize, bool) {
@@ -159,27 +226,12 @@ impl Fragments {
         self.seq.offset(id)[0]
     }
 
-    fn check(&self, v: u64) -> Result<(), Missing> {
-        if v == 0 {
-            return Err(Missing::Start);
-        }
-
-        if v <= self.forgotten {
-            return Err(Missing::Forgotten);
-        }
-
-        Ok(())
-    }
-
     fn taken_out(&self, upto: u64) -> HashSet<u64> {
-        let mut undos: Vec<u64> = self.undos.keys().copied().filter(|&u| u <= upto).collect();
         let mut out = HashSet::new();
 
-        undos.sort();
-
-        for undo in undos.into_iter().rev() {
-            if !out.contains(&undo) {
-                out.extend(&self.undos[&undo]);
+        for (undo, versions) in self.undos.range(..=upto).rev() {
+            if !out.contains(undo) {
+                out.extend(versions);
             }
         }
 
@@ -202,9 +254,11 @@ impl Fragments {
         self.seq.get(id).holds(c).then_some(id)
     }
 
-    fn delete(&mut self, p: usize, q: usize, version: u64, removed: &str) {
+    fn delete(&mut self, p: usize, q: usize, version: u64, removed: &str) -> Vec<(Char, usize)> {
+        let mut runs = Vec::new();
+
         if p == q {
-            return;
+            return runs;
         }
 
         let mut at_id = self.seek(p);
@@ -219,22 +273,96 @@ impl Fragments {
 
                 self.hide(id, &removed[at..at + len]);
                 self.seq.update(id, |f| f.deletes.push(version));
+                runs.push((self.char(id, 0), len));
                 at += len;
             }
 
             at_id = self.seq.next(id);
         }
+
+        runs
     }
 
-    fn insert(&mut self, p: usize, insert: Insert, len: usize) {
+    fn insert(&mut self, p: usize, insert: Insert, len: usize) -> Option<Char> {
         if len == 0 {
-            return;
+            return None;
         }
 
         let at = self.seek(p);
+        let after = match self.seq.before(at) {
+            Some(id) => Some(self.char(id, self.seq.get(id).len - 1)),
+            None => None,
+        };
         let id = self.seq.insert_before(at, Fragment { insert, start: 0, len, deletes: Vec::new(), visible: true });
 
         self.by_char.insert((insert, 0), id);
+
+        after
+    }
+
+    fn strike(&mut self, from: Char, len: usize, version: u64) {
+        let end = from.at + len;
+        let mut at = from.at;
+
+        while at < end {
+            let id = self.starting(Char { insert: from.insert, at });
+
+            if self.seq.get(id).len > end - at {
+                self.split(id, end - at);
+            }
+
+            self.seq.update(id, |f| f.deletes.push(version));
+            at += self.seq.get(id).len;
+        }
+    }
+
+    fn integrate(&mut self, insert: Insert, after: Option<Char>, text: &str, ids: &[OpId]) {
+        if text.is_empty() {
+            return;
+        }
+
+        let rank = |insert: Insert| (ids[insert.0 as usize], insert.1);
+        let mut at = match after {
+            Some(c) => self.past(c),
+            None => self.seq.first(),
+        };
+
+        while let Some(id) = at {
+            if rank(self.seq.get(id).insert) < rank(insert) {
+                break;
+            }
+
+            at = self.seq.next(id);
+        }
+
+        let fragment = Fragment { insert, start: 0, len: text.len(), deletes: Vec::new(), visible: false };
+        let id = self.seq.insert_before(at, fragment);
+
+        self.by_char.insert((insert, 0), id);
+        self.hidden.insert(self.seq.offset(id)[1], text);
+    }
+
+    fn starting(&mut self, c: Char) -> ItemId {
+        let id = self.holder(c).expect("a named char is in a fragment");
+        let k = c.at - self.seq.get(id).start;
+
+        if k == 0 {
+            return id;
+        }
+
+        self.split(id, k)
+    }
+
+    fn past(&mut self, c: Char) -> Option<ItemId> {
+        let id = self.holder(c).expect("a named char is in a fragment");
+        let f = self.seq.get(id);
+        let k = c.at - f.start + 1;
+
+        if k < f.len {
+            return Some(self.split(id, k));
+        }
+
+        self.seq.next(id)
     }
 
     fn seek(&mut self, pos: usize) -> Option<ItemId> {
@@ -283,21 +411,30 @@ impl Fragments {
         text
     }
 
-    fn refresh(&mut self, text: &Rope) -> Vec<Splice> {
-        let mut changes: Vec<(usize, usize, String)> = Vec::new();
-        let mut old = 0;
+    pub(crate) fn refresh(&mut self, runs: &[(Char, usize)], text: &Rope) -> Vec<Splice> {
+        let mut ids = Vec::new();
 
-        for id in self.seq.ids() {
+        for &(from, len) in runs {
+            for (_, &id) in self.by_char.range((from.insert, from.at)..(from.insert, from.at + len)) {
+                ids.push(id);
+            }
+        }
+
+        ids.sort_by_cached_key(|&id| self.seq.offset(id)[2]);
+        ids.dedup();
+
+        let mut changes: Vec<(usize, usize, String)> = Vec::new();
+        let mut grown: isize = 0;
+
+        for id in ids {
             let f = self.seq.get(id);
             let (visible, len, shows) = (f.visible, f.len, self.shows(f));
 
             if visible == shows {
-                if visible {
-                    old += len;
-                }
-
                 continue;
             }
+
+            let old = self.seq.offset(id)[0].strict_sub_signed(grown);
 
             if changes.last().is_none_or(|c| c.1 != old) {
                 changes.push((old, old, String::new()));
@@ -306,11 +443,12 @@ impl Fragments {
             if visible {
                 self.hide(id, &text.slice(old..old + len).to_string());
                 changes.last_mut().expect("just pushed or touching").1 += len;
-                old += len;
+                grown -= len as isize;
             } else {
                 let shown = self.show(id);
 
                 changes.last_mut().expect("just pushed or touching").2.push_str(&shown);
+                grown += len as isize;
             }
         }
 

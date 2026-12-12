@@ -166,6 +166,44 @@ impl<T: Width> Seq<T> {
         None
     }
 
+    pub(crate) fn first(&self) -> Option<ItemId> {
+        let mut node = self.root;
+
+        while let Kind::Inner(children) = &self.nodes[node].kind {
+            node = children[0];
+        }
+
+        self.leaf_items(node).first().copied()
+    }
+
+    pub(crate) fn before(&self, at: Option<ItemId>) -> Option<ItemId> {
+        let Some(at) = at else {
+            return self.leaf_items(self.last_leaf()).last().copied();
+        };
+
+        let leaf = self.leaf_of[at];
+        let i = self.slot(at);
+
+        if i > 0 {
+            return Some(self.leaf_items(leaf)[i - 1]);
+        }
+
+        let mut node = leaf;
+
+        while let Some(parent) = self.nodes[node].parent {
+            let children = self.children(parent);
+            let k = children.iter().position(|&c| c == node).expect("a child is in its parent");
+
+            if k > 0 {
+                return Some(self.last_item(children[k - 1]));
+            }
+
+            node = parent;
+        }
+
+        None
+    }
+
     pub(crate) fn ids(&self) -> Vec<ItemId> {
         let mut out = Vec::new();
 
@@ -293,6 +331,13 @@ impl<T: Width> Seq<T> {
         match &self.nodes[node].kind {
             Kind::Leaf(items) => items[0],
             Kind::Inner(children) => self.first_item(children[0]),
+        }
+    }
+
+    fn last_item(&self, node: NodeId) -> ItemId {
+        match &self.nodes[node].kind {
+            Kind::Leaf(items) => items[items.len() - 1],
+            Kind::Inner(children) => self.last_item(children[children.len() - 1]),
         }
     }
 

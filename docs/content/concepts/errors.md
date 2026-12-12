@@ -1,6 +1,6 @@
 +++
 title = "Errors"
-weight = 13
+weight = 14
 +++
 
 Errors come in three kinds.
@@ -31,6 +31,9 @@ path, since you already have it. The reference says which request answers which:
 | `'no folder'` | the folder it goes in doesn't exist | ask again with `parents = true` |
 | `'exists'` | something is already at the new path | ask for another name, or remove it first |
 | `'inside itself'` | a folder would go into itself | show it |
+| `'not ops'` | the bytes given to `buf:merge` aren't ops | a bug in the config or in the peer: show it |
+| `'out of order'` | the ops or the pin name bytes this buffer never merged | merge the ops they depend on first |
+| `'not a pin'` | the bytes given to `buf:place` aren't a pin | a bug in the config or in the peer: show it |
 | `'closed'` | the program's stdin or the channel was closed with `close` | a bug in the config: nothing more goes there |
 
 Any other message comes from the system, a program, or the regex parser, and is meant to be shown

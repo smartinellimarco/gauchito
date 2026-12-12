@@ -327,20 +327,19 @@ fn a_version_of_another_buffer_is_refused() {
 }
 
 #[test]
-fn forget_drops_the_log_up_to_a_version() {
+fn the_text_a_buffer_starts_with_is_a_batch_and_a_gravity_is_left_or_right() {
     let (rt, _keys) = runtime(vec![]);
-    let e = error(
+    let text = eval::<String>(
         &rt,
         r#"
-            buf = gauchito.buffer('hola')
-            local v = buf:apply({ gauchito.splice(0, 0, 'x') })
-            buf:forget(v)
-            buf:undo({ v })
+            local b = gauchito.buffer('hola')
+            local start = b.version
+            b:apply({ gauchito.splice(4, 4, '!') })
+            b:undo({ start })
+            return b:slice(0, b:len())
             "#,
     );
-    assert!(e.contains("buf:undo: that version was forgotten"), "{e}");
-    let e = error(&rt, "local b = gauchito.buffer('hola'); b:undo({ b.version })");
-    assert!(e.contains("buf:undo: the version a buffer starts at has no batch"), "{e}");
+    assert_eq!(text, "!");
     let e = error(&rt, "local b = gauchito.buffer('hola'); b:map(0, b.version, 'up')");
     assert!(e.contains("buf:map: gravity is 'left' or 'right', not 'up'"), "{e}");
 }
@@ -526,4 +525,90 @@ fn apply_undo_and_replace_answer_their_version_and_edits_and_nothing_changed_is_
     );
 
     assert_eq!(seen, "true 1::2 5:e:7|true 1:Z:1 4:XY:5|false|false|nil nil not utf-8");
+}
+
+#[test]
+fn two_replicas_that_swap_their_ops_hold_the_same_text() {
+    let (rt, _keys) = runtime(vec![]);
+    let seen = eval::<String>(
+        &rt,
+        r#"
+            local a = gauchito.buffer('hola mundo')
+            local b = gauchito.buffer()
+            b:merge(a:ops())
+            local sent_a, sent_b = a.version, b.version
+            local sel = gauchito.selection(b)
+            sel:set({ { anchor = 5, head = 5 } })
+
+            a:apply({ gauchito.splice(0, 4, 'chau') })
+            local mine = b:apply({ gauchito.splice(10, 10, '!') })
+            local v, edits = b:merge(a:ops(sent_a))
+            a:merge(b:ops(sent_b))
+            b:undo({ mine })
+            a:merge(b:ops(sent_b))
+
+            return table.concat({
+                a:slice(0, a:len()), b:slice(0, b:len()),
+                tostring(v == b.version), #edits, edits[1].from, edits[1].removed, edits[1].new_to,
+                sel.ranges[1].head, #a:ops(a.version),
+            }, '|')
+            "#,
+    );
+    assert_eq!(seen, "chau mundo|chau mundo|false|1|0|hola|4|5|0");
+}
+
+#[test]
+fn a_merge_of_what_is_not_ops_or_comes_out_of_order_answers_why_and_changes_nothing() {
+    let (rt, _keys) = runtime(vec![]);
+    let seen = eval::<String>(
+        &rt,
+        r#"
+            local a = gauchito.buffer('abc')
+            local b = gauchito.buffer('abc')
+            local start = a.version
+            a:apply({ gauchito.splice(3, 3, 'd') })
+
+            local v1, e1, why1 = b:merge(a:ops(start))
+            local v2, e2, why2 = b:merge('\255\255')
+            local v3, e3, why3 = a:merge(a:ops())
+
+            return table.concat({
+                tostring(v1), tostring(e1), why1, tostring(v2), tostring(e2), why2,
+                tostring(v3), #e3, tostring(why3), b:slice(0, b:len()),
+            }, '|')
+            "#,
+    );
+    assert_eq!(seen, "nil|nil|out of order|nil|nil|not ops|nil|0|nil|abc");
+    assert!(
+        error(&rt, "gauchito.buffer():ops(gauchito.buffer().version)").contains("buf:ops: a version of another buffer")
+    );
+}
+
+#[test]
+fn a_pin_travels_to_a_replica_and_lands_on_the_same_text() {
+    let (rt, _keys) = runtime(vec![]);
+    let seen = eval::<String>(
+        &rt,
+        r#"
+            local a = gauchito.buffer('año nuevo')
+            local b = gauchito.buffer()
+            b:merge(a:ops())
+            local sent = a.version
+            b:apply({ gauchito.splice(0, 0, '¡') })
+            a:apply({ gauchito.splice(10, 10, '!') })
+
+            local word, tail = a:pin(5, 'right'), a:pin(11, 'left')
+            local early, why = b:place(tail)
+            b:merge(a:ops(sent))
+            local nothing, what = b:place('\9')
+
+            return table.concat({
+                b:place(word), tostring(early), why, b:place(tail), tostring(nothing), what,
+                b:place(a:pin(0, 'left')), b:place(a:pin(11, 'right')), b:len(),
+            }, '|')
+            "#,
+    );
+    assert_eq!(seen, "7|nil|out of order|13|nil|not a pin|0|13|13");
+    assert!(error(&rt, "gauchito.buffer('año'):pin(2, 'left')").contains("position 2 is not a char boundary"));
+    assert!(error(&rt, "gauchito.buffer():pin(0, 'up')").contains("buf:pin: gravity is 'left' or 'right', not 'up'"));
 }

@@ -58,6 +58,38 @@ fn a_key_stays_cheap_with_a_long_history() {
 
 #[test]
 #[ignore]
+fn a_merged_key_stays_cheap_with_a_long_history() {
+    let mut there = file(10_000);
+    let mut here = Buffer::new();
+
+    for i in 0..20_000 {
+        let at = (i * 7919) % there.text().len();
+
+        there.apply(&[Splice::new(at, at + 3, "xy".into())]);
+    }
+
+    here.merge(&there.ops(None)).unwrap();
+
+    let mut keys = Vec::new();
+
+    for i in 0..1_000 {
+        let at = (i * 104_729) % there.text().len();
+        let since = there.version();
+
+        there.apply(&[Splice::new(at, at, "y".into())]);
+        keys.push(there.ops(Some(since)));
+    }
+
+    let took = each(1_000, |i| {
+        here.merge(&keys[i]).unwrap();
+    });
+
+    assert_eq!(here.text(), there.text());
+    report("a merged key after 20k edits", took, Duration::from_micros(50));
+}
+
+#[test]
+#[ignore]
 fn a_thousand_cursors_type_together() {
     let mut buf = file(10_000);
     let mut sel = Selection::new(&mut buf, 0);
@@ -121,13 +153,13 @@ fn undo_and_map_stay_cheap_with_a_long_history() {
     }
 
     let took = each(100, |i| {
-        buf.undo(&[versions[versions.len() - 1 - i]]).unwrap();
+        buf.undo(&[versions[versions.len() - 1 - i]]);
     });
 
-    report("an undo after 20k edits", took, Duration::from_millis(5));
+    report("an undo after 20k edits", took, Duration::from_micros(50));
 
     let took = each(100, |i| {
-        buf.map(i * 1_000, first, Gravity::Left).unwrap();
+        buf.map(i * 1_000, first, Gravity::Left);
     });
 
     report("a map across 20k edits", took, Duration::from_millis(5));

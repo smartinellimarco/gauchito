@@ -1,0 +1,411 @@
+use crate::buffer::{Buffer, Refused};
+use crate::marks::{MarkId, Namespace, Spec};
+use crate::splice::{Gravity, Splice};
+
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self, n: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+
+        (self.0 % n as u64) as usize
+    }
+}
+
+struct Replica {
+    buf: Buffer,
+    _ns: Namespace,
+    pins: Vec<MarkId>,
+    mine: Vec<u64>,
+    sent: Vec<Vec<u8>>,
+    got: Vec<usize>,
+    at: u64,
+}
+
+fn text(buf: &Buffer) -> String {
+    buf.text().to_string()
+}
+
+fn copy_of(source: &Buffer) -> Buffer {
+    let mut buf = Buffer::new();
+
+    buf.merge(&source.ops(None)).unwrap();
+
+    buf
+}
+
+fn replica(source: &Buffer, peers: usize) -> Replica {
+    let mut buf = copy_of(source);
+    let ns = Namespace::new();
+    let mut specs = Vec::new();
+
+    for at in 0..=buf.text().len() {
+        specs.push(Spec { from: at, to: at, gravity: (Gravity::Left, Gravity::Left), data: None });
+        specs.push(Spec { from: at, to: at, gravity: (Gravity::Right, Gravity::Right), data: None });
+    }
+
+    let pins = buf.mark(&ns, specs);
+    let at = buf.version();
+
+    Replica { buf, _ns: ns, pins, mine: Vec::new(), sent: Vec::new(), got: vec![0; peers], at }
+}
+
+fn batch(rng: &mut Rng, len: usize, ch: char) -> Vec<Splice> {
+    let mut cuts: Vec<usize> = (0..2 * (1 + rng.next(3))).map(|_| rng.next(len + 1)).collect();
+    let mut out = Vec::new();
+
+    cuts.sort();
+
+    for c in cuts.chunks(2) {
+        let q = if rng.next(2) == 0 { c[0] } else { c[1].min(c[0] + 6) };
+
+        out.push(Splice::new(c[0], q, ch.to_string().repeat(rng.next(4))));
+    }
+
+    out
+}
+
+fn act(rng: &mut Rng, r: &mut Replica, ch: char) {
+    if rng.next(4) == 0 && !r.mine.is_empty() {
+        let v = r.mine[rng.next(r.mine.len())];
+
+        if let Some((undone, _)) = r.buf.undo(&[v]) {
+            r.mine.push(undone);
+        }
+
+        return;
+    }
+
+    if let Some((v, _)) = r.buf.apply(&batch(rng, r.buf.text().len(), ch)) {
+        r.mine.push(v);
+    }
+}
+
+fn publish(r: &mut Replica) {
+    if r.buf.version() == r.at {
+        return;
+    }
+
+    r.sent.push(r.buf.ops(Some(r.at)));
+    r.at = r.buf.version();
+}
+
+fn deliver(replicas: &mut [Replica], to: usize, from: usize) -> bool {
+    let next = replicas[to].got[from];
+
+    if to == from || next == replicas[from].sent.len() {
+        return false;
+    }
+
+    let ops = replicas[from].sent[next].clone();
+
+    if replicas[to].buf.merge(&ops) == Err(Refused::OutOfOrder) {
+        return false;
+    }
+
+    replicas[to].got[from] += 1;
+    replicas[to].at = replicas[to].buf.version();
+
+    true
+}
+
+fn places(r: &Replica) -> Vec<usize> {
+    r.pins.iter().map(|&pin| r.buf.ends(pin).0).collect()
+}
+
+#[test]
+fn replicas_that_merge_the_same_ops_in_any_order_agree() {
+    for seed in 1..60 {
+        let mut rng = Rng(0x9e3779b97f4a7c15 ^ seed);
+        let source = Buffer::from_rope("b".repeat(40).as_str().into());
+        let mut replicas: Vec<Replica> = (0..3).map(|_| replica(&source, 3)).collect();
+        let letters = ['x', 'y', 'z'];
+
+        for _ in 0..120 {
+            let who = rng.next(3);
+
+            match rng.next(3) {
+                0 => {
+                    act(&mut rng, &mut replicas[who], letters[who]);
+                    publish(&mut replicas[who]);
+                }
+                _ => {
+                    deliver(&mut replicas, who, rng.next(3));
+                }
+            }
+        }
+
+        let mut moved = true;
+
+        while moved {
+            moved = false;
+
+            for to in 0..3 {
+                for from in 0..3 {
+                    moved |= deliver(&mut replicas, to, from);
+                }
+            }
+        }
+
+        for r in &replicas[1..] {
+            assert_eq!(text(&r.buf), text(&replicas[0].buf), "seed {seed}");
+            assert_eq!(places(r), places(&replicas[0]), "seed {seed}");
+        }
+    }
+}
+
+#[test]
+fn a_replica_made_late_from_all_the_ops_agrees() {
+    for seed in 1..30 {
+        let mut rng = Rng(0x2545f4914f6cdd1d ^ seed);
+        let source = Buffer::from_rope("b".repeat(40).as_str().into());
+        let mut replicas: Vec<Replica> = (0..2).map(|_| replica(&source, 2)).collect();
+
+        for _ in 0..80 {
+            let who = rng.next(2);
+
+            act(&mut rng, &mut replicas[who], ['x', 'y'][who]);
+            publish(&mut replicas[who]);
+
+            if rng.next(3) == 0 {
+                deliver(&mut replicas, who, 1 - who);
+            }
+        }
+
+        while deliver(&mut replicas, 0, 1) || deliver(&mut replicas, 1, 0) {}
+
+        let late = copy_of(&replicas[1].buf);
+
+        assert_eq!(text(&late), text(&replicas[0].buf), "seed {seed}");
+        assert_eq!(late.ops(Some(0)), replicas[1].buf.ops(None), "seed {seed}");
+    }
+}
+
+#[test]
+fn an_undo_of_mine_after_a_merge_takes_out_only_mine() {
+    for seed in 1..40 {
+        let mut rng = Rng(0x7a3c1f5e9b2d4c68 ^ seed);
+        let base = "b".repeat(60);
+        let source = Buffer::from_rope(base.as_str().into());
+        let mut replicas: Vec<Replica> = (0..2).map(|_| replica(&source, 2)).collect();
+        let mut typed = 0;
+
+        for _ in 0..40 {
+            let len = replicas[0].buf.text().len();
+
+            if let Some((v, _)) = replicas[0].buf.apply(&batch(&mut rng, len, 'm')) {
+                replicas[0].mine.push(v);
+            }
+
+            let len = replicas[1].buf.text().len();
+            let theirs: Vec<Splice> =
+                batch(&mut rng, len, 'o').into_iter().map(|s| Splice::new(s.p(), s.p(), s.text().into())).collect();
+
+            typed += theirs.iter().map(|s| s.text().len()).sum::<usize>();
+            replicas[1].buf.apply(&theirs);
+
+            for r in replicas.iter_mut() {
+                publish(r);
+            }
+
+            if rng.next(2) == 0 {
+                deliver(&mut replicas, rng.next(2), rng.next(2));
+            }
+        }
+
+        let mine = replicas[0].mine.clone();
+
+        replicas[0].buf.undo(&mine);
+        publish(&mut replicas[0]);
+
+        while deliver(&mut replicas, 0, 1) || deliver(&mut replicas, 1, 0) {}
+
+        for r in &replicas {
+            let text = text(&r.buf);
+
+            assert!(!text.contains('m'), "seed {seed}: {text}");
+            assert_eq!(text.matches('o').count(), typed, "seed {seed}");
+            assert_eq!(text.replace('o', ""), base, "seed {seed}");
+        }
+    }
+}
+
+#[test]
+fn two_inserts_at_one_place_land_in_the_same_order_everywhere() {
+    let source = Buffer::from_rope("ab".into());
+    let mut left = copy_of(&source);
+    let mut right = copy_of(&source);
+    let from_left = left.version();
+    let from_right = right.version();
+
+    left.apply(&[Splice::new(1, 1, "LL".into())]);
+    right.apply(&[Splice::new(1, 1, "RR".into())]);
+
+    let lefts = left.ops(Some(from_left));
+    let rights = right.ops(Some(from_right));
+
+    left.merge(&rights).unwrap();
+    right.merge(&lefts).unwrap();
+
+    assert_eq!(text(&left), text(&right));
+    assert!(text(&left) == "aLLRRb" || text(&left) == "aRRLLb");
+}
+
+#[test]
+fn a_merge_answers_the_edits_it_made_to_the_text() {
+    let mut source = Buffer::from_rope("hola mundo".into());
+    let mut copy = copy_of(&source);
+    let since = source.version();
+
+    source.apply(&[Splice::new(0, 4, "chau".into()), Splice::new(10, 10, "!".into())]);
+
+    let (_, edits) = copy.merge(&source.ops(Some(since))).unwrap().unwrap();
+    let mut mirror = String::from("hola mundo");
+
+    for e in &edits {
+        mirror.replace_range(e.from..e.from + e.removed.len(), &text(&copy)[e.from..e.new_to]);
+    }
+
+    assert_eq!(text(&copy), "chau mundo!");
+    assert_eq!(mirror, "chau mundo!");
+}
+
+#[test]
+fn ops_merged_twice_change_nothing_the_second_time() {
+    let mut source = Buffer::from_rope("abc".into());
+    let mut copy = copy_of(&source);
+
+    source.apply(&[Splice::new(3, 3, "d".into())]);
+
+    assert!(copy.merge(&source.ops(None)).unwrap().is_some());
+
+    let version = copy.version();
+
+    assert_eq!(copy.merge(&source.ops(None)), Ok(None));
+    assert_eq!(copy.version(), version);
+    assert_eq!(text(&copy), "abcd");
+}
+
+#[test]
+fn ops_that_name_what_was_never_merged_are_out_of_order_and_change_nothing() {
+    let mut source = Buffer::from_rope("abc".into());
+    let mut copy = copy_of(&source);
+
+    source.apply(&[Splice::new(3, 3, "d".into())]);
+
+    let skipped = source.version();
+    let (v, _) = source.apply(&[Splice::new(4, 4, "e".into())]).unwrap();
+    let typed = source.ops(Some(skipped));
+
+    source.undo(&[v]);
+
+    assert_eq!(copy.merge(&typed), Err(Refused::OutOfOrder));
+    assert_eq!(copy.merge(&source.ops(Some(v))), Err(Refused::OutOfOrder));
+    assert_eq!(text(&copy), "abc");
+    assert_eq!(Buffer::new().merge(&typed), Err(Refused::OutOfOrder));
+}
+
+#[test]
+fn bytes_that_are_not_ops_change_nothing() {
+    let mut source = Buffer::from_rope("abc".into());
+    let mut copy = copy_of(&source);
+    let since = source.version();
+
+    source.apply(&[Splice::new(0, 3, "x".into())]);
+
+    let ops = source.ops(Some(since));
+
+    assert_eq!(copy.merge(&ops[..ops.len() - 1]), Err(Refused::Malformed));
+    assert_eq!(copy.merge(b"\xff\xff"), Err(Refused::Malformed));
+    assert_eq!(text(&copy), "abc");
+}
+
+#[test]
+fn two_buffers_made_from_the_same_text_are_two_documents() {
+    let mut one = Buffer::from_rope("abc".into());
+    let mut other = Buffer::from_rope("abc".into());
+    let since = one.version();
+
+    one.apply(&[Splice::new(3, 3, "d".into())]);
+
+    assert_eq!(other.merge(&one.ops(Some(since))), Err(Refused::OutOfOrder));
+
+    other.merge(&one.ops(None)).unwrap();
+    one.merge(&other.ops(None)).unwrap();
+
+    assert_eq!(text(&one), text(&other));
+    assert_eq!(text(&one).len(), 7);
+}
+
+#[test]
+fn ops_that_cut_inside_a_char_are_refused() {
+    let source = Buffer::from_rope("año".into());
+    let mut copy = copy_of(&source);
+    let mut inside = copy_of(&source);
+    let since = inside.version();
+
+    inside.apply(&[Splice::new(3, 3, "x".into())]);
+
+    let ops = inside.ops(Some(since));
+    let at = ops.iter().rposition(|&byte| byte == 2).unwrap();
+    let mut bent = ops.clone();
+
+    bent[at] = 1;
+
+    assert_eq!(copy.merge(&bent), Err(Refused::Malformed));
+    assert!(copy.merge(&ops).unwrap().is_some());
+    assert_eq!(text(&copy), "añxo");
+}
+
+#[test]
+fn a_pin_made_in_one_replica_lands_on_the_same_byte_in_another() {
+    for seed in 1..40 {
+        let mut rng = Rng(0x51a3c9e17b2d4f06 ^ seed);
+        let source = Buffer::from_rope("abcdefghijklmnopqrstuvwxyz".into());
+        let mut replicas: Vec<Replica> = (0..2).map(|_| replica(&source, 2)).collect();
+
+        for _ in 0..30 {
+            let who = rng.next(2);
+
+            act(&mut rng, &mut replicas[who], ['X', 'Y'][who]);
+            publish(&mut replicas[who]);
+        }
+
+        let len = replicas[0].buf.text().len();
+        let at = rng.next(len + 1);
+        let left = replicas[0].buf.pin(at, Gravity::Left);
+        let right = replicas[0].buf.pin(at, Gravity::Right);
+
+        assert_eq!(replicas[0].buf.place(&left), Ok(at), "seed {seed}");
+        assert_eq!(replicas[0].buf.place(&right), Ok(at), "seed {seed}");
+
+        while deliver(&mut replicas, 0, 1) || deliver(&mut replicas, 1, 0) {}
+
+        for pin in [&left, &right] {
+            assert_eq!(replicas[1].buf.place(pin), replicas[0].buf.place(pin), "seed {seed}");
+        }
+    }
+}
+
+#[test]
+fn a_pin_on_what_was_never_merged_or_that_is_not_one_is_refused() {
+    let mut source = Buffer::from_rope("año".into());
+    let copy = copy_of(&source);
+
+    source.apply(&[Splice::new(4, 4, "!".into())]);
+
+    assert_eq!(copy.place(&source.pin(5, Gravity::Left)), Err(Refused::OutOfOrder));
+    assert_eq!(copy.place(&source.pin(4, Gravity::Left)), Ok(4));
+    assert_eq!(copy.place(&source.pin(0, Gravity::Left)), Ok(0));
+    assert_eq!(copy.place(&source.pin(4, Gravity::Right)), Err(Refused::OutOfOrder));
+    assert_eq!(copy.place(b""), Err(Refused::Malformed));
+    assert_eq!(copy.place(b"\x09"), Err(Refused::Malformed));
+
+    let mut bent = source.pin(1, Gravity::Right);
+    let last = bent.len() - 1;
+
+    bent[last] = 2;
+    assert_eq!(copy.place(&bent), Err(Refused::Malformed));
+}

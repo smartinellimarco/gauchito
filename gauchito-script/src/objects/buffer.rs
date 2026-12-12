@@ -9,7 +9,7 @@ use gauchito_core::movement::{
     CharClass, LINES, char_class, last_navigable_line, line_of, move_first_non_whitespace, move_left, move_left_inline,
     move_line_end, move_right, move_right_inline, move_to_line,
 };
-use gauchito_core::{Buffer, BufferId, Edit, Gravity, Indent, is_batch, style};
+use gauchito_core::{Buffer, BufferId, Edit, Gravity, Indent, Refused, is_batch, style};
 use gauchito_ui::{Line, layout};
 
 use super::{LuaNamespace, LuaSplice, LuaVersion, Text, known};
@@ -87,6 +87,14 @@ impl LuaBuffer {
         }
 
         Ok(t)
+    }
+
+    fn gravity(name: &str, who: &str) -> LuaResult<Gravity> {
+        match name {
+            "left" => Ok(Gravity::Left),
+            "right" => Ok(Gravity::Right),
+            _ => Err(LuaError::runtime(format!("{who}: gravity is 'left' or 'right', not '{name}'"))),
+        }
     }
 
     fn read_gravity(ends: Option<LuaTable>) -> LuaResult<(Gravity, Gravity)> {
@@ -415,10 +423,7 @@ impl LuaUserData for LuaBuffer {
                 numbers.push(LuaVersion::number(&buf, version, "buf:undo")?);
             }
 
-            let undone = match buf.undo(&numbers) {
-                Ok(undone) => undone,
-                Err(e) => return Err(LuaVersion::missing(e, "buf:undo")),
-            };
+            let undone = buf.undo(&numbers);
 
             changed(lua, buf.id, undone)
         });
@@ -426,27 +431,47 @@ impl LuaUserData for LuaBuffer {
         methods.add_method("map", |_, this, (pos, version, gravity): (usize, LuaUserDataRef<LuaVersion>, String)| {
             let buf = this.0.borrow();
             let since = LuaVersion::number(&buf, &version, "buf:map")?;
-            let gravity = match gravity.as_str() {
-                "left" => Gravity::Left,
-                "right" => Gravity::Right,
-                _ => {
-                    return Err(LuaError::runtime(format!("buf:map: gravity is 'left' or 'right', not '{gravity}'")));
-                }
+            let gravity = LuaBuffer::gravity(&gravity, "buf:map")?;
+
+            LuaBuffer::boundary(&buf, buf.map(pos, since, gravity))
+        });
+
+        methods.add_method("ops", |lua, this, since: Option<LuaUserDataRef<LuaVersion>>| {
+            let buf = this.0.borrow();
+            let since = match &since {
+                Some(version) => Some(LuaVersion::number(&buf, version, "buf:ops")?),
+                None => None,
             };
 
-            match buf.map(pos, since, gravity) {
-                Ok(now) => LuaBuffer::boundary(&buf, now),
-                Err(e) => Err(LuaVersion::missing(e, "buf:map")),
+            lua.create_string(buf.ops(since))
+        });
+
+        methods.add_method("merge", |lua, this, ops: LuaString| {
+            let mut buf = this.0.borrow_mut();
+
+            match buf.merge(&ops.as_bytes()) {
+                Ok(done) => changed(lua, buf.id, done),
+                Err(Refused::Malformed) => (LuaNil, LuaNil, "not ops").into_lua_multi(lua),
+                Err(Refused::OutOfOrder) => (LuaNil, LuaNil, "out of order").into_lua_multi(lua),
             }
         });
 
-        methods.add_method("forget", |_, this, version: LuaUserDataRef<LuaVersion>| {
-            let mut buf = this.0.borrow_mut();
-            let up_to = LuaVersion::number(&buf, &version, "buf:forget")?;
+        methods.add_method("pin", |lua, this, (pos, gravity): (usize, String)| {
+            let buf = this.0.borrow();
+            let gravity = LuaBuffer::gravity(&gravity, "buf:pin")?;
+            let pos = LuaBuffer::boundary(&buf, pos)?;
 
-            buf.forget(up_to);
+            lua.create_string(buf.pin(pos, gravity))
+        });
 
-            Ok(())
+        methods.add_method("place", |lua, this, pin: LuaString| {
+            let buf = this.0.borrow();
+
+            match buf.place(&pin.as_bytes()) {
+                Ok(pos) => pos.into_lua_multi(lua),
+                Err(Refused::Malformed) => (LuaNil, "not a pin").into_lua_multi(lua),
+                Err(Refused::OutOfOrder) => (LuaNil, "out of order").into_lua_multi(lua),
+            }
         });
 
         methods.add_method("replace", |lua, this, source: LuaValue| {

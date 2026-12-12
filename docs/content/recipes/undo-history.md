@@ -47,5 +47,4 @@ with them after an undo. Since an undo leaves later edits alone (see
 [Later edits](@/concepts/undo.md#later-edits)), this history keeps working after a reload or
 another user's edit.
 
-A history with a size limit drops its oldest step and calls [`buf:forget`](../../reference/buffers/#buf-forget) with the last version of
-that step, so nothing tries to undo it again.
+A history with a size limit drops its oldest step, and nothing undoes it again.

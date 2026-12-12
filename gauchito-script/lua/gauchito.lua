@@ -224,8 +224,8 @@ function gauchito.buffer(bytes) end
 local buf = {}
 
 --- Opaque: compare it with `==` and nothing else. It changes once per batch that does something,
---- each `apply`, `undo` or `replace`, and only then. It belongs to its buffer: another buffer's
---- version is an error wherever one is asked for.
+--- each `apply`, `undo` or `replace` and each op a `merge` takes in, and only then. It belongs to
+--- its buffer: another buffer's version is an error wherever one is asked for.
 ---@class gauchito.Version
 
 --- Text a request consumes: a string as given, or a buffer's text, whole or from `from` to `to`. A
@@ -283,10 +283,10 @@ function buf:apply(splices) end
 --- deleted. Text these batches cut comes back with every selection and mark end it had. Any batch
 --- can be undone, a reload's or another selection's too; the config chooses which.
 ---
---- An undo is a batch like any other, so a redo is the undo of the undo.
+--- An undo is a batch like any other, so a redo is the undo of the undo. The text a buffer was
+--- made with is a batch too, named by the version the buffer starts at.
 ---
---- Errors: `buf:undo: a version of another buffer`; `buf:undo: that version was forgotten`;
---- `buf:undo: the version a buffer starts at has no batch`.
+--- Errors: `buf:undo: a version of another buffer`.
 ---
 --- ```lua
 --- local v = buf:apply(splices)
@@ -304,7 +304,7 @@ function buf:undo(versions) end
 --- error; one past the end of that text lands at the end of this one.
 ---
 --- Errors: `buf:map: gravity is 'left' or 'right', not '...'`; `buf:map: a version of another
---- buffer`; `buf:map: that version was forgotten`.
+--- buffer`.
 ---
 --- ```lua
 --- local v = buf.version
@@ -316,13 +316,6 @@ function buf:undo(versions) end
 ---@param gravity 'left'|'right'
 ---@return integer
 function buf:map(pos, v, gravity) end
-
---- Says the batches up to `v`, included, will never be undone. `map` from `v` still works; `undo`
---- of `v` or anything before it is an error from then on.
----
---- Errors: `buf:forget: a version of another buffer`.
----@param v gauchito.Version
-function buf:forget(v) end
 
 --- Takes in a whole new text through the edits that differ, made by nobody, so positions on text
 --- that didn't change stay on it. The edits come from a diff by lines, then by chars inside each
@@ -338,6 +331,79 @@ function buf:forget(v) end
 ---@return gauchito.Edit[]? edits # what changed, empty when nothing did, nil on an error
 ---@return string? err # `not utf-8`, and nothing changes
 function buf:replace(bytes) end
+
+-- ## Replicas
+--
+-- Every batch is kept as an op, and ops travel as bytes. Two buffers that merged the same ops hold
+-- the same text, whatever order each got them in. See [Replicas](../../concepts/replicas/).
+
+--- Answers the ops of every batch after `since`, in the order this buffer got them, the ones it
+--- merged from other buffers among them. Without `since` it answers every op from the first, the
+--- text the buffer was made with included, which is all an empty buffer needs to become a replica
+--- of this one.
+---
+--- The ops are bytes in a Lua string, to send, store or join: the bytes of two calls put end to end
+--- are ops too. With nothing after `since` the string is empty.
+---
+--- Errors: `buf:ops: a version of another buffer`.
+---
+--- ```lua
+--- local copy = gauchito.buffer()
+--- copy:merge(buf:ops())
+--- ```
+---@param since? gauchito.Version
+---@return string ops
+function buf:ops(since) end
+
+--- Takes in the ops another buffer answered from `ops`, and answers what they changed in this
+--- text. Ops this buffer already has are skipped, so the same bytes merged twice change nothing
+--- the second time, and a buffer can be sent its own ops back.
+---
+--- Each op is a batch of its own, with its own version, and `merge` answers the last one's. Text
+--- that two buffers put in at one place, each before seeing the other's, lands in the same order
+--- in both. Text deleted in either is deleted in both. An undo travels as an op that names the
+--- batches it takes out, so it takes out the same ones everywhere, and whatever anyone else did
+--- stays.
+---
+--- An op names the bytes it touched and the batches it undid. When `ops` name something this
+--- buffer never merged, nothing changes and it answers `out of order`: merge the ops they depend
+--- on first. Bytes that aren't ops answer `not ops`. It is all or nothing either way.
+---
+--- ```lua
+--- local sent = buf.version
+--- buf:apply(splices)
+--- other:merge(buf:ops(sent))
+--- ```
+---@param ops string
+---@return gauchito.Version? version # nil when every op was already here, or on an error
+---@return gauchito.Edit[]? edits # what changed, empty when nothing did, nil on an error
+---@return string? err # `not ops` or `out of order`, and nothing changes
+function buf:merge(ops) end
+
+--- Answers `pos` as a pin: bytes that name the byte the position holds on to, the one before it
+--- for `'left'` and the one after it for `'right'`. A pin means the same in every replica, so it is
+--- how a position travels: a cursor to show in another window, or the range of a diagnostic.
+---
+--- Errors: `buf:pin: gravity is 'left' or 'right', not '...'`.
+---
+--- ```lua
+--- local pin = buf:pin(sel.ranges[1].head, 'left')
+--- local there = other:place(pin)
+--- ```
+---@param pos integer
+---@param gravity 'left'|'right'
+---@return string pin
+function buf:pin(pos, gravity) end
+
+--- Where a pin made by `buf:pin`, in this buffer or in a replica of it, is in this text now. It
+--- moves as a position on the buffer does: a pin whose byte was deleted lands where that byte was.
+---
+--- A pin on a byte this buffer never merged answers nil and `out of order`: merge the ops that
+--- put the byte in, then place it. Bytes that aren't a pin answer nil and `not a pin`.
+---@param pin string
+---@return integer? pos
+---@return string? err # `not a pin` or `out of order`
+function buf:place(pin) end
 
 -- ## Reading
 --

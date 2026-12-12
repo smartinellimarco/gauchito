@@ -4,8 +4,6 @@ use crate::buffer::Buffer;
 use crate::marks::{MarkId, Namespace, Spec};
 use crate::splice::{Edit, Gravity, Splice};
 
-use super::Missing;
-
 struct Rng(u64);
 
 impl Rng {
@@ -42,7 +40,7 @@ fn pin(buf: &mut Buffer, ns: &Namespace, at: usize, gravity: Gravity) -> MarkId 
 }
 
 fn undo(buf: &mut Buffer, versions: &[u64]) -> Option<u64> {
-    buf.undo(versions).unwrap().map(|(v, _)| v)
+    buf.undo(versions).map(|(v, _)| v)
 }
 
 #[test]
@@ -157,7 +155,7 @@ fn a_pin_let_go_stays_out() {
     let v = buf.apply(&[Splice::new(5, 10, String::new())]).unwrap().0;
 
     buf.unmark(&ns, &[gone]).unwrap();
-    buf.undo(&[v]).unwrap();
+    buf.undo(&[v]);
     assert_eq!(buf.text().to_string(), "hola mundo");
     assert_eq!(buf.ends(kept).0, 7);
     assert!(buf.marks(&ns, &[gone]).is_err());
@@ -171,7 +169,7 @@ fn an_undo_of_another_buffer_s_edit_through_a_reload_holds() {
     let v = buf.apply(&[Splice::new(4, 8, String::new())]).unwrap().0;
 
     buf.replace(b"cero\nuno\n").unwrap();
-    buf.undo(&[v]).unwrap();
+    buf.undo(&[v]);
     assert_eq!(buf.text().to_string(), "cero\nuno\ndos\n");
     assert_eq!(buf.ends(mark).0, 10);
 }
@@ -183,23 +181,22 @@ fn map_follows_the_batches_after_a_version() {
 
     buf.apply(&[Splice::new(0, 0, "ay ".into())]);
     buf.apply(&[Splice::new(2, 2, "!".into())]);
-    assert_eq!(buf.map(5, v, Gravity::Left), Ok(9));
-    assert_eq!(buf.map(0, v, Gravity::Left), Ok(0));
-    assert_eq!(buf.map(0, v, Gravity::Right), Ok(4));
+    assert_eq!(buf.map(5, v, Gravity::Left), 9);
+    assert_eq!(buf.map(0, v, Gravity::Left), 0);
+    assert_eq!(buf.map(0, v, Gravity::Right), 4);
 }
 
 #[test]
-fn forget_drops_the_log_up_to_a_version() {
+fn the_text_a_buffer_starts_with_is_a_batch_an_undo_takes_out() {
     let mut buf = Buffer::from_rope("hola".into());
-    let a = buf.apply(&[Splice::new(0, 0, "a".into())]).unwrap().0;
-    let b = buf.apply(&[Splice::new(0, 0, "b".into())]).unwrap().0;
 
-    buf.forget(a);
-    assert_eq!(buf.undo(&[a]).unwrap_err(), Missing::Forgotten);
-    assert_eq!(buf.map(0, 0, Gravity::Left), Err(Missing::Forgotten));
-    assert_eq!(buf.map(0, a, Gravity::Right), Ok(1));
-    assert!(buf.undo(&[b]).is_ok());
-    assert_eq!(buf.undo(&[0]).unwrap_err(), Missing::Start);
+    buf.apply(&[Splice::new(2, 2, "X".into())]);
+
+    let (undone, _) = buf.undo(&[0]).unwrap();
+
+    assert_eq!(buf.text().to_string(), "X");
+    buf.undo(&[undone]);
+    assert_eq!(buf.text().to_string(), "hoXla");
 }
 
 #[test]
@@ -211,8 +208,8 @@ fn an_empty_batch_has_no_version_and_an_undo_of_nothing_is_empty() {
     let v = buf.apply(&[Splice::new(0, 4, String::new())]).unwrap().0;
 
     buf.apply(&[Splice::new(0, 0, "x".into())]);
-    assert_eq!(buf.undo(&[]), Ok(None));
-    assert!(buf.undo(&[v]).is_ok());
+    assert_eq!(buf.undo(&[]), None);
+    assert!(buf.undo(&[v]).is_some());
 }
 
 #[test]
@@ -355,7 +352,7 @@ fn the_edits_of_an_apply_an_undo_or_a_reload_take_the_old_text_to_the_new_one() 
         let old = buf.text().to_string();
 
         let done = match rng.next(4) {
-            0 if !versions.is_empty() => buf.undo(&[versions[rng.next(versions.len())]]).unwrap(),
+            0 if !versions.is_empty() => buf.undo(&[versions[rng.next(versions.len())]]),
             1 => {
                 let mut new = old.clone();
 

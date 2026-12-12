@@ -1,6 +1,6 @@
 use mlua::prelude::*;
 
-use gauchito_core::{Buffer, BufferId, Missing};
+use gauchito_core::{Buffer, BufferId};
 
 pub(crate) struct LuaVersion {
     pub(crate) buf: BufferId,
@@ -14,13 +14,6 @@ impl LuaVersion {
         }
 
         Ok(version.n)
-    }
-
-    pub(crate) fn missing(e: Missing, name: &str) -> LuaError {
-        match e {
-            Missing::Start => LuaError::runtime(format!("{name}: the version a buffer starts at has no batch")),
-            Missing::Forgotten => LuaError::runtime(format!("{name}: that version was forgotten")),
-        }
     }
 }
 

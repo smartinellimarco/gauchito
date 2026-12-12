@@ -56,12 +56,15 @@ fn the_tree_agrees_with_a_list() {
         for (k, &(id, w)) in list.iter().enumerate() {
             assert_eq!(seq.offset(id), at, "offset after step {step}");
             assert_eq!(seq.next(id), list.get(k + 1).map(|&(id, _)| id), "next after step {step}");
+            assert_eq!(seq.before(Some(id)), k.checked_sub(1).map(|k| list[k].0), "before after step {step}");
             at[0] += w[0];
             at[1] += w[1];
             at[2] += w[2];
         }
 
         assert_eq!(seq.width(), at, "width after step {step}");
+        assert_eq!(seq.first(), ids.first().copied(), "first after step {step}");
+        assert_eq!(seq.before(None), ids.last().copied(), "last after step {step}");
 
         let pos = next(at[0] + 1);
         let mut before = 0;

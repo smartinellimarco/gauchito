@@ -6,6 +6,7 @@ pub mod fuzzy;
 pub mod grapheme;
 pub mod marks;
 pub mod movement;
+mod ops;
 pub mod paths;
 pub mod search;
 pub mod selection;
@@ -13,9 +14,9 @@ mod seq;
 pub mod splice;
 mod stab;
 pub mod style;
+mod wire;
 
-pub use buffer::{Buffer, BufferId, is_batch, text_from_utf8};
-pub use fragments::Missing;
+pub use buffer::{Buffer, BufferId, Refused, is_batch, text_from_utf8};
 pub use selection::{Selection, Span};
 pub use splice::{Edit, Gravity, Splice};
 pub use style::Indent;
@@ -23,3 +24,7 @@ pub use style::Indent;
 #[cfg(test)]
 #[path = "tests/perf.rs"]
 mod perf;
+
+#[cfg(test)]
+#[path = "tests/replicas.rs"]
+mod replicas;

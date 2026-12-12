@@ -1,0 +1,153 @@
++++
+title = "Replicas"
+weight = 8
++++
+
+## Ops
+
+A buffer keeps every batch it applied as an **op**: the text it put in, the bytes it took out, or
+the batches it undid. An op speaks about bytes by name, never by position, so it means the same in
+a buffer whose text has moved on.
+
+Two buffers that hold the same ops hold the same text. Each one is a **replica** of the other. They
+can live in one `gau` or in two, on one machine or two: ops are bytes, and how they travel is the
+config's.
+
+## Making a replica
+
+`buf:ops()` answers every op of a buffer, the text it was made with included. An empty buffer that
+merges them is a replica:
+
+```lua,check
+local a = gauchito.buffer('hola')
+local b = gauchito.buffer()
+
+b:merge(a:ops())
+assert(b:slice(0, b:len()) == 'hola')
+```
+
+Two buffers made from the same text are two different texts that happen to read alike. Only
+merging makes a replica.
+
+## Keeping replicas in step
+
+`buf:ops(since)` answers the ops after a [version](@/concepts/edits.md#versions). Keep the version
+you last sent from, and send what came after it:
+
+```lua,check
+local a = gauchito.buffer('hola mundo')
+local b = gauchito.buffer()
+b:merge(a:ops())
+local sent_a, sent_b = a.version, b.version
+
+a:apply({ gauchito.splice(0, 4, 'chau') })     -- each edits without waiting for the other
+b:apply({ gauchito.splice(10, 10, '!') })
+
+local from_a, from_b = a:ops(sent_a), b:ops(sent_b)
+b:merge(from_a)
+a:merge(from_b)
+
+assert(a:slice(0, a:len()) == 'chau mundo!')
+assert(b:slice(0, b:len()) == 'chau mundo!')
+```
+
+`buf:merge` answers a version and the [edits](@/concepts/edits.md#what-changed) it made to the
+text, as `apply` does, so whatever follows the text follows a merge the same way. Every cursor and
+mark moves with it.
+
+The ops after `since` include the ones merged from others. A buffer that gets its own ops back
+skips them, and merging the same bytes twice changes nothing, so sending too much is safe.
+
+## What merging decides
+
+Each replica edits its own text at once and hears of the others later, so two of them can change
+the same place before either knows. Merging gives every replica the same answer:
+
+- text put in at one place by two replicas lands in the same order in all of them
+- a byte deleted in one is deleted in all, also when two deleted it
+- text typed inside a range that another replica deleted stays
+
+```lua,check
+local a = gauchito.buffer('ab')
+local b = gauchito.buffer()
+b:merge(a:ops())
+local sent_a, sent_b = a.version, b.version
+
+a:apply({ gauchito.splice(1, 1, 'XX') })
+b:apply({ gauchito.splice(1, 1, 'YY') })
+
+local from_a, from_b = a:ops(sent_a), b:ops(sent_b)
+b:merge(from_a)
+a:merge(from_b)
+
+assert(a:slice(0, a:len()) == b:slice(0, b:len()))
+```
+
+## Undo across replicas
+
+An [undo](@/concepts/undo.md) is an op that names the batches it takes out. It takes out the same
+batches in every replica and leaves what anyone else did:
+
+```lua,check
+local a = gauchito.buffer('hola')
+local b = gauchito.buffer()
+b:merge(a:ops())
+local sent_a, sent_b = a.version, b.version
+
+local mine = a:apply({ gauchito.splice(4, 4, ' mundo') })
+b:apply({ gauchito.splice(0, 0, '¡') })
+a:merge(b:ops(sent_b))
+
+a:undo({ mine })
+b:merge(a:ops(sent_a))
+
+assert(a:slice(0, a:len()) == '¡hola')
+assert(b:slice(0, b:len()) == '¡hola')
+```
+
+A version belongs to its buffer, so each replica undoes with the versions its own `apply` answered.
+
+## Order
+
+An op names bytes that earlier ops put in, so it can only be merged where those are. The ops of one
+buffer, sent in order to a replica that has everything that buffer had, always merge. That holds
+between two replicas, and among many when all of them talk through one.
+
+When ops name something the buffer never merged, `merge` changes nothing and answers `nil`, `nil`
+and `'out of order'`. Merge the ops they depend on, then these.
+
+## Positions across replicas
+
+A position is a number of bytes from the start, and two replicas that haven't caught up with each
+other count differently. So a position travels as a **pin**: bytes that name the byte it holds on
+to. `buf:pin(pos, gravity)` makes one and `buf:place(pin)` answers where it is, in any replica:
+
+```lua,check
+local a = gauchito.buffer('hola mundo')
+local b = gauchito.buffer()
+b:merge(a:ops())
+
+b:apply({ gauchito.splice(0, 0, '>> ') })      -- b is ahead, and a doesn't know yet
+
+local pin = a:pin(5, 'right')                  -- before 'mundo', as a counts
+assert(b:place(pin) == 8)                      -- before 'mundo', as b counts
+```
+
+That is how one window shows another's cursor, and how the ranges a language server answered in
+one replica are marked in another: send the pin, place it, and make a
+[mark](@/concepts/marks.md) there, which follows the text from then on.
+
+A pin can name a byte the other side hasn't merged yet. Then `place` answers `nil` and
+`'out of order'`. Sending the ops before the pins that speak about them, on the same stream, keeps
+that from happening.
+
+## Text from outside
+
+`buf:replace` takes in a new text as a batch of its own, so two replicas that each reload the same
+file put its changes in twice. Let one replica read the file and `replace`, and the others get the
+change as ops.
+
+## What stays in each replica
+
+Selections, marks, namespaces and versions belong to one buffer and never travel. Only the text
+does, and the pins the config sends.

@@ -1,6 +1,6 @@
 +++
 title = "Tools"
-weight = 12
+weight = 13
 +++
 
 `gau` has requests for the slow jobs an editor needs: running a program, searching, listing a

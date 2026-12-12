@@ -1,6 +1,6 @@
 +++
 title = "Files"
-weight = 10
+weight = 11
 +++
 
 A buffer doesn't know where its text came from. To edit a file, the config reads it into a buffer,
