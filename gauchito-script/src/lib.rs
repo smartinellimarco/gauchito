@@ -48,6 +48,9 @@ impl ScriptRuntime {
 
     pub fn load_config(&self, path: &Path) -> anyhow::Result<()> {
         let source = std::fs::read_to_string(path).with_context(|| format!("no config at {}", path.display()))?;
+        let gauchito: LuaTable = self.env.get("gauchito")?;
+
+        gauchito.set("config", std::path::absolute(path)?.to_string_lossy().into_owned())?;
 
         self.load(&source)
     }

@@ -4373,6 +4373,20 @@
             "text": " | "
           },
           {
+            "href": "../programs/#listen-request",
+            "text": "ListenRequest"
+          },
+          {
+            "text": " | "
+          },
+          {
+            "href": "../programs/#connect-request",
+            "text": "ConnectRequest"
+          },
+          {
+            "text": " | "
+          },
+          {
             "href": "../files/#watch-request",
             "text": "WatchRequest"
           },
@@ -4448,6 +4462,20 @@
         "type": [
           {
             "text": "string[]"
+          }
+        ]
+      },
+      {
+        "fields": [],
+        "id": "gauchito-config",
+        "kind": "value",
+        "name": "gauchito.config",
+        "params": [],
+        "prose": "The file of the config that is running, as an absolute path: `-c`'s, or `init.lua` in\n`gauchito.dirs.config`. With it a config starts another gau on itself, or reads its own text.\n",
+        "returns": [],
+        "type": [
+          {
+            "text": "string"
           }
         ]
       },

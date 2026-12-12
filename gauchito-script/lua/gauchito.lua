@@ -39,7 +39,7 @@ gauchito = {}
 ---
 --- Errors: `unknown request: ...`, for a misspelled name, a table with no name, or a function from
 --- `coroutine.wrap`; `a coroutine starts once: that one already ran`.
----@alias gauchito.Request gauchito.InputRequest | gauchito.PostRequest | gauchito.CancelRequest | gauchito.SuspendRequest | gauchito.SleepRequest | gauchito.ReadRequest | gauchito.WriteRequest | gauchito.StatRequest | gauchito.MkdirRequest | gauchito.RenameRequest | gauchito.CopyRequest | gauchito.RemoveRequest | gauchito.EditorconfigRequest | gauchito.ChangedRequest | gauchito.RunRequest | gauchito.SpawnRequest | gauchito.SendRequest | gauchito.RecvRequest | gauchito.CloseRequest | gauchito.KillRequest | gauchito.ChannelSendRequest | gauchito.ChannelRecvRequest | gauchito.ChannelCloseRequest | gauchito.WatchRequest | gauchito.WatchRecvRequest | gauchito.WatchCloseRequest | gauchito.WalkRequest | gauchito.SearchRequest | gauchito.MatchRequest | gauchito.GrepRequest | thread
+---@alias gauchito.Request gauchito.InputRequest | gauchito.PostRequest | gauchito.CancelRequest | gauchito.SuspendRequest | gauchito.SleepRequest | gauchito.ReadRequest | gauchito.WriteRequest | gauchito.StatRequest | gauchito.MkdirRequest | gauchito.RenameRequest | gauchito.CopyRequest | gauchito.RemoveRequest | gauchito.EditorconfigRequest | gauchito.ChangedRequest | gauchito.RunRequest | gauchito.SpawnRequest | gauchito.SendRequest | gauchito.RecvRequest | gauchito.CloseRequest | gauchito.KillRequest | gauchito.ChannelSendRequest | gauchito.ChannelRecvRequest | gauchito.ChannelCloseRequest | gauchito.ListenRequest | gauchito.ConnectRequest | gauchito.WatchRequest | gauchito.WatchRecvRequest | gauchito.WatchCloseRequest | gauchito.WalkRequest | gauchito.SearchRequest | gauchito.MatchRequest | gauchito.GrepRequest | thread
 
 --- The version of gau that is running, as in `0.3.2`. A config that needs a call from a later
 --- version can say so with it.
@@ -51,6 +51,11 @@ gauchito.version = nil
 --- -c` gives `{ '-c' }`. Most configs read the files to open from here.
 ---@type string[]
 gauchito.argv = {}
+
+--- The file of the config that is running, as an absolute path: `-c`'s, or `init.lua` in
+--- `gauchito.dirs.config`. With it a config starts another gau on itself, or reads its own text.
+---@type string
+gauchito.config = nil
 
 --- The folder gau was started in, as an absolute path.
 ---@type string

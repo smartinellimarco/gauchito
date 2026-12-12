@@ -101,6 +101,7 @@ looks like a few bytes, so Lua sees no reason to collect it after you drop it.
 | Name | What |
 |---|---|
 | `gauchito.argv` | the arguments for the config, as a list of strings |
+| `gauchito.config` | the absolute path of the config that is running |
 | `gauchito.cwd` | the absolute path of the folder `gau` was started in |
 | `gauchito.version` | `gau`'s version |
 | `gauchito.dirs` | the folders a config keeps its own files in (see [Files](@/concepts/files.md#where-gau-keeps-its-files)) |
