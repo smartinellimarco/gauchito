@@ -744,11 +744,11 @@
             ]
           }
         ],
-        "prose": "Takes in the ops another buffer answered from `ops`, and answers what they changed in this\ntext. Ops this buffer already has are skipped, so the same bytes merged twice change nothing\nthe second time, and a buffer can be sent its own ops back.\n\nEach op is a batch of its own, with its own version, and `merge` answers the last one's. Text\nthat two buffers put in at one place, each before seeing the other's, lands in the same order\nin both. Text deleted in either is deleted in both. An undo travels as an op that names the\nbatches it takes out, so it takes out the same ones everywhere, and whatever anyone else did\nstays.\n\nAn op names the bytes it touched and the batches it undid. When `ops` name something this\nbuffer never merged, nothing changes and it answers `out of order`: merge the ops they depend\non first. Bytes that aren't ops answer `not ops`. It is all or nothing either way.\n\n```lua\nlocal sent = buf.version\nbuf:apply(splices)\nother:merge(buf:ops(sent))\n```\n",
+        "prose": "Takes in the ops another buffer answered from `ops`, and answers what they changed in this\ntext. Ops this buffer already has are skipped, so the same bytes merged twice change nothing\nthe second time, and a buffer can be sent its own ops back.\n\nEach op is a batch of its own, and `merge` answers the version of each, in the order it took\nthem in, so any of them can be undone. Text that two buffers put in at one place, each before\nseeing the other's, lands in the same order in both. Text deleted in either is deleted in both.\nAn undo travels as an op that names the batches it takes out, so it takes out the same ones\neverywhere, and whatever anyone else did stays.\n\nAn op names the bytes it touched and the batches it undid. When `ops` name something this\nbuffer never merged, nothing changes and it answers `out of order`: merge the ops they depend\non first. Bytes that aren't ops answer `not ops`. It is all or nothing either way.\n\n```lua\nlocal sent = buf.version\nbuf:apply(splices)\nother:merge(buf:ops(sent))\n```\n",
         "returns": [
           {
-            "desc": "nil when every op was already here, or on an error",
-            "name": "version",
+            "desc": "one per op taken in, none when all were here, nil on an error",
+            "name": "versions",
             "type": [
               {
                 "text": ""
@@ -758,7 +758,7 @@
                 "text": "Version"
               },
               {
-                "text": "?"
+                "text": "[]?"
               }
             ]
           },

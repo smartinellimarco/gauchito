@@ -450,7 +450,15 @@ impl LuaUserData for LuaBuffer {
             let mut buf = this.0.borrow_mut();
 
             match buf.merge(&ops.as_bytes()) {
-                Ok(done) => changed(lua, buf.id, done),
+                Ok((versions, edits)) => {
+                    let list = lua.create_table()?;
+
+                    for n in versions {
+                        list.push(LuaVersion { buf: buf.id, n })?;
+                    }
+
+                    (list, edit_tables(lua, edits)?).into_lua_multi(lua)
+                }
                 Err(Refused::Malformed) => (LuaNil, LuaNil, "not ops").into_lua_multi(lua),
                 Err(Refused::OutOfOrder) => (LuaNil, LuaNil, "out of order").into_lua_multi(lua),
             }
@@ -586,6 +594,10 @@ fn changed(lua: &Lua, buf: BufferId, done: Option<(u64, Vec<Edit>)>) -> LuaResul
         return (LuaNil, lua.create_table()?).into_lua_multi(lua);
     };
 
+    (LuaVersion { buf, n }, edit_tables(lua, edits)?).into_lua_multi(lua)
+}
+
+fn edit_tables(lua: &Lua, edits: Vec<Edit>) -> LuaResult<LuaTable> {
     let list = lua.create_table()?;
 
     for edit in edits {
@@ -597,5 +609,5 @@ fn changed(lua: &Lua, buf: BufferId, done: Option<(u64, Vec<Edit>)>) -> LuaResul
         list.push(t)?;
     }
 
-    (LuaVersion { buf, n }, list).into_lua_multi(lua)
+    Ok(list)
 }

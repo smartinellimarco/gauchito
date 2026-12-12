@@ -51,9 +51,10 @@ assert(a:slice(0, a:len()) == 'chau mundo!')
 assert(b:slice(0, b:len()) == 'chau mundo!')
 ```
 
-`buf:merge` answers a version and the [edits](@/concepts/edits.md#what-changed) it made to the
-text, as `apply` does, so whatever follows the text follows a merge the same way. Every cursor and
-mark moves with it.
+`buf:merge` answers the [edits](@/concepts/edits.md#what-changed) it made to the text, as `apply`
+does, so whatever follows the text follows a merge the same way. Every cursor and mark moves with
+it. Before them it answers a list with the version of each op it took in: each is a batch this
+buffer can undo like its own.
 
 The ops after `since` include the ones merged from others. A buffer that gets its own ops back
 skips them, and merging the same bytes twice changes nothing, so sending too much is safe.

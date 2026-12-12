@@ -359,11 +359,11 @@ function buf:ops(since) end
 --- text. Ops this buffer already has are skipped, so the same bytes merged twice change nothing
 --- the second time, and a buffer can be sent its own ops back.
 ---
---- Each op is a batch of its own, with its own version, and `merge` answers the last one's. Text
---- that two buffers put in at one place, each before seeing the other's, lands in the same order
---- in both. Text deleted in either is deleted in both. An undo travels as an op that names the
---- batches it takes out, so it takes out the same ones everywhere, and whatever anyone else did
---- stays.
+--- Each op is a batch of its own, and `merge` answers the version of each, in the order it took
+--- them in, so any of them can be undone. Text that two buffers put in at one place, each before
+--- seeing the other's, lands in the same order in both. Text deleted in either is deleted in both.
+--- An undo travels as an op that names the batches it takes out, so it takes out the same ones
+--- everywhere, and whatever anyone else did stays.
 ---
 --- An op names the bytes it touched and the batches it undid. When `ops` name something this
 --- buffer never merged, nothing changes and it answers `out of order`: merge the ops they depend
@@ -375,7 +375,7 @@ function buf:ops(since) end
 --- other:merge(buf:ops(sent))
 --- ```
 ---@param ops string
----@return gauchito.Version? version # nil when every op was already here, or on an error
+---@return gauchito.Version[]? versions # one per op taken in, none when all were here, nil on an error
 ---@return gauchito.Edit[]? edits # what changed, empty when nothing did, nil on an error
 ---@return string? err # `not ops` or `out of order`, and nothing changes
 function buf:merge(ops) end

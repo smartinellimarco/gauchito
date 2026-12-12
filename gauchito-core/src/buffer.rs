@@ -141,24 +141,21 @@ impl Buffer {
         ops::encode(&ops)
     }
 
-    pub fn merge(&mut self, bytes: &[u8]) -> Result<Option<(u64, Vec<Edit>)>, Refused> {
+    pub fn merge(&mut self, bytes: &[u8]) -> Result<(Vec<u64>, Vec<Edit>), Refused> {
         let ops = ops::decode(bytes).ok_or(Refused::Malformed)?;
         let new = self.new_among(ops)?;
-
-        if new.is_empty() {
-            return Ok(None);
-        }
-
+        let mut versions = Vec::new();
         let mut touched = Vec::new();
 
         for op in new {
             touched.extend(self.take(op));
+            versions.push(self.version);
         }
 
         let batch = self.fragments.refresh(&self.runs(&touched), &self.text);
         let cuts = self.cut(&batch);
 
-        Ok(Some((self.version, edits(cuts))))
+        Ok((versions, edits(cuts)))
     }
 
     pub fn pin(&self, pos: usize, gravity: Gravity) -> Vec<u8> {

@@ -261,7 +261,7 @@ fn a_merge_answers_the_edits_it_made_to_the_text() {
 
     source.apply(&[Splice::new(0, 4, "chau".into()), Splice::new(10, 10, "!".into())]);
 
-    let (_, edits) = copy.merge(&source.ops(Some(since))).unwrap().unwrap();
+    let (versions, edits) = copy.merge(&source.ops(Some(since))).unwrap();
     let mut mirror = String::from("hola mundo");
 
     for e in &edits {
@@ -270,6 +270,7 @@ fn a_merge_answers_the_edits_it_made_to_the_text() {
 
     assert_eq!(text(&copy), "chau mundo!");
     assert_eq!(mirror, "chau mundo!");
+    assert_eq!(versions, [copy.version()]);
 }
 
 #[test]
@@ -279,11 +280,11 @@ fn ops_merged_twice_change_nothing_the_second_time() {
 
     source.apply(&[Splice::new(3, 3, "d".into())]);
 
-    assert!(copy.merge(&source.ops(None)).unwrap().is_some());
+    assert_eq!(copy.merge(&source.ops(None)).unwrap().0.len(), 1);
 
     let version = copy.version();
 
-    assert_eq!(copy.merge(&source.ops(None)), Ok(None));
+    assert_eq!(copy.merge(&source.ops(None)), Ok((Vec::new(), Vec::new())));
     assert_eq!(copy.version(), version);
     assert_eq!(text(&copy), "abcd");
 }
@@ -355,7 +356,7 @@ fn ops_that_cut_inside_a_char_are_refused() {
     bent[at] = 1;
 
     assert_eq!(copy.merge(&bent), Err(Refused::Malformed));
-    assert!(copy.merge(&ops).unwrap().is_some());
+    assert_eq!(copy.merge(&ops).unwrap().0.len(), 1);
     assert_eq!(text(&copy), "añxo");
 }
 
@@ -408,4 +409,22 @@ fn a_pin_on_what_was_never_merged_or_that_is_not_one_is_refused() {
 
     bent[last] = 2;
     assert_eq!(copy.place(&bent), Err(Refused::Malformed));
+}
+
+#[test]
+fn each_op_a_merge_takes_in_is_a_batch_an_undo_can_name() {
+    let mut source = Buffer::from_rope("abc".into());
+    let mut copy = copy_of(&source);
+    let since = source.version();
+
+    source.apply(&[Splice::new(0, 0, "1".into())]);
+    source.apply(&[Splice::new(4, 4, "2".into())]);
+
+    let (versions, _) = copy.merge(&source.ops(Some(since))).unwrap();
+
+    assert_eq!(versions.len(), 2);
+    copy.undo(&[versions[0]]);
+    assert_eq!(text(&copy), "abc2");
+    source.merge(&copy.ops(None)).unwrap();
+    assert_eq!(text(&source), "abc2");
 }

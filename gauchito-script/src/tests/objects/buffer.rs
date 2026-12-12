@@ -543,18 +543,19 @@ fn two_replicas_that_swap_their_ops_hold_the_same_text() {
             a:apply({ gauchito.splice(0, 4, 'chau') })
             local mine = b:apply({ gauchito.splice(10, 10, '!') })
             local v, edits = b:merge(a:ops(sent_a))
+            local named = #v == 1 and v[1] == b.version
             a:merge(b:ops(sent_b))
             b:undo({ mine })
             a:merge(b:ops(sent_b))
 
             return table.concat({
                 a:slice(0, a:len()), b:slice(0, b:len()),
-                tostring(v == b.version), #edits, edits[1].from, edits[1].removed, edits[1].new_to,
+                tostring(named), #edits, edits[1].from, edits[1].removed, edits[1].new_to,
                 sel.ranges[1].head, #a:ops(a.version),
             }, '|')
             "#,
     );
-    assert_eq!(seen, "chau mundo|chau mundo|false|1|0|hola|4|5|0");
+    assert_eq!(seen, "chau mundo|chau mundo|true|1|0|hola|4|5|0");
 }
 
 #[test]
@@ -574,11 +575,11 @@ fn a_merge_of_what_is_not_ops_or_comes_out_of_order_answers_why_and_changes_noth
 
             return table.concat({
                 tostring(v1), tostring(e1), why1, tostring(v2), tostring(e2), why2,
-                tostring(v3), #e3, tostring(why3), b:slice(0, b:len()),
+                #v3, #e3, tostring(why3), b:slice(0, b:len()),
             }, '|')
             "#,
     );
-    assert_eq!(seen, "nil|nil|out of order|nil|nil|not ops|nil|0|nil|abc");
+    assert_eq!(seen, "nil|nil|out of order|nil|nil|not ops|0|0|nil|abc");
     assert!(
         error(&rt, "gauchito.buffer():ops(gauchito.buffer().version)").contains("buf:ops: a version of another buffer")
     );
