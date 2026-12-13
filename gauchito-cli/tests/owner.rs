@@ -262,12 +262,13 @@ fn a_window_reaches_the_owner_through_a_bridge_and_asks_for_its_disk() {
         while coroutine.yield({ 'input', only = 'owner', timeout = 300 }) do end
         assert(ask({ 'mkdir', dir .. '/sub' }))
         local quiet = coroutine.yield({ 'input', only = 'owner', timeout = 300 })
+        local binary, not_text = ask({ 'run', 'printf', [[\377]] })
         local refused, no = ask({ 'spawn', 'true' })
         local missing, gone = open_remote(dir)
 
         local seen = {
             first, text(), why, table.concat(listed, ' '), tostring(#bytes), tostring(stamp == same and same == now),
-            out.stdout, table.concat(found, ' '), tostring(all), tostring(quiet), no, gone,
+            out.stdout, table.concat(found, ' '), tostring(all), tostring(quiet), not_text, no, gone,
         }
         coroutine.yield({ 'send', gauchito.stdio, table.concat(seen, '|') })
         "#,
@@ -275,7 +276,7 @@ fn a_window_reaches_the_owner_through_a_bridge_and_asks_for_its_disk() {
 
     assert_eq!(
         said(machine.window(&[])),
-        "hola mundo\n|otra cosa\n|changed on disk|notes.txt|3|true|eco|new.txt notes.txt|true|nil|not allowed|is not a file"
+        "hola mundo\n|otra cosa\n|changed on disk|notes.txt|3|true|eco|new.txt notes.txt|true|nil|not text|not allowed|is not a file"
     );
     assert!(machine.owner_left(), "the owner was still listening after its window left");
 }

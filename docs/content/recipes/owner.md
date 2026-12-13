@@ -216,7 +216,7 @@ local function owner()
 
     local function reply(window, msg, answer, body)
         answer.id = msg.id
-        put(window, answer, body)
+        if not pcall(put, window, answer, body) then put(window, { id = msg.id, err = 'not text' }) end
     end
 
     local function share(d)
@@ -470,7 +470,8 @@ the window can send what the owner lacks.
 
 An `ask` answers once, when the request is done. With `parts`, a `walk` or a `grep` sends what it
 finds as it finds it, and a `watch` sends changes until it is cancelled. Bytes, like a file's,
-travel as the body, and a stamp as its text.
+travel as the body, and a stamp as its text. Everything else goes as JSON, which holds text: an
+answer with bytes inside a table, as what a program printed can be, is answered `'not text'`.
 
 Whenever the owner finds itself with no window, when it starts and when one leaves, it waits
 `LINGER` milliseconds for one to come, then quits. It holds nothing by then: every document is in

@@ -1584,7 +1584,7 @@
             ]
           }
         ],
-        "prose": "Turns a Lua value into JSON text. A table with a list part encodes as an array, with only that\nlist; any other as an object, `{}` when empty. A function or any other value JSON has no form\nfor is an error.\n\nErrors: `json.encode: ...`.\n",
+        "prose": "Turns a Lua value into JSON text. A table with a list part encodes as an array, with only that\nlist; any other as an object, `{}` when empty. A function or any other value JSON has no form\nfor is an error, and so is a string that isn't UTF-8, since JSON holds text: bytes travel next\nto it.\n\nErrors: `json.encode: ...`; `json.encode: a string that is not utf-8`.\n",
         "returns": [
           {
             "desc": "",

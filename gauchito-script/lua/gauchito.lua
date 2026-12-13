@@ -1390,9 +1390,10 @@ function gauchito.json.array(t) end
 
 --- Turns a Lua value into JSON text. A table with a list part encodes as an array, with only that
 --- list; any other as an object, `{}` when empty. A function or any other value JSON has no form
---- for is an error.
+--- for is an error, and so is a string that isn't UTF-8, since JSON holds text: bytes travel next
+--- to it.
 ---
---- Errors: `json.encode: ...`.
+--- Errors: `json.encode: ...`; `json.encode: a string that is not utf-8`.
 ---@param value any
 ---@return string
 function gauchito.json.encode(value) end

@@ -247,6 +247,26 @@ fn toml(lua: &Lua) -> LuaResult<LuaTable> {
     Ok(toml)
 }
 
+const DEEPEST: usize = 128;
+
+fn is_text(value: &LuaValue, depth: usize) -> LuaResult<bool> {
+    match value {
+        LuaValue::String(s) => Ok(s.to_str().is_ok()),
+        LuaValue::Table(t) if depth < DEEPEST => {
+            for pair in t.pairs::<LuaValue, LuaValue>() {
+                let (key, value) = pair?;
+
+                if !is_text(&key, depth + 1)? || !is_text(&value, depth + 1)? {
+                    return Ok(false);
+                }
+            }
+
+            Ok(true)
+        }
+        _ => Ok(true),
+    }
+}
+
 fn json(lua: &Lua) -> LuaResult<LuaTable> {
     let json = lua.create_table()?;
 
@@ -261,6 +281,10 @@ fn json(lua: &Lua) -> LuaResult<LuaTable> {
     json.set("array", array)?;
 
     let encode = lua.create_function(|_, value: LuaValue| {
+        if !is_text(&value, 0)? {
+            return Err(LuaError::runtime("json.encode: a string that is not utf-8"));
+        }
+
         serde_json::to_string(&value).map_err(|e| LuaError::runtime(format!("json.encode: {e}")))
     })?;
 

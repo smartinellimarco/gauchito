@@ -213,3 +213,17 @@ fn exe_is_the_program_that_is_running() {
 
     assert_eq!(eval::<String>(&rt, "return gauchito.exe"), std::env::current_exe().unwrap().to_string_lossy());
 }
+
+#[test]
+fn json_refuses_a_string_that_is_not_text_wherever_it_is() {
+    let (rt, _keys) = runtime(vec![]);
+
+    for value in ["'a\\255'", "{ out = { 'a\\255' } }", "{ ['a\\255'] = 1 }"] {
+        let source = format!("return gauchito.json.encode({value})");
+        let said = rt.lua.load(&source).set_environment(rt.env.clone()).eval::<String>().unwrap_err().to_string();
+
+        assert!(said.contains("json.encode: a string that is not utf-8"), "{value}: {said}");
+    }
+
+    assert_eq!(eval::<String>(&rt, "return gauchito.json.encode({ out = 'año' })"), r#"{"out":"año"}"#);
+}
