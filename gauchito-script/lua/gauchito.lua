@@ -890,9 +890,22 @@ function gauchito.channel() end
 -- half written, and a stamp says whether a file is still what you last saw. See
 -- [Files](../../concepts/files/).
 
---- A file's identity on disk at one moment: its size and modification time. Opaque: compare it with
---- `==` and nothing else. `false` stands for no file.
+--- A file's identity on disk at one moment: its size and modification time. Compare it with `==`.
+--- `false` stands for no file. `tostring(stamp)` is its text, to keep in a file or send to another
+--- gau, and `gauchito.stamp` makes the stamp again from it.
 ---@class gauchito.Stamp
+
+--- The stamp that `tostring` wrote as `text`, equal to the one it was made from. It names the file
+--- of the machine it was read on: on another machine it matches nothing.
+---
+--- ```lua
+--- local stamp = gauchito.stamp(msg.stamp)
+--- local now, err = coroutine.yield({ 'write', path, buf, expected = stamp })
+--- ```
+---@param text string
+---@return gauchito.Stamp? stamp
+---@return "not a stamp"? err # `text` didn't come from `tostring` of a stamp
+function gauchito.stamp(text) end
 
 --- Answers the file's bytes and its stamp. The bytes are as they are on disk; whether they are text
 --- is `gauchito.buffer`'s call.

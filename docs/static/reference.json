@@ -2344,8 +2344,54 @@
         "kind": "type",
         "name": "Stamp",
         "params": [],
-        "prose": "A file's identity on disk at one moment: its size and modification time. Opaque: compare it with\n`==` and nothing else. `false` stands for no file.\n",
+        "prose": "A file's identity on disk at one moment: its size and modification time. Compare it with `==`.\n`false` stands for no file. `tostring(stamp)` is its text, to keep in a file or send to another\ngau, and [`gauchito.stamp`](../files/#gauchito-stamp) makes the stamp again from it.\n",
         "returns": [],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "gauchito-stamp",
+        "kind": "function",
+        "name": "gauchito.stamp",
+        "params": [
+          {
+            "desc": "",
+            "name": "text",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          }
+        ],
+        "prose": "The stamp that `tostring` wrote as `text`, equal to the one it was made from. It names the file\nof the machine it was read on: on another machine it matches nothing.\n\n```lua\nlocal stamp = gauchito.stamp(msg.stamp)\nlocal now, err = coroutine.yield({ 'write', path, buf, expected = stamp })\n```\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "stamp",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../files/#stamp",
+                "text": "Stamp"
+              },
+              {
+                "text": "?"
+              }
+            ]
+          },
+          {
+            "desc": "`text` didn't come from `tostring` of a stamp",
+            "name": "err",
+            "type": [
+              {
+                "text": "\"not a stamp\"?"
+              }
+            ]
+          }
+        ],
         "type": null
       },
       {

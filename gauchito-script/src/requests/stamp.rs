@@ -9,6 +9,7 @@ pub(super) struct LuaStamp(pub(super) Stamp);
 impl LuaUserData for LuaStamp {
     fn add_methods<M: LuaUserDataMethods<Self>>(methods: &mut M) {
         methods.add_meta_method(LuaMetaMethod::Eq, |_, this, other: LuaUserDataRef<LuaStamp>| Ok(this.0 == other.0));
+        methods.add_meta_method(LuaMetaMethod::ToString, |_, this, ()| Ok(this.0.to_string()));
     }
 }
 
@@ -24,5 +25,12 @@ pub(crate) fn stamp_of(value: LuaValue, what: &str) -> LuaResult<Option<Stamp>> 
         LuaValue::Boolean(false) => Ok(None),
         LuaValue::UserData(ud) if ud.is::<LuaStamp>() => Ok(Some(ud.borrow::<LuaStamp>()?.0)),
         _ => Err(LuaError::runtime(format!("{what} must be a stamp or false"))),
+    }
+}
+
+pub(crate) fn parse(lua: &Lua, text: String) -> LuaResult<LuaMultiValue> {
+    match text.parse() {
+        Ok(stamp) => LuaStamp(stamp).into_lua_multi(lua),
+        Err(_) => (LuaNil, "not a stamp").into_lua_multi(lua),
     }
 }

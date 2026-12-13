@@ -10,7 +10,20 @@ and later writes the buffer's text back.
 
 A **stamp** is a snapshot of a file's identity on disk at one moment, made from its size and the
 time it was last modified. Every read and write answers the file's stamp. Keep it: comparing it
-later with `==` tells you whether someone else changed the file since. A stamp has no other use.
+later with `==` tells you whether someone else changed the file since.
+
+A stamp crosses to another `gau`, or to a file, as text: `tostring(stamp)` writes it and
+`gauchito.stamp(text)` makes the same stamp again. So a `gau` that edits a file through another
+one, on the machine the file is in, can hold the stamp of what it last saw there (see
+[An owner and its windows](@/recipes/owner.md)).
+
+```lua
+local _, stamp = coroutine.yield({ 'read', path })
+local text = tostring(stamp)
+
+gauchito.stamp(text) == stamp   -- true
+gauchito.stamp('hola')          -- nil, 'not a stamp'
+```
 `false` stands for "no file".
 
 ## Reading
