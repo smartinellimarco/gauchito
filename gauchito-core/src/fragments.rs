@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use ropey::Rope;
 
 use crate::ops::OpId;
-use crate::seq::{ItemId, Seq, Width};
+use crate::seq::{ItemId, Seq, Shape, Width};
 use crate::splice::{Gravity, Splice};
 
 type Insert = (u64, usize);
@@ -45,6 +45,16 @@ impl Width for Fragment {
     fn width(&self) -> [usize; 3] {
         if self.visible { [self.len, 0, 1] } else { [0, self.len, 1] }
     }
+}
+
+pub(crate) struct Piece {
+    pub(crate) id: ItemId,
+    pub(crate) insert: Insert,
+    pub(crate) start: usize,
+    pub(crate) len: usize,
+    pub(crate) deletes: Vec<u64>,
+    pub(crate) visible: bool,
+    pub(crate) text: String,
 }
 
 pub(crate) struct Fragments {
@@ -139,6 +149,49 @@ impl Fragments {
         }
 
         self.hidden.byte(offset[1] + at - f.start)
+    }
+
+    pub(crate) fn pieces(&self, text: &Rope) -> Vec<Piece> {
+        let mut pieces = Vec::new();
+        let mut at = self.seq.first();
+
+        while let Some(id) = at {
+            let f = self.seq.get(id);
+            let offset = self.seq.offset(id);
+            let shown = match f.visible {
+                true => text.slice(offset[0]..offset[0] + f.len).to_string(),
+                false => self.hidden.slice(offset[1]..offset[1] + f.len).to_string(),
+            };
+
+            pieces.push(Piece {
+                id,
+                insert: f.insert,
+                start: f.start,
+                len: f.len,
+                deletes: f.deletes.clone(),
+                visible: f.visible,
+                text: shown,
+            });
+            at = self.seq.next(id);
+        }
+
+        pieces
+    }
+
+    pub(crate) fn shape(&self) -> (usize, Vec<Shape>) {
+        self.seq.shape()
+    }
+
+    pub(crate) fn index(&self) -> Vec<(Insert, usize, ItemId)> {
+        self.by_char.iter().map(|(&(insert, start), &id)| (insert, start, id)).collect()
+    }
+
+    pub(crate) fn hidden(&self) -> String {
+        self.hidden.to_string()
+    }
+
+    pub(crate) fn is_out(&self, version: u64) -> bool {
+        self.out.contains(&version)
     }
 
     pub(crate) fn len_of(&self, insert: Insert) -> usize {

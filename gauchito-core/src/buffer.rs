@@ -1,11 +1,12 @@
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use anyhow::anyhow;
 use ropey::Rope;
 
 use crate::fragments::{Anchor, Char, Cut, Fragments};
-use crate::marks::{MarkId, Marks, Namespace, Read, Spec};
+use crate::marks::{Data, MarkId, Marks, Namespace, Read, Spec};
 use crate::ops::{self, Did, Name, Op, OpId, Pin};
 use crate::splice::{Edit, Gravity, Splice};
 use crate::vector::Vector;
@@ -30,6 +31,61 @@ pub enum Refused {
 enum Entry {
     Edit(Vec<Cut>),
     Undo(Vec<u64>),
+}
+
+pub struct Piece {
+    pub id: usize,
+    pub op: String,
+    pub part: usize,
+    pub start: usize,
+    pub len: usize,
+    pub visible: bool,
+    pub deletes: Vec<String>,
+    pub text: String,
+}
+
+pub struct Said {
+    pub after: Option<String>,
+    pub removed: Vec<(String, usize)>,
+    pub text: String,
+}
+
+pub struct Batch {
+    pub version: u64,
+    pub op: String,
+    pub cuts: Vec<Said>,
+    pub undoes: Vec<String>,
+    pub out: bool,
+}
+
+pub struct Held {
+    pub from: String,
+    pub to: String,
+    pub data: Option<Rc<Data>>,
+}
+
+pub struct Node {
+    pub parent: Option<usize>,
+    pub width: [usize; 3],
+    pub leaf: bool,
+    pub holds: Vec<usize>,
+}
+
+pub struct Indexed {
+    pub op: String,
+    pub part: usize,
+    pub start: usize,
+    pub id: usize,
+}
+
+pub struct Dump {
+    pub pieces: Vec<Piece>,
+    pub batches: Vec<Batch>,
+    pub marks: Vec<Held>,
+    pub root: usize,
+    pub nodes: Vec<Node>,
+    pub index: Vec<Indexed>,
+    pub hidden: String,
 }
 
 pub struct Buffer {
@@ -212,7 +268,86 @@ impl Buffer {
     }
 
     pub fn pin(&self, pos: usize, gravity: Gravity) -> String {
-        let pin = match self.fragments.anchor(pos, gravity) {
+        self.anchor_text(self.fragments.anchor(pos, gravity))
+    }
+
+    pub fn dump(&self) -> Dump {
+        let mut pieces = Vec::new();
+        let mut batches = Vec::new();
+        let mut marks = Vec::new();
+
+        for piece in self.fragments.pieces(&self.text) {
+            pieces.push(Piece {
+                id: piece.id,
+                op: self.op_text(piece.insert.0),
+                part: piece.insert.1,
+                start: piece.start,
+                len: piece.len,
+                visible: piece.visible,
+                deletes: piece.deletes.iter().map(|&v| self.op_text(v)).collect(),
+                text: piece.text,
+            });
+        }
+
+        for v in self.first..=self.version {
+            let mut cuts = Vec::new();
+            let mut undoes = Vec::new();
+
+            match &self.log[v as usize] {
+                Entry::Edit(made) => {
+                    for (i, cut) in made.iter().enumerate() {
+                        cuts.push(self.said(v, i, cut));
+                    }
+                }
+                Entry::Undo(versions) => {
+                    for &undone in versions {
+                        undoes.push(self.op_text(undone));
+                    }
+                }
+            }
+
+            batches.push(Batch { version: v, op: self.op_text(v), cuts, undoes, out: self.fragments.is_out(v) });
+        }
+
+        for (from, to, data) in self.marks.anchors() {
+            marks.push(Held { from: self.anchor_text(from), to: self.anchor_text(to), data });
+        }
+
+        let (root, shapes) = self.fragments.shape();
+        let mut nodes = Vec::new();
+        let mut index = Vec::new();
+
+        for shape in shapes {
+            nodes.push(Node { parent: shape.parent, width: shape.width, leaf: shape.leaf, holds: shape.holds });
+        }
+
+        for (insert, start, id) in self.fragments.index() {
+            index.push(Indexed { op: self.op_text(insert.0), part: insert.1, start, id });
+        }
+
+        Dump { pieces, batches, marks, root, nodes, index, hidden: self.fragments.hidden() }
+    }
+
+    fn said(&self, v: u64, i: usize, cut: &Cut) -> Said {
+        let mut removed = Vec::new();
+
+        for &(from, len) in &cut.removed {
+            removed.push((self.anchor_text(Anchor::Before(from)), len));
+        }
+
+        Said {
+            after: cut.after.map(|c| self.anchor_text(Anchor::After(c))),
+            removed,
+            text: self.fragments.text_of((v, i), &self.text),
+        }
+    }
+
+    fn op_text(&self, v: u64) -> String {
+        ops::id_text(self.ids[v as usize])
+    }
+
+    fn anchor_text(&self, anchor: Anchor) -> String {
+        let pin = match anchor {
             Anchor::Start => Pin::Start,
             Anchor::End => Pin::End,
             Anchor::After(c) => Pin::After(self.name(c)),

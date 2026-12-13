@@ -143,6 +143,21 @@ impl Marks {
         found
     }
 
+    pub(crate) fn anchors(&self) -> Vec<(Anchor, Anchor, Option<Rc<Data>>)> {
+        let mut ids: Vec<&MarkId> = self.marks.keys().collect();
+        let mut all = Vec::new();
+
+        ids.sort();
+
+        for id in ids {
+            let mark = &self.marks[id];
+
+            all.push((mark.from, mark.to, mark.data.clone()));
+        }
+
+        all
+    }
+
     pub(crate) fn ends(&self, text: &Fragments, id: MarkId) -> (usize, usize) {
         let mark = &self.marks[&id];
 

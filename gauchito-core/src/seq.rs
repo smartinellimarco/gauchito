@@ -25,6 +25,13 @@ impl Node {
     }
 }
 
+pub(crate) struct Shape {
+    pub(crate) parent: Option<usize>,
+    pub(crate) width: [usize; 3],
+    pub(crate) leaf: bool,
+    pub(crate) holds: Vec<usize>,
+}
+
 pub(crate) struct Seq<T> {
     items: Vec<T>,
     leaf_of: Vec<NodeId>,
@@ -202,6 +209,21 @@ impl<T: Width> Seq<T> {
         }
 
         None
+    }
+
+    pub(crate) fn shape(&self) -> (usize, Vec<Shape>) {
+        let mut shapes = Vec::new();
+
+        for node in &self.nodes {
+            let (leaf, holds) = match &node.kind {
+                Kind::Leaf(items) => (true, items.clone()),
+                Kind::Inner(children) => (false, children.clone()),
+            };
+
+            shapes.push(Shape { parent: node.parent, width: node.width, leaf, holds });
+        }
+
+        (self.root, shapes)
     }
 
     pub(crate) fn ids(&self) -> Vec<ItemId> {
