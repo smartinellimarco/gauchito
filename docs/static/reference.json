@@ -4094,7 +4094,7 @@
             ]
           }
         ],
-        "prose": "Closes a spawned program's stdin once the sends asked before it are written, and answers true.\n",
+        "prose": "Closes a spawned program's stdin once the sends asked before it are written, and answers true.\nOn a connection it says the same thing, that nothing more will be sent: the other end reads what\nis left and then nil. What the other end sends still arrives, until it closes too.\n",
         "returns": [
           {
             "desc": "",

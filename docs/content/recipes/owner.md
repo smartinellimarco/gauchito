@@ -112,6 +112,10 @@ The owner keeps one buffer per file and, for each window that has it open, a lin
 window are merged and pushed to the others. Every request of a window carries an `id`, and the
 answer carries it back.
 
+Each buffer has a `name` the owner makes up, and the stamp of its file. Both go to the windows,
+the stamp as text, again whenever it changes: with them a window can hand its replica to an owner
+that started again (see [A lost connection](#a-lost-connection)).
+
 Only the owner touches the disk, so only the owner reloads: it takes the new text in with
 `buf:replace` and every window gets it as ops (see
 [Text from outside](@/concepts/replicas.md#text-from-outside)). `ask` runs any other request on the
@@ -122,7 +126,7 @@ requests it runs is this config's choice, in `allowed`:
 local allowed = { walk = true, grep = true, mkdir = true, rename = true, copy = true, remove = true }
 
 local function owner()
-    local docs, windows, left = {}, 0, 0
+    local docs, windows, left, named = {}, 0, 0, 0
     local session = os.time() .. '-' .. math.random(1 << 30)
     local main = coroutine.running()
     local door = coroutine.yield({ 'listen', socket_path() })
@@ -143,13 +147,30 @@ local function owner()
         end
     end
 
+    local function turn()
+        local free = gauchito.channel()
+        coroutine.yield({ 'send', free, true })
+        return free
+    end
+
+    local function opened(d)
+        return { kind = 'opened', path = d.path, name = d.name, stamp = d.stamp and tostring(d.stamp) }
+    end
+
+    local function stamped(d, stamp, saved)
+        d.stamp, d.saved = stamp, saved
+        for window in pairs(d.links) do
+            put(window, { kind = 'stamp', path = d.path, stamp = tostring(stamp) })
+        end
+    end
+
     local function reload(d)
         coroutine.yield({ 'recv', d.turn })
         local text, stamp = coroutine.yield({ 'read', d.path })
         if text then
             d.buf:replace(text)
-            d.stamp, d.saved = stamp, d.buf.version
             share(d)
+            stamped(d, stamp, d.buf.version)
         end
         coroutine.yield({ 'send', d.turn, true })
         return not text and stamp or nil
@@ -162,24 +183,39 @@ local function owner()
         if not d then
             local text, stamp = coroutine.yield({ 'read', msg.path, buffer = true })
             if not text and stamp ~= 'missing' then return reply(window, msg, { err = stamp }) end
-            text = text or gauchito.buffer()
-            local turn = gauchito.channel()
-            coroutine.yield({ 'send', turn, true })
-            stamp = stamp ~= 'missing' and stamp
-            docs[msg.path] = docs[msg.path]
-                or { path = msg.path, stamp = stamp, buf = text, saved = text.version, links = {}, turn = turn }
+            text, stamp, named = text or gauchito.buffer(), stamp ~= 'missing' and stamp, named + 1
+            d = { path = msg.path, name = session .. '/' .. named, buf = text, stamp = stamp, saved = text.version }
+            d.links, d.turn = {}, turn()
+            docs[msg.path] = docs[msg.path] or d
             d = docs[msg.path]
         end
 
         d.links[window] = link(d.buf)
-        reply(window, msg, { kind = 'opened', path = d.path }, d.buf:ops())
+        reply(window, msg, opened(d), d.buf:ops())
+    end
+
+    local function adopt(window, msg, body)
+        local free = turn()
+        local stamp = msg.stamp and gauchito.stamp(msg.stamp) or false
+        local known = docs[msg.path]
+        local d = known or { path = msg.path, name = msg.name, buf = gauchito.buffer(), stamp = stamp, links = {}, turn = free }
+        if d.name ~= msg.name then return reply(window, msg, { err = 'another document' }) end
+
+        local news = known and d.buf:ops() or ''
+        local merged, _, err = d.buf:merge(body)
+        if not merged then return reply(window, msg, { err = err }) end
+
+        docs[msg.path] = d
+        share(d)
+        d.links[window] = link(d.buf)
+        reply(window, msg, opened(d), news)
     end
 
     local function save(window, msg, d)
         coroutine.yield({ 'recv', d.turn })
         local v = d.buf.version
         local stamp, err = coroutine.yield({ 'write', d.path, d.buf, expected = d.stamp, force = msg.force })
-        if stamp then d.stamp, d.saved = stamp, v end
+        if stamp then stamped(d, stamp, v) end
         coroutine.yield({ 'send', d.turn, true })
         reply(window, msg, { err = err })
     end
@@ -227,6 +263,8 @@ local function owner()
             local mine = d and d.links[window]
             if msg.kind == 'open' then
                 open(window, msg)
+            elseif msg.kind == 'adopt' then
+                adopt(window, msg, body)
             elseif msg.kind == 'watch' then
                 coroutine.yield(coroutine.create(function() watch(window, msg) end))
             elseif msg.kind == 'ask' and allowed[msg.args[1]] then
@@ -243,6 +281,7 @@ local function owner()
             end
         end
 
+        coroutine.yield({ 'close', window })
         leave(window)
     end
 
@@ -264,6 +303,12 @@ When its last window leaves, the owner waits `LINGER` milliseconds for one to co
 quits. Meanwhile it keeps every buffer, with what was never saved. A file that no window has open
 and that has nothing unsaved is read again when someone opens it, so it shows what the disk has
 now; it comes in through `replace`, so it stays the same text for a window that comes back to it.
+
+`adopt` takes a buffer from a window instead of from the disk: every op of the window's replica,
+with the name and the stamp the window was given. An owner that doesn't have the file makes its
+buffer from those ops, so it is the same text, with its history. One that has it under the same
+name, from another window that got there first, merges them. One that has it under another name
+read it from the disk, which makes it another text: it answers `'another document'`.
 
 ## The bridge
 
@@ -314,18 +359,18 @@ local function connect()
     local hello = remote.owner and get(remote.owner)
     if not hello then return nil, 'no owner' end
 
-    local same = remote.session == nil or remote.session == hello.session
     remote.session = hello.session
     coroutine.yield(coroutine.create(function() listen(remote.owner) end))
-    return same
+    return true
 end
 ```
 
 One coroutine reads the owner. An answer goes to the channel of whoever asked, by its `id`. Ops
 are merged as they come, and the main loop hears of them with an event, to draw again. The answer
 to `open` carries every op of the owner's buffer, and an empty buffer that merges them is its
-replica; the reader makes it, so ops for that file that come right behind find it there. When the
-owner is gone, whoever was waiting for an answer gets `'gone'`:
+replica; the reader makes it, so ops for that file that come right behind find it there. The link
+keeps the buffer's name, the session of the owner that has it, and the file's stamp as the owner
+last told it. When the owner is gone, whoever was waiting for an answer gets `'gone'`:
 
 ```lua,check
 function listen(owner)
@@ -340,6 +385,10 @@ function listen(owner)
         elseif msg.kind == 'opened' or msg.kind == 'ops' then
             pull(remote.links[msg.path], body)
         end
+
+        local l = remote.links[msg.path]
+        if l and msg.kind == 'opened' then l.name, l.session = msg.name, remote.session end
+        if l and msg.stamp ~= nil then l.stamp = msg.stamp end
 
         if msg.id then
             coroutine.yield({ 'send', remote.waiting[msg.id], msg })
@@ -357,11 +406,11 @@ function listen(owner)
     coroutine.yield({ 'post', { kind = 'owner', what = 'gone' } })
 end
 
-local function request(msg)
+local function request(msg, body)
     remote.asked = remote.asked + 1
     msg.id = remote.asked
     remote.waiting[msg.id] = gauchito.channel()
-    put(remote.owner, msg)
+    put(remote.owner, msg, body)
     return coroutine.yield({ 'recv', remote.waiting[msg.id] })
 end
 ```
@@ -429,33 +478,48 @@ end
 ## A lost connection
 
 When the owner is gone the main loop gets an `owner` event with `what = 'gone'`. The window still
-has its text and keeps editing. `resume` reaches the owner again. If it is the same owner, it has
-every buffer: opening each file again merges what the owner got meanwhile, and the window sends
-every op since its link began, since it can't know which ones arrived. Merging an op twice changes
-nothing, so sending too many is safe.
+has its text and keeps editing. `resume` reaches the owner again and goes through its links.
 
-If the owner started again, it read the files from the disk and knows nothing of these replicas.
-`resume` then answers them and forgets them, and `reapply` opens a file again and puts a replica's
-text in as one edit. What another program wrote to the file in between is lost in that edit, so a
-config asks before it saves:
+A link whose session is this owner's is a buffer the owner still has: opening the file again
+merges what the owner got meanwhile, and the window sends every op since its link began, since it
+can't know which ones arrived. Merging an op twice changes nothing, so sending too many is safe.
+
+Any other link is of an owner that is no more. The window gives this one the buffer with `adopt`,
+and from there it is as if nothing had happened: the same text, with its history, and the stamp
+of the file as the window last heard it. So if another program wrote the file in between, the next
+save answers `'changed on disk'`, as it would have.
+
+`'another document'` is the one case left: this owner already read the file from the disk for
+someone else. `resume` answers those links and forgets them, and `reapply` opens the file again and
+puts a replica's text in as [text from outside](@/concepts/replicas.md#text-from-outside): one edit
+that changes what differs, on top of what the owner has.
 
 ```lua,check
 local function resume()
-    local same, err = connect()
-    if same == nil then return nil, err end
+    local ok, err = connect()
+    if not ok then return nil, err end
 
-    if not same then
-        local orphans = remote.links
-        remote.links = {}
-        return orphans
-    end
-
+    local orphans = {}
     for path, l in pairs(remote.links) do
-        request({ kind = 'open', path = path })
-        l.sent = l.base
+        local v = l.buf.version
+
+        if l.session == remote.session then
+            request({ kind = 'open', path = path })
+            l.sent = l.base
+        else
+            local answer = request({ kind = 'adopt', path = path, name = l.name, stamp = l.stamp }, l.buf:ops())
+            if answer.err == 'another document' then
+                orphans[path], remote.links[path] = l, nil
+            elseif answer.err then
+                return nil, answer.err
+            else
+                l.sent, l.base = v, v
+            end
+        end
     end
+
     sync()
-    return {}
+    return orphans
 end
 
 local function reapply(path, orphan)
@@ -525,7 +589,12 @@ return function()
     while true do
         local event = coroutine.yield({ 'input' })
         if event.kind == 'owner' and event.what == 'gone' then
-            message = resume() and 'back' or 'no owner'
+            local orphans = resume()
+            if orphans and orphans[path] then
+                buf = reapply(path, orphans[path])
+                sel = gauchito.selection(buf)
+            end
+            message = orphans and 'back' or 'no owner'
         elseif event.kind == 'key' and event.ctrl and event.ch == 's' then
             local saved, err = save_remote(path)
             file.saved, message = saved or file.saved, err or 'saved'

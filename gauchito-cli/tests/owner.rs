@@ -178,7 +178,7 @@ fn a_window_reaches_the_owner_through_a_bridge_and_asks_for_its_disk() {
         buf:apply({ gauchito.splice(0, 0, 'X') })
         local saved, why = save_remote(path)
         assert(not saved and not reload_remote(path))
-        assert(wait('ops').what == 'ops')
+        repeat until wait('ops').what == 'ops'
 
         local listed = mirror(dir)
         assert(ask({ 'mkdir', dir .. '/sub' }))
@@ -196,5 +196,69 @@ fn a_window_reaches_the_owner_through_a_bridge_and_asks_for_its_disk() {
         said(machine.window(&[])),
         "hola mundo\n|otra cosa\n|changed on disk|notes.txt|notes.txt sub/|not allowed|is not a file"
     );
+    assert!(machine.owner_left(), "the owner was still listening after its window left");
+}
+
+#[test]
+fn a_window_gives_its_text_to_an_owner_that_started_again() {
+    let machine = machine(
+        "restarted",
+        r#"
+        local path, gau = table.unpack(gauchito.argv)
+        local function kill_owner()
+            local out = coroutine.yield({ 'run', 'pkill', '-KILL', '-f', gauchito.config .. ' --owner' })
+            assert(out.code == 0, tostring(out.code) .. out.stderr)
+            repeat until wait('gone').what == 'gone'
+        end
+        local function disk() return (coroutine.yield({ 'read', path })) end
+
+        remote.gau = gau
+        assert(connect())
+        buf = assert(open_remote(path))
+        sel = gauchito.selection(buf)
+
+        buf:apply({ gauchito.splice(0, 0, 'A') })
+        assert(save_remote(path))
+        local typed = buf:apply({ gauchito.splice(0, 0, 'B') })
+        sync()
+
+        local first = remote.session
+        kill_owner()
+        buf:apply({ gauchito.splice(0, 0, 'C') })
+        assert(next(assert(resume())) == nil and remote.session ~= first)
+        assert(save_remote(path))
+        local adopted = disk()
+
+        buf:undo({ typed })
+        assert(save_remote(path))
+        local undone = disk()
+
+        kill_owner()
+        coroutine.yield({ 'run', 'sh', '-c', 'printf "otra cosa\n" > "$0"', path })
+        assert(next(assert(resume())) == nil)
+        local saved, why = save_remote(path)
+        assert(save_remote(path, true))
+        local forced = disk()
+
+        kill_owner()
+        local mine = remote.links[path]
+        remote.links[path] = nil
+        assert(connect())
+        assert(open_remote(path))
+        coroutine.yield({ 'close', remote.owner })
+        repeat until wait('gone').what == 'gone'
+        remote.links[path] = mine
+        mine.buf:apply({ gauchito.splice(0, 0, 'D') })
+
+        local orphans = assert(resume())
+        buf = reapply(path, orphans[path])
+        assert(save_remote(path))
+
+        local out = { adopted, undone, tostring(saved), why, forced, disk() }
+        coroutine.yield({ 'send', gauchito.stdio, table.concat(out, '|') })
+        "#,
+    );
+
+    assert_eq!(said(machine.window(&[])), "CBAhola\n|CAhola\n|nil|changed on disk|CAhola\n|DCAhola\n");
     assert!(machine.owner_left(), "the owner was still listening after its window left");
 }

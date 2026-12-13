@@ -74,7 +74,9 @@ local owner = coroutine.yield({ 'connect', gauchito.dirs.state .. '/owner.sock' 
 ```
 
 A connection is read and written like a program: `send`, `recv` with `upto` or `n`, and `close`.
-When the other end closes or its `gau` quits, `recv` answers `nil`.
+When the other end closes or its `gau` quits, `recv` answers `nil`. `close` says that nothing more
+will be sent, and what the other end sends still arrives: a side that reads `nil` closes its own
+end, and then both are done.
 
 `listen` answers `nil` and `'exists'` when something is already at the path, and `connect` answers
 `nil` and `'missing'` when nothing is. A `gau` that was killed leaves its socket's file behind:

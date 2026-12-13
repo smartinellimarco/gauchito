@@ -1147,6 +1147,8 @@ function gauchito.stamp(text) end
 ---@answer string? bytes # nil once the output ends
 
 --- Closes a spawned program's stdin once the sends asked before it are written, and answers true.
+--- On a connection it says the same thing, that nothing more will be sent: the other end reads what
+--- is left and then nil. What the other end sends still arrives, until it closes too.
 ---@class gauchito.CloseRequest
 ---@field [1] "close"
 ---@field [2] gauchito.Process # process
