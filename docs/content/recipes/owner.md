@@ -542,7 +542,7 @@ end
 on this machine:
 
 ```lua,check
-local remote = { links = {}, waiting = {}, asked = 0 }
+local remote = { links = {}, waiting = {}, dropped = {}, asked = 0 }
 local listen
 
 local function connect()
@@ -678,6 +678,12 @@ local function sync()
     for path, l in pairs(remote.links) do
         push(l, remote.owner, path)
     end
+
+    local dropped = remote.dropped
+    remote.dropped = {}
+    for _, id in ipairs(dropped) do
+        put(remote.owner, { kind = 'cancel', id = id })
+    end
 end
 
 local function save_remote(path, force)
@@ -705,8 +711,18 @@ local function notes(path, of)
     return placed
 end
 
+local function held(id)
+    local function drop()
+        if not remote.waiting[id] then return end
+        remote.waiting[id] = nil
+        remote.dropped[#remote.dropped + 1] = id
+    end
+    return setmetatable({}, { __close = drop })
+end
+
 local function ask(args, options, body, each)
     local id = start({ kind = 'ask', args = args, options = options or {}, parts = each ~= nil }, body)
+    local asked <close> = held(id)
 
     while true do
         local answer = part(id)
@@ -719,6 +735,11 @@ local function ask(args, options, body, each)
     end
 end
 ```
+
+A coroutine that asks can be [cancelled](@/concepts/background.md#cancelling) before the answer
+comes, as a search is when its query changes. `held` is what `ask` holds while it waits: closed
+with an answer still owed, it notes the id, and the next `sync` tells the owner to give that
+request up. So whoever cancels the coroutine knows nothing of the owner.
 
 The main loop calls `sync` after each key. `save_remote` sends the ops first and then asks: the
 owner has every op sent before the request, because a stream keeps its order. On

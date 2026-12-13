@@ -142,6 +142,31 @@ Use this instead of Lua's `coroutine.close`: `gau` doesn't hear about that one, 
 was waiting on would go on. A coroutine can't cancel itself, and cancelling the main function
 quits `gau`.
 
+What a coroutine holds that isn't a request of its own, as a job it asked another process for,
+it lets go of with Lua's `<close>`: a variable declared so has its `__close` called when the
+coroutine ends, cancelled or not. A cancelled coroutine is closed from outside, so its `__close`
+can't yield. It leaves a note, and a coroutine that lives on does what takes a request:
+
+```lua,check
+local dropped = {}
+
+local function held(job)
+    return setmetatable({}, { __close = function() dropped[#dropped + 1] = job end })
+end
+
+local waiting = coroutine.create(function()
+    local mine <close> = held('search 7')
+    coroutine.yield({ 'sleep', 60000 })
+end)
+coroutine.yield(waiting)
+coroutine.yield({ 'sleep', 1 })
+
+coroutine.yield({ 'cancel', waiting })
+assert(dropped[1] == 'search 7')
+```
+
+So whoever cancels needs to know nothing of what the coroutine was doing.
+
 `run` has no timeout: to give up on a program that hangs, cancel its coroutine. When `gau` quits,
 writes in progress finish and everything else is cancelled.
 

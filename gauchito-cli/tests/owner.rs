@@ -265,13 +265,23 @@ fn a_window_reaches_the_owner_through_a_bridge_and_asks_for_its_disk() {
         assert(ask({ 'mkdir', dir .. '/sub' }))
         local quiet = coroutine.yield({ 'input', only = 'owner', timeout = 300 })
         local binary, not_text = ask({ 'run', 'printf', [[\377]] })
+        local function sleeping()
+            return coroutine.yield({ 'run', 'pgrep', '-f', 'sleep 3[1]' }).code == 0
+        end
+        local asking = coroutine.create(function() ask({ 'run', 'sleep', '31' }) end)
+        coroutine.yield(asking)
+        repeat coroutine.yield({ 'sleep', 20 }) until sleeping()
+        coroutine.yield({ 'cancel', asking })
+        sync()
+        ask({ 'stat', dir })
+        local given_up = not sleeping()
         local refused, no = ask({ 'spawn', 'true' })
         local missing, gone = open_remote(dir)
 
         local seen = {
             first, text(), why, table.concat(listed, ' '), tostring(#bytes), tostring(stamp == same and same == now),
             out.stdout, table.concat(found, ' '), tostring(all), tostring(quiet), not_text, no, gone,
-            tostring(again_ ~= nil and late == nil), stale,
+            tostring(again_ ~= nil and late == nil), stale, tostring(given_up),
         }
         coroutine.yield({ 'send', gauchito.stdio, table.concat(seen, '|') })
         "#,
@@ -279,7 +289,7 @@ fn a_window_reaches_the_owner_through_a_bridge_and_asks_for_its_disk() {
 
     assert_eq!(
         said(machine.window(&[])),
-        "hola mundo\n|otra cosa\n|changed on disk|notes.txt|3|true|eco|new.txt notes.txt|true|nil|not text|not allowed|is not a file|true|changed on disk"
+        "hola mundo\n|otra cosa\n|changed on disk|notes.txt|3|true|eco|new.txt notes.txt|true|nil|not text|not allowed|is not a file|true|changed on disk|true"
     );
     assert!(machine.owner_left(), "the owner was still listening after its window left");
 }
