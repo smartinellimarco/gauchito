@@ -639,3 +639,19 @@ fn two_buffers_that_meet_swap_what_each_other_s_vector_lacks() {
 
     assert_eq!(seen, "|true|true|¡hola!|true|0|nil|not a vector|2");
 }
+
+#[test]
+fn a_buffer_made_from_another_keeps_its_text_and_does_not_follow_it() {
+    let (rt, _keys) = runtime(vec![]);
+    let seen: String = eval(
+        &rt,
+        "local buf = gauchito.buffer('hola mundo')
+         local whole, part = gauchito.buffer(buf), gauchito.buffer({ buf, 5, 10 })
+         buf:apply({ gauchito.splice(0, 4, 'chau') })
+         whole:apply({ gauchito.splice(0, 0, '>') })
+         return table.concat({ buf:slice(0, buf:len()), whole:slice(0, whole:len()), part:slice(0, part:len()) }, '|')",
+    );
+
+    assert_eq!(seen, "chau mundo|>hola mundo|mundo");
+    assert!(error(&rt, "gauchito.buffer(1)").contains("buffer: a string, a buffer or { buf, from, to }"));
+}

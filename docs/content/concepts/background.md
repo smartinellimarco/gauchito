@@ -177,6 +177,20 @@ assert(buf:map(10, v, 'right') == 12)
 new text, `'right'` after. To keep the positions around, make them [marks](@/concepts/marks.md), which follow
 the text from then on.
 
+An answer that speaks in lines and columns, as a language server's does, has to be read against
+the text it was asked about. `gauchito.buffer(buf)` keeps that text: a buffer with what `buf` holds
+now, which costs a pointer and doesn't follow it. Read the answer there, then map it:
+
+```lua,check
+local buf = gauchito.buffer('uno\ndos\n')
+local asked, v = gauchito.buffer(buf), buf.version
+
+buf:apply({ gauchito.splice(0, 0, 'cero\n') })   -- typed while the answer was on its way
+
+local pos = asked:bol(1)                         -- the answer said line 1, as it was
+assert(buf:map(pos, v, 'right') == buf:bol(2))
+```
+
 ## Your own coroutines
 
 `gau` only answers requests from the coroutines it runs: the main function and the ones you

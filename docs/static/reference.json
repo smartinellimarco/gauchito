@@ -222,15 +222,22 @@
         "params": [
           {
             "desc": "",
-            "name": "bytes?",
+            "name": "text?",
             "type": [
               {
-                "text": "string"
+                "text": ""
+              },
+              {
+                "href": "../buffers/#text",
+                "text": "Text"
+              },
+              {
+                "text": ""
               }
             ]
           }
         ],
-        "prose": "Makes a buffer that holds `bytes`, or an empty one without them. Nothing is guessed or repaired:\nbytes that aren't UTF-8 are refused, with nil and `not utf-8`, and a byte order mark stays in\nthe text as its first char.\n\nA file opens through `read` with `buffer = true`, which makes the buffer without passing its\ntext through Lua.\n\n```lua\nlocal buf = gauchito.buffer('hola\\n')\n```\n",
+        "prose": "Makes a buffer that holds `text`, or an empty one without it. Nothing is guessed or repaired:\nbytes that aren't UTF-8 are refused, with nil and `not utf-8`, and a byte order mark stays in\nthe text as its first char.\n\nA buffer made from another buffer holds the text that one has now and doesn't follow it. It\ncosts a pointer, whatever the size, so it is how to keep the text of a moment: what a search or\na language server was asked about, to read their answer against after the buffer moved on.\n\nA file opens through `read` with `buffer = true`, which makes the buffer without passing its\ntext through Lua.\n\nErrors: `buffer: a string, a buffer or { buf, from, to }`.\n\n```lua\nlocal buf = gauchito.buffer('hola\\n')\nlocal then_, v = gauchito.buffer(buf), buf.version\n```\n",
         "returns": [
           {
             "desc": "",

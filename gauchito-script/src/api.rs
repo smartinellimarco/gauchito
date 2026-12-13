@@ -62,10 +62,13 @@ pub(crate) fn env(lua: &Lua, argv: Vec<String>, host: Rc<Host>) -> LuaResult<Lua
     dirs.set("cache", paths::cache_dir().to_string_lossy().into_owned())?;
     gauchito.set("dirs", dirs)?;
 
-    let buffer = lua.create_function(|_, bytes: Option<LuaString>| {
-        let made = match bytes {
-            Some(bytes) => Buffer::from_utf8(&bytes.as_bytes()),
-            None => Ok(Buffer::new()),
+    let buffer = lua.create_function(|_, text: LuaValue| {
+        let made = match text {
+            LuaValue::Nil => Ok(Buffer::new()),
+            text => match Text::read(text, "buffer")? {
+                Text::Bytes(bytes) => Buffer::from_utf8(&bytes),
+                Text::Rope(rope, from, to) => Ok(Buffer::from_rope(rope.slice(from..to).into())),
+            },
         };
 
         match made {

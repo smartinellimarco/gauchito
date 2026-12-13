@@ -217,20 +217,27 @@ function gauchito.mouse(on) end
 -- A buffer changes only through batches of splices, and every batch has a version to undo or to map
 -- positions from.
 
---- Makes a buffer that holds `bytes`, or an empty one without them. Nothing is guessed or repaired:
+--- Makes a buffer that holds `text`, or an empty one without it. Nothing is guessed or repaired:
 --- bytes that aren't UTF-8 are refused, with nil and `not utf-8`, and a byte order mark stays in
 --- the text as its first char.
+---
+--- A buffer made from another buffer holds the text that one has now and doesn't follow it. It
+--- costs a pointer, whatever the size, so it is how to keep the text of a moment: what a search or
+--- a language server was asked about, to read their answer against after the buffer moved on.
 ---
 --- A file opens through `read` with `buffer = true`, which makes the buffer without passing its
 --- text through Lua.
 ---
+--- Errors: `buffer: a string, a buffer or { buf, from, to }`.
+---
 --- ```lua
 --- local buf = gauchito.buffer('hola\n')
+--- local then_, v = gauchito.buffer(buf), buf.version
 --- ```
----@param bytes? string
+---@param text? gauchito.Text
 ---@return gauchito.Buffer?
 ---@return string? err # `not utf-8`
-function gauchito.buffer(bytes) end
+function gauchito.buffer(text) end
 
 --- Text, the positions that live on it, and a version. A buffer has no path: the config tracks
 --- which file it came from.
