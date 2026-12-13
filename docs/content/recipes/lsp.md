@@ -33,11 +33,15 @@ never cut and two are never glued.
 
 Only one coroutine can read a program, and answers come in any order. So one coroutine reads
 everything and hands each answer to the channel of whoever asked, by the `id` the request carried.
-What the server says on its own, like diagnostics, has no `id` and goes to the main loop as an
-event:
+What the server says on its own, like diagnostics, has no `id` and goes to `notified`, which
+posts it to the main loop as an event:
 
 ```lua,check
 local waiting, next_id = {}, 0
+
+local notified = function(method, params)
+    coroutine.yield({ 'post', { kind = 'lsp', method = method, params = params } })
+end
 
 local function listen(server)
     while true do
@@ -48,7 +52,7 @@ local function listen(server)
             waiting[message.id] = nil
             coroutine.yield({ 'send', asker, message })
         elseif message.method then
-            coroutine.yield({ 'post', { kind = 'lsp', method = message.method, params = message.params } })
+            notified(message.method, message.params)
         end
     end
 end
@@ -159,7 +163,8 @@ end
 The server publishes diagnostics for a version of the text. The owner takes the ones for the text
 it has now, since the server sends them again after each change, and turns each range into two
 pins. A window places them in its own replica, which may be ahead: the pins land on the same text.
-`diagnose` runs in a coroutine of the owner, which has no keys to read:
+The owner has no main loop to post them to, so `diagnose` takes the place of `notified` there and
+the coroutine that reads the server calls it:
 
 ```lua,check
 local function at(shared, position)
@@ -167,26 +172,21 @@ local function at(shared, position)
     return math.min(shared:bol(n) + position.character, shared:eol(n))
 end
 
-local function diagnose()
-    while true do
-        local event = coroutine.yield({ 'input', only = 'lsp' })
-        local found = event.method == 'textDocument/publishDiagnostics' and event.params
-        local d = found and by_uri[found.uri]
+local function diagnose(method, found)
+    local d = method == 'textDocument/publishDiagnostics' and by_uri[found.uri]
+    if not d or (type(found.version) == 'number' and found.version ~= d.sent) then return end
 
-        if d and (type(found.version) ~= 'number' or found.version == d.sent) then
-            local list = {}
-            for i, diagnostic in ipairs(found.diagnostics) do
-                local range = diagnostic.range
-                list[i] = {
-                    from = d.buf:pin(at(d.buf, range.start), 'right'),
-                    to = d.buf:pin(at(d.buf, range['end']), 'left'),
-                    message = diagnostic.message,
-                    severity = diagnostic.severity,
-                }
-            end
-            tell(d, { of = 'diagnostics', notes = list })
-        end
+    local list = {}
+    for i, diagnostic in ipairs(found.diagnostics) do
+        local range = diagnostic.range
+        list[i] = {
+            from = d.buf:pin(at(d.buf, range.start), 'right'),
+            to = d.buf:pin(at(d.buf, range['end']), 'left'),
+            message = diagnostic.message,
+            severity = diagnostic.severity,
+        }
     end
+    tell(d, { of = 'diagnostics', notes = list })
 end
 ```
 
@@ -217,7 +217,7 @@ if gauchito.argv[1] == '--owner' then
     servers.lua = { 'lua-language-server' }
     follow.opened, follow.changed, follow.closed = opened, changed, closed
     allowed.hover = hover_at
-    coroutine.yield(coroutine.create(diagnose))
+    notified = diagnose
     return owner()
 end
 ```

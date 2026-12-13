@@ -41,7 +41,7 @@ fn config(driver: &str, history: &str) -> String {
                 servers.txt = {{ gauchito.exe, '-c', gauchito.config, '--server' }}
                 follow.opened, follow.changed, follow.closed = opened, changed, closed
                 allowed.hover = hover_at
-                coroutine.yield(coroutine.create(diagnose))
+                notified = diagnose
                 return owner()
             end
             if gauchito.argv[1] == '--server' then
@@ -334,7 +334,8 @@ fn a_document_outlives_its_owner_with_its_history_and_what_was_never_saved() {
 }
 
 #[test]
-fn a_window_whose_document_the_owner_no_longer_has_puts_in_what_it_never_saw_saved() {
+fn a_window_whose_document_the_owner_no_longer_has_puts_in_what_it_never_saw_saved_and_an_owner_asked_to_quit_keeps_its_documents()
+ {
     let machine = machine_with(
         "renamed",
         r#"
@@ -356,13 +357,22 @@ fn a_window_whose_document_the_owner_no_longer_has_puts_in_what_it_never_saw_sav
         again()
         local let_go = remote.links[path].name ~= second and not modified(path) and text()
 
-        local seen = { tostring(fresh), tostring(let_go) }
+        local third = remote.links[path].name
+        buf:apply({ gauchito.splice(0, 0, 'S') })
+        sync()
+        ask({ 'stat', path })
+        coroutine.yield({ 'run', 'pkill', '-TERM', '-f', gauchito.config .. ' --owner' })
+        until_said('gone')
+        again()
+        local asked = remote.links[path].name == third and modified(path) and text()
+
+        local seen = { tostring(fresh), tostring(let_go), tostring(asked) }
         coroutine.yield({ 'send', gauchito.stdio, table.concat(seen, '|') })
         "#,
         "0",
     );
 
-    assert_eq!(said(machine.window(&[])), "Ahola\n|otra\n");
+    assert_eq!(said(machine.window(&[])), "Ahola\n|otra\n|Sotra\n");
     assert!(machine.owner_left(), "the owner was still listening after its window left");
 }
 

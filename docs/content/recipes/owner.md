@@ -216,7 +216,6 @@ allowed.mkdir, allowed.rename, allowed.copy, allowed.remove = true, true, true, 
 local function owner()
     local docs, asks, windows, left, named = {}, {}, 0, 0, 0
     local session = os.time() .. '-' .. math.random(1 << 30)
-    local main = coroutine.running()
     local door = coroutine.yield({ 'listen', socket_path() })
     if not door then return end
 
@@ -408,14 +407,19 @@ local function owner()
         end
     end
 
+    local function quit()
+        for _, d in pairs(docs) do
+            keep_ops(d)
+            keep_head(d)
+        end
+        coroutine.yield({ 'close', door })
+    end
+
     local function alone()
         left = left + 1
         local last = left
         coroutine.yield({ 'sleep', LINGER })
-        if windows == 0 and left == last then
-            coroutine.yield({ 'close', door })
-            coroutine.yield({ 'cancel', main })
-        end
+        if windows == 0 and left == last then quit() end
     end
 
     local function leave(window)
@@ -471,8 +475,13 @@ local function owner()
     end
 
     coroutine.yield(coroutine.create(alone))
+    coroutine.yield(coroutine.create(function()
+        coroutine.yield({ 'input', only = 'signal' })
+        quit()
+    end))
     while true do
         local window = coroutine.yield({ 'recv', door })
+        if not window then return end
         coroutine.yield(coroutine.create(function() serve(window) end))
     end
 end
@@ -493,9 +502,10 @@ travel as the body, and a stamp as its text, both ways: the text of one in `expe
 is a stamp again at the owner. Everything else goes as JSON, which holds text: an
 answer with bytes inside a table, as what a program printed can be, is answered `'not text'`.
 
-Whenever the owner finds itself with no window, when it starts and when one leaves, it waits
-`LINGER` milliseconds for one to come, then quits. It holds nothing by then: every document is in
-the state folder, with what was never saved.
+The owner ends when its door closes: `quit` writes what is in memory to the state folder and
+closes it. Whenever the owner finds itself with no window, when it starts and when one leaves, it
+waits `LINGER` milliseconds for one to come, then quits. A signal to quit can find it with
+windows: each of them then reaches an owner again and meets the same documents.
 
 ## The bridge
 
