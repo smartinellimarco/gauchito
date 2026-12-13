@@ -25,25 +25,51 @@ fn blocks(page: &str, fence: &str) -> String {
     code
 }
 
-fn config(driver: &str) -> String {
+fn config(driver: &str, history: &str) -> String {
     let tutorial = std::fs::read_to_string(docs().join("tutorial.md")).unwrap();
     let (_, whole) = tutorial.split_once("## The whole file").unwrap();
     let (_, code) = whole.split_once("```lua\n").unwrap();
     let (top, _) = code.split_once("return function()").unwrap();
-    let recipe = blocks("recipes/owner.md", "```lua,check").replace("local LINGER = 60000", "local LINGER = 400");
+    let recipe = blocks("recipes/owner.md", "```lua,check")
+        .replace("local LINGER = 60000", "local LINGER = 400")
+        .replace("local HISTORY = 8", &format!("local HISTORY = {history}"));
 
     format!(
         "{top}{recipe}return function()
             if gauchito.argv[1] == '--owner' then return owner() end
-            if gauchito.argv[1] == '--bridge' then return bridge(gauchito.argv[2]) end
+            if gauchito.argv[1] == '--bridge' then return bridge() end
+            local path, role = table.unpack(gauchito.argv)
             local function text() return buf:slice(0, buf:len()) end
+            local function disk() return (coroutine.yield({{ 'read', path }})) end
             local function wait(what)
                 local event = coroutine.yield({{ 'input', only = 'owner', timeout = 5000 }})
                 assert(event, 'the owner never said ' .. what)
                 return event
             end
+            local function until_said(what)
+                repeat until wait(what).what == what
+            end
             local function until_has(part)
                 while not text():find(part, 1, true) do wait(part) end
+            end
+            local function kill_owner()
+                local out = coroutine.yield({{ 'run', 'pkill', '-KILL', '-f', gauchito.config .. ' --owner' }})
+                assert(out.code == 0, 'no owner to kill')
+                until_said('gone')
+            end
+            local function owner_left()
+                until_said('gone')
+                for _ = 1, 100 do
+                    local out = coroutine.yield({{ 'run', 'pgrep', '-f', gauchito.config .. ' --owner' }})
+                    if out.code ~= 0 then return end
+                    coroutine.yield({{ 'sleep', 50 }})
+                end
+                error('the owner never left')
+            end
+            local function again()
+                assert(resume())
+                buf = remote.links[path].buf
+                sel = gauchito.selection(buf)
             end
             {driver}
         end\n"
@@ -56,12 +82,16 @@ struct Machine {
 }
 
 fn machine(name: &str, driver: &str) -> Machine {
+    machine_with(name, driver, "8")
+}
+
+fn machine_with(name: &str, driver: &str, history: &str) -> Machine {
     let dir = PathBuf::from(format!("/tmp/gau-{name}-{}", std::process::id()));
     let init = dir.join("init.lua");
 
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("project")).unwrap();
-    std::fs::write(&init, config(driver)).unwrap();
+    std::fs::write(&init, config(driver, history)).unwrap();
     std::fs::write(dir.join("project/notes.txt"), "hola\n").unwrap();
 
     Machine { dir, init }
@@ -73,7 +103,6 @@ impl Machine {
             .arg("-c")
             .arg(&self.init)
             .arg(self.dir.join("project/notes.txt"))
-            .arg(env!("CARGO_BIN_EXE_gau"))
             .args(args)
             .env("XDG_STATE_HOME", self.dir.join("state"))
             .stdin(Stdio::null())
@@ -81,6 +110,10 @@ impl Machine {
             .stderr(Stdio::piped())
             .spawn()
             .unwrap()
+    }
+
+    fn notes(&self) -> String {
+        std::fs::read_to_string(self.dir.join("project/notes.txt")).unwrap()
     }
 
     fn listening(&self) -> bool {
@@ -115,48 +148,48 @@ fn said(window: Child) -> String {
 }
 
 #[test]
-fn two_windows_share_an_owner_that_starts_alone_survives_a_lost_line_and_leaves_after_them() {
+fn windows_that_start_at_once_share_one_owner_that_survives_a_lost_line_and_leaves_after_them() {
     let machine = machine(
         "shared",
         r#"
-        local path, gau, role = table.unpack(gauchito.argv)
-        remote.gau = gau
         assert(connect())
         buf = assert(open_remote(path))
         sel = gauchito.selection(buf)
 
-        if role == 'second' then
-            until_has('A')
-            buf:apply({ gauchito.splice(buf:len(), buf:len(), 'B') })
-            assert(save_remote(path))
+        buf:apply({ gauchito.splice(0, 0, role) })
+        sync()
+        for _, other in ipairs({ 'A', 'B', 'C' }) do until_has(other) end
+        assert(modified(path))
+
+        if role ~= 'A' then
+            until_said('saved')
+            assert(not modified(path))
             return
         end
 
-        buf:apply({ gauchito.splice(0, 0, 'A') })
-        sync()
-        until_has('B')
-
-        local session = remote.session
         coroutine.yield({ 'close', remote.owner })
-        buf:apply({ gauchito.splice(0, 0, 'Z') })
+        buf:apply({ gauchito.splice(buf:len(), buf:len(), 'Z') })
         sync()
+        until_said('gone')
 
-        local orphans = assert(resume())
-        assert(next(orphans) == nil and remote.session == session)
-        local saved, why = save_remote(path)
-        assert(saved == buf.version, tostring(why) .. ' ' .. text())
+        again()
+        assert(save_remote(path))
+        assert(not modified(path))
         coroutine.yield({ 'send', gauchito.stdio, text() })
         "#,
     );
-    let first = machine.window(&["first"]);
+    let windows = [machine.window(&["A"]), machine.window(&["B"]), machine.window(&["C"])];
+    let mut said_by = Vec::new();
 
-    std::thread::sleep(Duration::from_millis(300));
+    for window in windows {
+        said_by.push(said(window));
+    }
 
-    let second = machine.window(&["second"]);
+    let text = machine.notes();
 
-    assert_eq!(said(second), "");
-    assert_eq!(said(first), "ZAhola\nB");
-    assert_eq!(std::fs::read_to_string(machine.dir.join("project/notes.txt")).unwrap(), "ZAhola\nB");
+    assert_eq!(said_by, [text.clone(), String::new(), String::new()]);
+    assert!(text.ends_with("hola\nZ"), "{text}");
+    assert_eq!(text.len(), "ABChola\nZ".len());
     assert!(machine.owner_left(), "the owner was still listening after its windows left");
 }
 
@@ -165,102 +198,135 @@ fn a_window_reaches_the_owner_through_a_bridge_and_asks_for_its_disk() {
     let machine = machine(
         "bridged",
         r#"
-        local path, gau = table.unpack(gauchito.argv)
         local dir = path:match('^(.*)/')
-        remote.via, remote.gau, remote.init = { 'env' }, gau, gauchito.config
+        remote.via, remote.gau, remote.init = { 'env' }, gauchito.exe, gauchito.config
         assert(connect())
         buf = assert(open_remote(path))
         sel = gauchito.selection(buf)
 
         buf:apply({ gauchito.splice(4, 4, ' mundo') })
-        assert(save_remote(path) == buf.version)
-        local first = coroutine.yield({ 'read', path })
+        assert(save_remote(path))
+        local first = ask({ 'read', path })
 
         coroutine.yield({ 'run', 'sh', '-c', 'printf "otra cosa\n" > "$0"', path })
         buf:apply({ gauchito.splice(0, 0, 'X') })
         local saved, why = save_remote(path)
         assert(not saved and not reload_remote(path))
-        repeat until wait('ops').what == 'ops'
+        until_has('otra')
 
-        local listed = mirror(dir)
+        local listed, watch = mirror(dir)
+        local stamp = ask({ 'write', dir .. '/new.txt' }, { expected = false }, 'a\255b')
+        until_said('changes')
+        local bytes, same = ask({ 'read', dir .. '/new.txt' })
+        local now = ask({ 'stat', dir .. '/new.txt' })
+        local out = ask({ 'run', 'sh', '-c', 'cat' }, { input = 'eco' })
+
+        local found = {}
+        local all = ask({ 'walk', dir }, nil, nil, function(some)
+            for _, name in ipairs(some) do found[#found + 1] = name end
+        end)
+        table.sort(found)
+
+        stop(watch)
+        while coroutine.yield({ 'input', only = 'owner', timeout = 300 }) do end
         assert(ask({ 'mkdir', dir .. '/sub' }))
-        repeat until wait('changes').what == 'changes'
-        local again = ask({ 'walk', dir })
-        local refused, no = ask({ 'run', 'true' })
+        local quiet = coroutine.yield({ 'input', only = 'owner', timeout = 300 })
+        local refused, no = ask({ 'spawn', 'true' })
         local missing, gone = open_remote(dir)
 
-        local out = { first, text(), why, table.concat(listed, ' '), table.concat(again, ' '), no, gone }
-        coroutine.yield({ 'send', gauchito.stdio, table.concat(out, '|') })
+        local seen = {
+            first, text(), why, table.concat(listed, ' '), tostring(#bytes), tostring(stamp == same and same == now),
+            out.stdout, table.concat(found, ' '), tostring(all), tostring(quiet), no, gone,
+        }
+        coroutine.yield({ 'send', gauchito.stdio, table.concat(seen, '|') })
         "#,
     );
 
     assert_eq!(
         said(machine.window(&[])),
-        "hola mundo\n|otra cosa\n|changed on disk|notes.txt|notes.txt sub/|not allowed|is not a file"
+        "hola mundo\n|otra cosa\n|changed on disk|notes.txt|3|true|eco|new.txt notes.txt|true|nil|not allowed|is not a file"
     );
     assert!(machine.owner_left(), "the owner was still listening after its window left");
 }
 
 #[test]
-fn a_window_gives_its_text_to_an_owner_that_started_again() {
+fn a_document_outlives_its_owner_with_its_history_and_what_was_never_saved() {
     let machine = machine(
-        "restarted",
+        "kept",
         r#"
-        local path, gau = table.unpack(gauchito.argv)
-        local function kill_owner()
-            local out = coroutine.yield({ 'run', 'pkill', '-KILL', '-f', gauchito.config .. ' --owner' })
-            assert(out.code == 0, tostring(out.code) .. out.stderr)
-            repeat until wait('gone').what == 'gone'
-        end
-        local function disk() return (coroutine.yield({ 'read', path })) end
-
-        remote.gau = gau
         assert(connect())
         buf = assert(open_remote(path))
         sel = gauchito.selection(buf)
+        local name = remote.links[path].name
+        assert(not modified(path))
 
-        buf:apply({ gauchito.splice(0, 0, 'A') })
+        local typed = buf:apply({ gauchito.splice(0, 0, 'A') })
         assert(save_remote(path))
-        local typed = buf:apply({ gauchito.splice(0, 0, 'B') })
+        buf:apply({ gauchito.splice(0, 0, 'B') })
         sync()
 
-        local first = remote.session
         kill_owner()
         buf:apply({ gauchito.splice(0, 0, 'C') })
-        assert(next(assert(resume())) == nil and remote.session ~= first)
-        assert(save_remote(path))
-        local adopted = disk()
-
+        again()
+        local same = remote.links[path].name == name and modified(path)
         buf:undo({ typed })
         assert(save_remote(path))
         local undone = disk()
 
-        kill_owner()
-        coroutine.yield({ 'run', 'sh', '-c', 'printf "otra cosa\n" > "$0"', path })
-        assert(next(assert(resume())) == nil)
-        local saved, why = save_remote(path)
-        assert(save_remote(path, true))
-        local forced = disk()
-
-        kill_owner()
-        local mine = remote.links[path]
-        remote.links[path] = nil
-        assert(connect())
-        assert(open_remote(path))
         coroutine.yield({ 'close', remote.owner })
-        repeat until wait('gone').what == 'gone'
-        remote.links[path] = mine
-        mine.buf:apply({ gauchito.splice(0, 0, 'D') })
+        owner_left()
+        coroutine.yield({ 'run', 'sh', '-c', 'printf "CBhola\notra\n" > "$0"', path })
+        buf:apply({ gauchito.splice(0, 0, 'D') })
+        again()
+        local merged = remote.links[path].name == name and text()
 
-        local orphans = assert(resume())
-        buf = reapply(path, orphans[path])
-        assert(save_remote(path))
+        buf:apply({ gauchito.splice(0, 0, 'E') })
+        sync()
+        coroutine.yield({ 'close', remote.owner })
+        owner_left()
+        remote.links = {}
+        assert(connect())
+        buf = assert(open_remote(path))
+        local unsaved = remote.links[path].name == name and modified(path) and text()
 
-        local out = { adopted, undone, tostring(saved), why, forced, disk() }
-        coroutine.yield({ 'send', gauchito.stdio, table.concat(out, '|') })
+        local seen = { tostring(same), undone, tostring(merged), tostring(unsaved), disk() }
+        coroutine.yield({ 'send', gauchito.stdio, table.concat(seen, '|') })
         "#,
     );
 
-    assert_eq!(said(machine.window(&[])), "CBAhola\n|CAhola\n|nil|changed on disk|CAhola\n|DCAhola\n");
+    assert_eq!(said(machine.window(&[])), "true|CBhola\n|DCBhola\notra\n|EDCBhola\notra\n|CBhola\notra\n");
+    assert!(machine.owner_left(), "the owner was still listening after its window left");
+}
+
+#[test]
+fn a_window_whose_document_the_owner_no_longer_has_puts_in_what_it_never_saw_saved() {
+    let machine = machine_with(
+        "renamed",
+        r#"
+        assert(connect())
+        buf = assert(open_remote(path))
+        sel = gauchito.selection(buf)
+        local first = remote.links[path].name
+
+        kill_owner()
+        buf:apply({ gauchito.splice(0, 0, 'A') })
+        again()
+        local fresh = remote.links[path].name ~= first and modified(path) and text()
+        assert(save_remote(path))
+        local second = remote.links[path].name
+
+        coroutine.yield({ 'close', remote.owner })
+        owner_left()
+        coroutine.yield({ 'run', 'sh', '-c', 'printf "otra\n" > "$0"', path })
+        again()
+        local let_go = remote.links[path].name ~= second and not modified(path) and text()
+
+        local seen = { tostring(fresh), tostring(let_go) }
+        coroutine.yield({ 'send', gauchito.stdio, table.concat(seen, '|') })
+        "#,
+        "0",
+    );
+
+    assert_eq!(said(machine.window(&[])), "Ahola\n|otra\n");
     assert!(machine.owner_left(), "the owner was still listening after its window left");
 }
