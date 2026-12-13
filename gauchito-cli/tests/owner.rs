@@ -33,10 +33,41 @@ fn config(driver: &str, history: &str) -> String {
     let recipe = blocks("recipes/owner.md", "```lua,check")
         .replace("local LINGER = 60000", "local LINGER = 400")
         .replace("local HISTORY = 8", &format!("local HISTORY = {history}"));
+    let lsp = blocks("recipes/lsp.md", "```lua,check");
 
     format!(
-        "{top}{recipe}return function()
-            if gauchito.argv[1] == '--owner' then return owner() end
+        "{top}{recipe}{lsp}return function()
+            if gauchito.argv[1] == '--owner' then
+                servers.txt = {{ gauchito.exe, '-c', gauchito.config, '--server' }}
+                follow.opened, follow.changed, follow.closed = opened, changed, closed
+                allowed.hover = hover_at
+                coroutine.yield(coroutine.create(diagnose))
+                return owner()
+            end
+            if gauchito.argv[1] == '--server' then
+                while true do
+                    local message = read(gauchito.stdio)
+                    if not message then return end
+                    local doc = message.params and message.params.textDocument
+                    local changes = message.params and message.params.contentChanges
+                    local text = doc and doc.text or changes and changes[1].text
+                    if message.method == 'textDocument/hover' then
+                        local at = message.params.position
+                        write(gauchito.stdio, {{ id = message.id, result = {{ contents = at.line .. ':' .. at.character }} }})
+                    elseif message.id then
+                        write(gauchito.stdio, {{ id = message.id, result = {{}} }})
+                    elseif text then
+                        local found = {{}}
+                        local from, to = text:find('MAL', 1, true)
+                        if from then
+                            local range = {{ start = {{ line = 0, character = from - 1 }}, ['end'] = {{ line = 0, character = to }} }}
+                            found[1] = {{ range = range, message = 'mal', severity = 1 }}
+                        end
+                        local params = {{ uri = doc.uri, version = doc.version, diagnostics = found }}
+                        write(gauchito.stdio, {{ method = 'textDocument/publishDiagnostics', params = params }})
+                    end
+                end
+            end
             if gauchito.argv[1] == '--bridge' then return bridge() end
             local path, role = table.unpack(gauchito.argv)
             local function text() return buf:slice(0, buf:len()) end
@@ -329,4 +360,56 @@ fn a_window_whose_document_the_owner_no_longer_has_puts_in_what_it_never_saw_sav
 
     assert_eq!(said(machine.window(&[])), "Ahola\n|otra\n");
     assert!(machine.owner_left(), "the owner was still listening after its window left");
+}
+
+#[test]
+fn a_language_server_at_the_owner_marks_every_window_s_text_and_answers_about_a_place() {
+    let machine = machine(
+        "served",
+        r#"
+        local function marked()
+            local found = {}
+            for i, note in ipairs(notes(path, 'diagnostics')) do
+                found[i] = text():sub(note.from + 1, note.to) .. '@' .. note.from .. ':' .. note.note.message
+            end
+            return table.concat(found, ' ')
+        end
+
+        assert(connect())
+        buf = assert(open_remote(path))
+        sel = gauchito.selection(buf)
+
+        if role == 'late' then
+            while marked() == '' do wait('notes') end
+            local came = marked()
+            buf:apply({ gauchito.splice(buf:len(), buf:len(), 'Y') })
+            sync()
+            coroutine.yield({ 'send', gauchito.stdio, came })
+            return
+        end
+
+        buf:apply({ gauchito.splice(4, 4, ' MAL') })
+        sync()
+        while marked() == '' do wait('notes') end
+        local found = marked()
+
+        buf:apply({ gauchito.splice(0, 0, '>> ') })
+        local moved = marked()
+        local said = ask({ 'hover', path, buf:pin(11, 'left') })
+        local none, why = ask({ 'hover', path .. 'x', buf:pin(0, 'left') })
+
+        until_has('Y')
+        local seen = { found, moved, said, tostring(none), why }
+        coroutine.yield({ 'send', gauchito.stdio, table.concat(seen, '|') })
+        "#,
+    );
+    let first = machine.window(&["first"]);
+
+    std::thread::sleep(Duration::from_millis(600));
+
+    let late = machine.window(&["late"]);
+
+    assert_eq!(said(late), "MAL@5:mal");
+    assert_eq!(said(first), "MAL@5:mal|MAL@8:mal|0:8|nil|no server");
+    assert!(machine.owner_left(), "the owner was still listening after its windows left");
 }

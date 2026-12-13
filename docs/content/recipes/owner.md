@@ -53,7 +53,7 @@ moves that version past the merge, so the ops it just got aren't sent back:
 
 ```lua,check
 local function link(shared, name)
-    return { buf = shared, name = name, sent = shared.version }
+    return { buf = shared, name = name, sent = shared.version, notes = {} }
 end
 
 local function push(l, stream, path)
@@ -68,6 +68,30 @@ local function pull(l, ops)
     local _, edits, err = l.buf:merge(ops)
     if nothing_waiting then l.sent = l.buf.version end
     return edits, err
+end
+```
+
+## What the owner says about a document
+
+The owner can know things about a text that every window wants to show, as what a language
+server found in it. Those are **notes**: a list under a name, each with the
+[pins](@/concepts/replicas.md#positions-across-replicas) of where it is. `tell` sends a list to
+every window of a document and keeps it for the ones that come later. A pin means the same in
+every replica and follows the text, so a note stays on its text in each window, whatever was typed
+since.
+
+`follow` is where a config hooks what it runs at the owner: `opened` when a document comes to
+memory, `changed` after each merge, `closed` when it is let go of:
+
+```lua,check
+local follow = { opened = function() end, changed = function() end, closed = function() end }
+
+local function tell(d, msg)
+    msg.kind, msg.path = 'notes', d.path
+    d.notes[msg.of] = msg
+    for window in pairs(d.links) do
+        put(window, msg)
+    end
 end
 ```
 
@@ -176,7 +200,8 @@ is written. When its last window leaves, the document is written to the state fo
 of.
 
 `ask` runs a request on the owner's machine, which is how a window reads, lists, greps, renames or
-runs what is there. Which requests it runs is this config's choice, in `allowed`:
+runs what is there. Which requests it runs is this config's choice, in `allowed`. A name can also
+hold a function there, and then asking for it calls that function at the owner:
 
 ```lua,check
 local allowed = { read = true, write = true, stat = true, walk = true, grep = true, run = true, watch = true }
@@ -235,7 +260,7 @@ local function owner()
             d.stamp, d.saved = stamp, d.buf:vector()
         end
 
-        d.links, d.turn = {}, turn()
+        d.links, d.turn, d.notes = {}, turn(), {}
         return d
     end
 
@@ -244,6 +269,7 @@ local function owner()
             local d, err = load(msg.path)
             if not d then return reply(window, msg, { err = err }) end
             docs[msg.path] = docs[msg.path] or d
+            if docs[msg.path] == d then follow.opened(d) end
         end
 
         local d = docs[msg.path]
@@ -251,6 +277,9 @@ local function owner()
         local opened = { kind = 'opened', path = d.path, name = d.name, saved = d.saved, vector = d.buf:vector() }
         d.links[window] = link(d.buf, d.name)
         reply(window, msg, opened, missing)
+        for _, note in pairs(d.notes) do
+            put(window, note)
+        end
     end
 
     local function settle(d, stamp, vector)
@@ -281,6 +310,7 @@ local function owner()
             share(d)
             keep_ops(d)
             settle(d, stamp, d.buf:vector())
+            follow.changed(d)
         end)
         reply(window, msg, { err = not fresh and stamp or nil })
     end
@@ -289,6 +319,7 @@ local function owner()
         hold(d, function()
             pull(mine, ops)
             share(d)
+            follow.changed(d)
         end)
     end
 
@@ -298,7 +329,9 @@ local function owner()
                 keep_ops(d)
                 keep_head(d)
             end
-            if next(d.links) == nil then docs[d.path] = nil end
+            if next(d.links) ~= nil then return end
+            docs[d.path] = nil
+            follow.closed(d)
         end)
     end
 
@@ -316,6 +349,7 @@ local function owner()
 
     local function ask(window, msg, body)
         local request, found, results = msg.options, gauchito.channel(), nil
+        local service = allowed[msg.args[1]]
         for i, value in ipairs(msg.args) do
             request[i] = value
         end
@@ -323,7 +357,11 @@ local function owner()
         if msg.parts then request.into = found end
 
         local work = coroutine.create(function()
-            results = table.pack(coroutine.yield(request))
+            if type(service) == 'function' then
+                results = table.pack(service(table.unpack(request, 2)))
+            else
+                results = table.pack(coroutine.yield(request))
+            end
             coroutine.yield({ 'close', found })
         end)
         asks[window][msg.id] = { coroutine.running(), work }
@@ -530,6 +568,8 @@ function listen(owner)
             pull(l, body)
         elseif msg.kind == 'saved' and l then
             l.saved = msg.saved
+        elseif msg.kind == 'notes' and l then
+            l.notes[msg.of] = msg.notes
         end
 
         if msg.id and remote.waiting[msg.id] then
@@ -608,6 +648,15 @@ local function modified(path)
     return l.buf:vector() ~= l.saved
 end
 
+local function notes(path, of)
+    local l, placed = remote.links[path], {}
+    for _, note in ipairs(l.notes[of] or {}) do
+        local from, to = l.buf:place(note.from), l.buf:place(note.to)
+        if from and to then placed[#placed + 1] = { from = from, to = to, note = note } end
+    end
+    return placed
+end
+
 local function ask(args, options, body, each)
     local id = start({ kind = 'ask', args = args, options = options or {}, parts = each ~= nil }, body)
 
@@ -628,6 +677,10 @@ owner has every op sent before the request, because a stream keeps its order. On
 `'changed on disk'` the config decides, as with a local file: `reload_remote` brings the file's
 text in as ops, like any other edit, and `save_remote(path, true)` writes over it. `modified` is
 true in every window of a file from the first op any of them makes to the next save.
+
+`notes` answers where the owner's notes of one name are in this window's text now. When a list
+arrives the main loop gets an `owner` event with `what = 'notes'`; between two of them the pins
+keep each note on its text, so drawing places them again and nothing else.
 
 `ask` takes a request split in two, since JSON has no table that is both a list and a set of
 names. Text to hand over, as what `write` writes, goes third, and comes out the other side as the
