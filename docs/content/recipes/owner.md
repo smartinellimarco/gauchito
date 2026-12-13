@@ -68,25 +68,39 @@ end
 
 ## Reaching the owner
 
-The owner listens on a socket in the state folder, named after `gau`'s version so two versions
-never talk. `reach` connects to it. When nobody listens it starts one, detached through a shell so
-it stays when this `gau` quits, and connects once it is up:
+The owner listens on a socket in the state folder. Its name carries `gau`'s version and a checksum
+of this config's text, so a window only ever talks to an owner that runs the same `gau` and the
+same config; after an update, the old owner serves its old windows and leaves with them. `reach`
+connects to it. When nobody listens it starts one, detached through a shell so it stays when this
+`gau` quits, and connects once it is up:
 
 ```lua,check
-local SOCKET = gauchito.dirs.state .. '/owner-' .. gauchito.version .. '.sock'
 local LINGER = 60000
+local socket
+
+local function socket_path()
+    if socket then return socket end
+
+    local config, a, b = coroutine.yield({ 'read', gauchito.config }), 1, 0
+    for i = 1, #config do
+        a = (a + config:byte(i)) % 65521
+        b = (b + a) % 65521
+    end
+    socket = string.format('%s/owner-%s-%04x%04x.sock', gauchito.dirs.state, gauchito.version, b, a)
+    return socket
+end
 
 local function reach(gau)
-    local owner, why = coroutine.yield({ 'connect', SOCKET })
+    local owner, why = coroutine.yield({ 'connect', socket_path() })
     if owner then return owner end
 
-    if why == 'nobody listens' then coroutine.yield({ 'remove', SOCKET }) end
+    if why == 'nobody listens' then coroutine.yield({ 'remove', socket_path() }) end
     coroutine.yield({ 'mkdir', gauchito.dirs.state, parents = true })
     coroutine.yield({ 'run', 'sh', '-c', '"$0" -c "$1" --owner </dev/null >/dev/null 2>&1 &', gau, gauchito.config })
 
     for _ = 1, 200 do
         coroutine.yield({ 'sleep', 20 })
-        owner = coroutine.yield({ 'connect', SOCKET })
+        owner = coroutine.yield({ 'connect', socket_path() })
         if owner then return owner end
     end
 end
@@ -111,7 +125,7 @@ local function owner()
     local docs, windows, left = {}, 0, 0
     local session = os.time() .. '-' .. math.random(1 << 30)
     local main = coroutine.running()
-    local door = coroutine.yield({ 'listen', SOCKET })
+    local door = coroutine.yield({ 'listen', socket_path() })
     if not door then return end
 
     local function reply(window, msg, answer, body)
@@ -129,19 +143,6 @@ local function owner()
         end
     end
 
-    local function open(window, msg)
-        if not docs[msg.path] then
-            local text, stamp = coroutine.yield({ 'read', msg.path, buffer = true })
-            if not text and stamp ~= 'missing' then return reply(window, msg, { err = stamp }) end
-            docs[msg.path] = docs[msg.path]
-                or { path = msg.path, stamp = text and stamp or false, buf = text or gauchito.buffer(), links = {} }
-        end
-
-        local d = docs[msg.path]
-        d.links[window] = link(d.buf)
-        reply(window, msg, { kind = 'opened', path = d.path }, d.buf:ops())
-    end
-
     local function turn(d)
         local before, mine = d.busy, gauchito.channel()
         d.busy = mine
@@ -149,24 +150,41 @@ local function owner()
         return mine
     end
 
-    local function save(window, msg, d)
-        local mine = turn(d)
-        local stamp, err = coroutine.yield({ 'write', d.path, d.buf, expected = d.stamp, force = msg.force })
-        d.stamp = stamp or d.stamp
-        coroutine.yield({ 'close', mine })
-        reply(window, msg, { err = err })
-    end
-
-    local function reload(window, msg, d)
+    local function reload(d)
         local mine = turn(d)
         local text, stamp = coroutine.yield({ 'read', d.path })
         if text then
             d.buf:replace(text)
-            d.stamp = stamp
+            d.stamp, d.saved = stamp, d.buf.version
             share(d)
         end
         coroutine.yield({ 'close', mine })
-        reply(window, msg, { err = not text and stamp or nil })
+        return not text and stamp or nil
+    end
+
+    local function open(window, msg)
+        local d = docs[msg.path]
+        if d and next(d.links) == nil and d.buf.version == d.saved then reload(d) end
+
+        if not d then
+            local text, stamp = coroutine.yield({ 'read', msg.path, buffer = true })
+            if not text and stamp ~= 'missing' then return reply(window, msg, { err = stamp }) end
+            text = text or gauchito.buffer()
+            docs[msg.path] = docs[msg.path]
+                or { path = msg.path, stamp = stamp ~= 'missing' and stamp, buf = text, saved = text.version, links = {} }
+            d = docs[msg.path]
+        end
+
+        d.links[window] = link(d.buf)
+        reply(window, msg, { kind = 'opened', path = d.path }, d.buf:ops())
+    end
+
+    local function save(window, msg, d)
+        local mine, v = turn(d), d.buf.version
+        local stamp, err = coroutine.yield({ 'write', d.path, d.buf, expected = d.stamp, force = msg.force })
+        if stamp then d.stamp, d.saved = stamp, v end
+        coroutine.yield({ 'close', mine })
+        reply(window, msg, { err = err })
     end
 
     local function ask(window, msg)
@@ -222,7 +240,7 @@ local function owner()
             elseif msg.kind == 'save' and mine then
                 save(window, msg, d)
             elseif msg.kind == 'reload' and mine then
-                reload(window, msg, d)
+                reply(window, msg, { err = reload(d) })
             elseif msg.id then
                 reply(window, msg, { err = 'not allowed' })
             end
@@ -245,7 +263,9 @@ channel of the one before it, which closes it when it is done. Each message goes
 once never mix their bytes.
 
 When its last window leaves, the owner waits `LINGER` milliseconds for one to come back, then
-quits. Meanwhile it keeps every buffer, with what was never saved.
+quits. Meanwhile it keeps every buffer, with what was never saved. A file that no window has open
+and that has nothing unsaved is read again when someone opens it, so it shows what the disk has
+now; it comes in through `replace`, so it stays the same text for a window that comes back to it.
 
 ## The bridge
 

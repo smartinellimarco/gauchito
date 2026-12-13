@@ -83,18 +83,18 @@ impl Machine {
             .unwrap()
     }
 
-    fn socket(&self) -> PathBuf {
-        self.dir.join(format!("state/gauchito/owner-{}.sock", env!("CARGO_PKG_VERSION")))
+    fn listening(&self) -> bool {
+        std::fs::read_dir(self.dir.join("state/gauchito")).unwrap().count() > 0
     }
 
     fn owner_left(&self) -> bool {
         let deadline = Instant::now() + Duration::from_secs(5);
 
-        while self.socket().exists() && Instant::now() < deadline {
+        while self.listening() && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(50));
         }
 
-        !self.socket().exists()
+        !self.listening()
     }
 }
 
