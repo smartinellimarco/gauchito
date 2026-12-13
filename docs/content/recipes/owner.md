@@ -3,7 +3,7 @@ title = "An owner and its windows"
 weight = 33
 +++
 
-One `gau` can hold the files of a machine while others show them: the **owner** reads and writes
+One `gau` can hold the files of a folder while others show them: the **owner** reads and writes
 the disk and has no screen, and each **window** draws and takes the keys. Every window has its own
 copy of the text, a [replica](@/concepts/replicas.md), so typing never waits for anyone.
 
@@ -81,7 +81,7 @@ every replica and follows the text, so a note stays on its text in each window, 
 since.
 
 `follow` is where a config hooks what it runs at the owner: `opened` when a document comes to
-memory, `changed` after each merge, `closed` when it is let go of:
+memory, `changed` after each merge, with the edits it made, and `closed` when it is let go of:
 
 ```lua,check
 local follow = { opened = function() end, changed = function() end, closed = function() end }
@@ -99,7 +99,9 @@ end
 
 The owner listens on a socket in the state folder. Its name carries `gau`'s version and a checksum
 of this config's text, so a window only ever talks to an owner that runs the same `gau` and the
-same config; after an update, the old owner serves its old windows and leaves with them. `reach`
+same config; after an update, the old owner serves its old windows and leaves with them. It
+carries a checksum of the folder `gau` started in too: each folder has its owner, so a path that
+doesn't start at the root means the same file to a window and to its owner. `reach`
 connects to it. When nobody listens it starts one, this very `gau`, detached through a shell so it
 stays when the window quits, and connects once it is up. Several windows that start at once each
 start an owner, and only one of those gets to listen:
@@ -121,7 +123,8 @@ local function socket_path()
     if socket then return socket end
 
     local config = coroutine.yield({ 'read', gauchito.config })
-    socket = string.format('%s/owner-%s-%s.sock', gauchito.dirs.state, gauchito.version, checksum(config))
+    local mark = checksum(config) .. checksum(gauchito.cwd)
+    socket = string.format('%s/owner-%s-%s.sock', gauchito.dirs.state, gauchito.version, mark)
     return socket
 end
 
@@ -151,6 +154,7 @@ document again from them:
 local HISTORY = 8
 
 local function history_file(path)
+    if path:sub(1, 1) ~= '/' then path = gauchito.cwd .. '/' .. path end
     return string.format('%s/history/%s-%s', gauchito.dirs.state, checksum(path), path:match('[^/]*$'))
 end
 
@@ -186,7 +190,9 @@ The owner has a document in memory while a window has it open, and a link for ea
 windows. Ops from one window are merged and pushed to the others.
 
 A document is **clean** when its vector is the one it had at the last write of its file. `load`
-makes the document a window asks for: the kept one, or the file's text under a new name. A clean
+makes the document a window asks for: the kept one, or the file's text under a new name. When
+there is no file and nothing was kept, it is the document the window brings to the meeting: an
+empty buffer under that window's name, which the window's ops then fill. A clean
 document whose file changed since takes the file's text in with `buf:replace`, as
 [text from outside](@/concepts/replicas.md#text-from-outside). A clean document whose history
 outgrew its text `HISTORY` times over starts again under a new name, which is how the past is let
@@ -196,8 +202,8 @@ Only the owner touches the disk. A save writes the ops, then the file, then the 
 every window the vector that was saved. Each document has a `turn`, a
 [channel that holds one value](@/concepts/background.md#channels): a save, a reload and a merge take
 it through `hold`, which gives it back also when the work fails, so the text holds still while it
-is written. When its last window leaves, the document is written to the state folder and let go
-of.
+is written. A window lets go of a document with `close`, or by leaving. When the last one does,
+the document is written to the state folder and let go of.
 
 `ask` runs a request on the owner's machine, which is how a window reads, lists, greps, renames or
 runs what is there. Which requests it runs is this config's choice, in `allowed`. A name can also
@@ -242,16 +248,20 @@ local function owner()
         if not ok then error(err, 0) end
     end
 
-    local function load(path)
+    local function load(path, brought)
         local fresh, stamp = coroutine.yield({ 'read', path, buffer = true })
         if not fresh and stamp ~= 'missing' then return nil, stamp end
+        local missing = not fresh
         fresh, stamp = fresh or gauchito.buffer(), fresh and stamp or false
 
         local d = kept(path)
         local clean = d and d.buf:vector() == d.saved
         if clean and d.size > HISTORY * math.max(fresh:len(), 4096) then d = nil end
 
-        if not d then
+        if not d and missing and brought.name then
+            d = { path = path, name = brought.name, buf = fresh, stamp = stamp }
+            d.saved, d.born = brought.saved, brought.saved
+        elseif not d then
             named = named + 1
             d = { path = path, name = session .. '/' .. named, buf = fresh, stamp = stamp }
             d.saved, d.born = fresh:vector(), fresh:vector()
@@ -266,7 +276,7 @@ local function owner()
 
     local function open(window, msg)
         if not docs[msg.path] then
-            local d, err = load(msg.path)
+            local d, err = load(msg.path, msg)
             if not d then return reply(window, msg, { err = err }) end
             docs[msg.path] = docs[msg.path] or d
             if docs[msg.path] == d then follow.opened(d) end
@@ -306,20 +316,20 @@ local function owner()
         hold(d, function()
             fresh, stamp = coroutine.yield({ 'read', d.path, buffer = true })
             if not fresh then return end
-            d.buf:replace(fresh)
+            local _, edits = d.buf:replace(fresh)
             share(d)
             keep_ops(d)
             settle(d, stamp, d.buf:vector())
-            follow.changed(d)
+            follow.changed(d, edits)
         end)
         reply(window, msg, { err = not fresh and stamp or nil })
     end
 
     local function merge(d, mine, ops)
         hold(d, function()
-            pull(mine, ops)
+            local edits = pull(mine, ops)
             share(d)
-            follow.changed(d)
+            follow.changed(d, edits)
         end)
     end
 
@@ -333,6 +343,11 @@ local function owner()
             docs[d.path] = nil
             follow.closed(d)
         end)
+    end
+
+    local function close(window, d)
+        d.links[window] = nil
+        if next(d.links) == nil then drop(d) end
     end
 
     local function parts(window, id, port)
@@ -352,6 +367,9 @@ local function owner()
         local service = allowed[msg.args[1]]
         for i, value in ipairs(msg.args) do
             request[i] = value
+        end
+        for _, name in ipairs({ 'expected', 'since' }) do
+            if type(request[name]) == 'string' then request[name] = gauchito.stamp(request[name]) end
         end
         if body ~= '' then request[#request + 1] = body end
         if msg.parts then request.into = found end
@@ -413,8 +431,7 @@ local function owner()
             cancel(window, id)
         end
         for _, d in ipairs(mine) do
-            d.links[window] = nil
-            if next(d.links) == nil then drop(d) end
+            close(window, d)
         end
 
         windows = windows - 1
@@ -442,6 +459,8 @@ local function owner()
                 save(window, msg, d)
             elseif msg.kind == 'reload' and mine then
                 reload(window, msg, d)
+            elseif msg.kind == 'close' and mine then
+                close(window, d)
             elseif msg.id then
                 reply(window, msg, { err = 'not allowed' })
             end
@@ -470,7 +489,8 @@ the window can send what the owner lacks.
 
 An `ask` answers once, when the request is done. With `parts`, a `walk` or a `grep` sends what it
 finds as it finds it, and a `watch` sends changes until it is cancelled. Bytes, like a file's,
-travel as the body, and a stamp as its text. Everything else goes as JSON, which holds text: an
+travel as the body, and a stamp as its text, both ways: the text of one in `expected` or `since`
+is a stamp again at the owner. Everything else goes as JSON, which holds text: an
 answer with bytes inside a table, as what a program printed can be, is answered `'not text'`.
 
 Whenever the owner finds itself with no window, when it starts and when one leaves, it waits
@@ -622,9 +642,22 @@ What the editor calls sits on those:
 ```lua,check
 local function open_remote(path)
     local l = remote.links[path]
-    local answer = request({ kind = 'open', path = path, name = l and l.name, vector = l and l.buf:vector() })
+    local has = l and { name = l.name, vector = l.buf:vector(), saved = l.saved } or {}
+    local answer = request({ kind = 'open', path = path, name = has.name, vector = has.vector, saved = has.saved })
     if answer.err then return nil, answer.err end
     return remote.links[path].buf
+end
+
+local function new_remote(path, text)
+    local l = link(gauchito.buffer(text), 'window/' .. os.time() .. '-' .. math.random(1 << 30))
+    l.saved = l.buf:vector()
+    remote.links[path] = l
+    return open_remote(path)
+end
+
+local function close_remote(path)
+    remote.links[path] = nil
+    put(remote.owner, { kind = 'close', path = path })
 end
 
 local function sync()
@@ -678,6 +711,15 @@ owner has every op sent before the request, because a stream keeps its order. On
 `'changed on disk'` the config decides, as with a local file: `reload_remote` brings the file's
 text in as ops, like any other edit, and `save_remote(path, true)` writes over it. `modified` is
 true in every window of a file from the first op any of them makes to the next save.
+
+`new_remote` opens a file that may not be there yet. It brings a document to the meeting, `text`
+as if it had just been saved, and that is the document when the owner finds no file and kept
+nothing: the buffer of the link stays the window's own. When there is a file, the owner's document
+wins as with any other name, and nothing of `text` goes in, since nothing in it was unsaved. A
+buffer the window already edits can be brought the same way, as a text with no file that is saved
+for the first time: put its link in `remote.links[path]` and open.
+
+`close_remote` lets go of a document, as closing a tab does.
 
 `notes` answers where the owner's notes of one name are in this window's text now. When a list
 arrives the main loop gets an `owner` event with `what = 'notes'`; between two of them the pins

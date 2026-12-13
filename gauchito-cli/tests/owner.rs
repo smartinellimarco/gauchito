@@ -251,6 +251,8 @@ fn a_window_reaches_the_owner_through_a_bridge_and_asks_for_its_disk() {
         local bytes, same = ask({ 'read', dir .. '/new.txt' })
         local now = ask({ 'stat', dir .. '/new.txt' })
         local out = ask({ 'run', 'sh', '-c', 'cat' }, { input = 'eco' })
+        local again_ = ask({ 'write', dir .. '/new.txt' }, { expected = same }, 'c')
+        local late, stale = ask({ 'write', dir .. '/new.txt' }, { expected = same }, 'd')
 
         local found = {}
         local all = ask({ 'walk', dir }, nil, nil, function(some)
@@ -269,6 +271,7 @@ fn a_window_reaches_the_owner_through_a_bridge_and_asks_for_its_disk() {
         local seen = {
             first, text(), why, table.concat(listed, ' '), tostring(#bytes), tostring(stamp == same and same == now),
             out.stdout, table.concat(found, ' '), tostring(all), tostring(quiet), not_text, no, gone,
+            tostring(again_ ~= nil and late == nil), stale,
         }
         coroutine.yield({ 'send', gauchito.stdio, table.concat(seen, '|') })
         "#,
@@ -276,7 +279,7 @@ fn a_window_reaches_the_owner_through_a_bridge_and_asks_for_its_disk() {
 
     assert_eq!(
         said(machine.window(&[])),
-        "hola mundo\n|otra cosa\n|changed on disk|notes.txt|3|true|eco|new.txt notes.txt|true|nil|not text|not allowed|is not a file"
+        "hola mundo\n|otra cosa\n|changed on disk|notes.txt|3|true|eco|new.txt notes.txt|true|nil|not text|not allowed|is not a file|true|changed on disk"
     );
     assert!(machine.owner_left(), "the owner was still listening after its window left");
 }
@@ -360,6 +363,44 @@ fn a_window_whose_document_the_owner_no_longer_has_puts_in_what_it_never_saw_sav
     );
 
     assert_eq!(said(machine.window(&[])), "Ahola\n|otra\n");
+    assert!(machine.owner_left(), "the owner was still listening after its window left");
+}
+
+#[test]
+fn a_file_that_is_not_there_is_the_document_the_window_brings_and_closing_it_lets_it_go() {
+    let machine = machine(
+        "brought",
+        r#"
+        local new = path .. '.new'
+        assert(connect())
+        buf = assert(open_remote(path))
+
+        local mine = assert(new_remote(new, 'nuevo\n'))
+        local brought = remote.links[new].name:find('^window/') ~= nil and not modified(new)
+        mine:apply({ gauchito.splice(0, 0, 'A') })
+        assert(modified(new) and save_remote(new))
+        local written = ask({ 'read', new })
+
+        close_remote(path)
+        local there = assert(new_remote(path, 'x\n'))
+        local theirs = remote.links[path].name:find('^window/') == nil and not modified(path)
+        local had = there:slice(0, there:len())
+
+        mine:apply({ gauchito.splice(0, 0, 'B') })
+        sync()
+        close_remote(new)
+        ask({ 'stat', new })
+        kill_owner()
+        again()
+        mine = assert(open_remote(new))
+        local kept = modified(new) and mine:slice(0, mine:len())
+
+        local seen = { tostring(brought), written, tostring(theirs), had, tostring(kept) }
+        coroutine.yield({ 'send', gauchito.stdio, table.concat(seen, '|') })
+        "#,
+    );
+
+    assert_eq!(said(machine.window(&[])), "true|Anuevo\n|true|hola\n|BAnuevo\n");
     assert!(machine.owner_left(), "the owner was still listening after its window left");
 }
 
