@@ -230,8 +230,11 @@ fn a_window_reaches_the_owner_through_a_bridge_and_asks_for_its_disk() {
         "bridged",
         r#"
         local dir = path:match('^(.*)/')
-        remote.via, remote.gau, remote.init = { 'env' }, gauchito.exe, gauchito.config
-        assert(connect())
+        local home = dir:match('^(.*)/') .. '/elsewhere'
+        coroutine.yield({ 'mkdir', home })
+        assert(install({ 'env', 'HOME=' .. home, 'sh', '-c' }))
+        local installed = coroutine.yield({ 'stat', home .. '/.cache/gauchito/' .. gauchito.version .. '/init.lua' })
+        assert(installed and connect())
         buf = assert(open_remote(path))
         sel = gauchito.selection(buf)
 

@@ -13,7 +13,7 @@ All of them are the same config, started three ways:
 |---|---|
 | nothing | a window |
 | `--owner` | the owner, which listens on a [socket](@/concepts/tools.md#sockets) |
-| `--bridge` | what `ssh` runs on another machine: it passes messages between its stdin and stdout and the owner there |
+| `--bridge` | what runs in another place, a machine or a container: it passes messages between its stdin and stdout and the owner there |
 
 A window never asks you to start the other two. It starts the owner when nobody listens, here or
 on the other machine.
@@ -537,9 +537,17 @@ end
 
 ## The window
 
-`remote.via` is the command that reaches the other machine, as `{ 'ssh', 'devbox' }`, with
-`remote.gau` and `remote.init` the paths of `gau` and of this config there. Without it the owner is
-on this machine:
+Another place is a command that runs a shell line there, with its input and output. That is all
+a place has to be, so the same code reaches a machine, a container or a pod:
+
+| A place | Its command |
+|---|---|
+| a machine | `{ 'ssh', 'devbox' }` |
+| a container | `{ 'docker', 'exec', '-i', 'box', 'sh', '-c' }` |
+| a pod | `{ 'kubectl', 'exec', '-i', 'api-0', '--', 'sh', '-c' }` |
+
+`remote.via` is that command, with `remote.gau` and `remote.init` the paths of `gau` and of this
+config there, as its shell reads them. Without it the owner is on this machine:
 
 ```lua,check
 local remote = { links = {}, waiting = {}, dropped = {}, asked = 0 }
@@ -549,9 +557,7 @@ local function connect()
     local why
     if remote.via then
         local argv = { 'spawn', table.unpack(remote.via) }
-        for _, arg in ipairs({ remote.gau, '-c', remote.init, '--bridge' }) do
-            argv[#argv + 1] = arg
-        end
+        argv[#argv + 1] = string.format('exec %s -c %s --bridge', remote.gau, remote.init)
         remote.owner = coroutine.yield(argv)
     else
         remote.owner, why = reach()
@@ -820,60 +826,93 @@ What the meeting finds depends on what happened meanwhile, and the window does n
 In the last case the buffer of the link is another one, so the editor takes it from
 `remote.links[path].buf` again.
 
-## Another machine
+## Another place
 
-Like an editor that installs its server on the machine it connects to, `install` puts this
-version of `gau` and this config in the cache folder of the other machine, through `ssh`, unless
-they are there already. It downloads the release, which needs `curl`, `tar` and `xz` there. When
-that fails and the other machine is the same kind as this one, it sends over the `gau` that is
-running:
+Like an editor that installs its server where it connects, `install` puts this version of `gau`
+and this config in the cache folder of a place, unless they are there. The place needs a shell
+and nothing else. `at` runs a line there. The `gau` it lacks comes from here: the one that is
+running when the place is the same kind of machine, or else the release for its kind, downloaded
+once to the cache folder of this machine. The one for Linux is linked to nothing, so it runs on
+whatever the place has:
 
 ```lua,check
-local FETCH = [[
-dir=$HOME/.cache/gauchito/$1
-uname -sm
-[ -x "$dir/gau" ] && exit 0
-mkdir -p "$dir"
-case "$(uname -sm)" in
-    "Linux x86_64") target=x86_64-unknown-linux-gnu ;;
-    "Linux aarch64") target=aarch64-unknown-linux-gnu ;;
-    "Darwin arm64") target=aarch64-apple-darwin ;;
-    "Darwin x86_64") target=x86_64-apple-darwin ;;
-    *) echo "no gau for $(uname -sm)" >&2; exit 1 ;;
-esac
-curl -fsSL "https://github.com/smartinellimarco/gauchito/releases/download/v$1/gauchito-cli-$target.tar.xz" |
-    tar -xJ -C "$dir" --strip-components 1
-[ -x "$dir/gau" ]
-]]
+local function quoted(text) return "'" .. text:gsub("'", "'\\''") .. "'" end
 
-local function install(host)
-    local dir = '.cache/gauchito/' .. gauchito.version
-    local fetched = coroutine.yield({ 'run', 'ssh', host, 'sh', '-s', gauchito.version, input = FETCH })
-    if not fetched then return nil, 'no ssh' end
+local function at(via, line, input)
+    local argv = { 'run', input = input }
+    table.move(via, 1, #via, 2, argv)
+    argv[#argv + 1] = line
 
-    if fetched.code ~= 0 then
-        local here = coroutine.yield({ 'run', 'uname', '-sm' })
-        if fetched.stdout ~= here.stdout then return nil, fetched.stderr end
-        local gau = coroutine.yield({ 'read', gauchito.exe })
-        local put_gau = 'cat > ' .. dir .. '/gau && chmod +x ' .. dir .. '/gau'
-        local sent = coroutine.yield({ 'run', 'ssh', host, put_gau, input = gau })
-        if sent.code ~= 0 then return nil, sent.stderr end
+    local out, err = coroutine.yield(argv)
+    if not out then return nil, err end
+    if out.code ~= 0 then return nil, out.stderr end
+    return out.stdout
+end
+
+local TARGETS = {
+    ['Linux x86_64'] = 'x86_64-unknown-linux-musl',
+    ['Linux aarch64'] = 'aarch64-unknown-linux-musl',
+    ['Darwin arm64'] = 'aarch64-apple-darwin',
+    ['Darwin x86_64'] = 'x86_64-apple-darwin',
+}
+local RELEASES = 'https://github.com/smartinellimarco/gauchito/releases/download'
+local FETCH = 'mkdir -p "$0" && curl -fsSL "$1" | tar -xJ -C "$0" --strip-components 1'
+
+local function gau_for(kind)
+    local here = coroutine.yield({ 'run', 'uname', '-sm' })
+    if here.stdout:match('[^\n]*') == kind then return coroutine.yield({ 'read', gauchito.exe }) end
+
+    local target = TARGETS[kind]
+    if not target then return nil, 'no gau for ' .. kind end
+
+    local dir = string.format('%s/%s-%s', gauchito.dirs.cache, gauchito.version, target)
+    local gau = coroutine.yield({ 'read', dir .. '/gau' })
+    if gau then return gau end
+
+    local url = string.format('%s/v%s/gauchito-cli-%s.tar.xz', RELEASES, gauchito.version, target)
+    coroutine.yield({ 'run', 'sh', '-c', FETCH, dir, url })
+    gau = coroutine.yield({ 'read', dir .. '/gau' })
+    if not gau then return nil, 'no release of gau ' .. gauchito.version .. ' for ' .. kind end
+    return gau
+end
+
+local PROBE = 'dir=$HOME/.cache/gauchito/%s; mkdir -p "$dir" && uname -sm && echo "$dir" && if test -x "$dir/gau"; then echo there; fi'
+
+local function install(via)
+    local found, err = at(via, PROBE:format(gauchito.version))
+    if not found then return nil, err end
+
+    local kind, dir, has = found:match('^([^\n]*)\n([^\n]*)\n(.*)')
+    local gau, init = quoted(dir .. '/gau'), quoted(dir .. '/init.lua')
+    if has == '' then
+        local bytes, why = gau_for(kind)
+        if not bytes then return nil, why end
+
+        local sent, failed = at(via, 'cat > ' .. gau .. ' && chmod +x ' .. gau, bytes)
+        if not sent then return nil, failed end
     end
 
     local config = coroutine.yield({ 'read', gauchito.config })
-    coroutine.yield({ 'run', 'ssh', host, 'cat > ' .. dir .. '/init.lua', input = config })
-    remote.via, remote.gau, remote.init = { 'ssh', host }, dir .. '/gau', dir .. '/init.lua'
+    local sent, failed = at(via, 'cat > ' .. init, config)
+    if not sent then return nil, failed end
+
+    remote.via, remote.gau, remote.init = via, gau, init
     return true
 end
 ```
 
 The window keeps its replica, so a key shows at once however slow the line is: only the ops wait
-for it. `remote.via` can be `{ 'docker', 'exec', '-i', name }` or `{ 'kubectl', 'exec', '-i', pod,
-'--' }` the same way.
+for it.
+
+What runs at the owner runs in the place: its files, the programs a window asks for and the
+language servers, which have to be there. The owner's state folder is the place's too, so in a
+place whose home doesn't last, the command says where it is: with
+`'env', 'XDG_STATE_HOME=/data/state', 'sh', '-c'` at its end, the documents are kept on a volume.
 
 ## Putting it together
 
-`gau notes.txt` edits a file here and `gau devbox:project/notes.txt` one on `devbox`:
+`gau notes.txt` edits a file here and `gau devbox:project/notes.txt` one on `devbox`. A config
+with places that aren't ssh hosts looks the name up in a table of its own first:
 
 ```lua
 return function()
@@ -881,7 +920,7 @@ return function()
     if gauchito.argv[1] == '--bridge' then return bridge() end
 
     local host, path = gauchito.argv[1]:match('^([^/:]+):(.+)$')
-    if host then assert(install(host)) end
+    if host then assert(install(places[host] or { 'ssh', host })) end
     path = path or gauchito.argv[1]
 
     assert(connect())
