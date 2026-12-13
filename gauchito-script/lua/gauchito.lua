@@ -69,6 +69,16 @@ gauchito.cwd = nil
 ---@type { home: string, config: string, state: string, cache: string }
 gauchito.dirs = nil
 
+--- The milliseconds since gau started. It only goes forward, whatever happens to the clock of the
+--- machine, so the difference between two calls is the time between them: how long ago the last
+--- click was, how long a request took. `os.time` and `os.date` say what time of day it is.
+---
+--- ```lua
+--- local double = event.action == 'press' and gauchito.now() - last_click < 300
+--- ```
+---@return integer ms
+function gauchito.now() end
+
 -- # Input
 --
 -- Keys, the mouse, resizes, pastes, signals and the config's own events all arrive through one

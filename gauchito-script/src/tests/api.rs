@@ -193,3 +193,16 @@ fn glob_matches_a_path_as_helix_s_file_types_globs_do() {
     assert!(eval::<bool>(&rt, "return gauchito.glob('.python_history', '.python_history')"));
     assert!(!eval::<bool>(&rt, "return gauchito.glob('*.rs', 'main.py')"));
 }
+
+#[test]
+fn now_counts_the_milliseconds_since_gau_started_and_never_goes_back() {
+    let (rt, _keys) = runtime(vec![]);
+    let first = eval::<i64>(&rt, "return gauchito.now()");
+
+    std::thread::sleep(std::time::Duration::from_millis(5));
+
+    let second = eval::<i64>(&rt, "return gauchito.now()");
+
+    assert!(first >= 0);
+    assert!(second - first >= 5);
+}

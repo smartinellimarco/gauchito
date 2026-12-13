@@ -4506,6 +4506,26 @@
             "text": "{ home: string, config: string, state: string, cache: string }"
           }
         ]
+      },
+      {
+        "fields": [],
+        "id": "gauchito-now",
+        "kind": "function",
+        "name": "gauchito.now",
+        "params": [],
+        "prose": "The milliseconds since gau started. It only goes forward, whatever happens to the clock of the\nmachine, so the difference between two calls is the time between them: how long ago the last\nclick was, how long a request took. `os.time` and `os.date` say what time of day it is.\n\n```lua\nlocal double = event.action == 'press' and gauchito.now() - last_click < 300\n```\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "ms",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          }
+        ],
+        "type": null
       }
     ]
   },

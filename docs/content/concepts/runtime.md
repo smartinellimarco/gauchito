@@ -106,6 +106,19 @@ looks like a few bytes, so Lua sees no reason to collect it after you drop it.
 | `gauchito.version` | `gau`'s version |
 | `gauchito.dirs` | the folders a config keeps its own files in (see [Files](@/concepts/files.md#where-gau-keeps-its-files)) |
 
+## Time
+
+`gauchito.now()` answers the milliseconds since `gau` started. It only goes forward, so two calls
+measure the time between them, as a double click or a timeout of your own needs:
+
+```lua,check
+local before = gauchito.now()
+coroutine.yield({ 'sleep', 5 })
+assert(gauchito.now() - before >= 5)
+```
+
+`os.time` and `os.date` say what time of day it is, in seconds, and the user can move that clock.
+
 ## The terminal
 
 `gau` takes the terminal the first time the function asks for something only the terminal gives:

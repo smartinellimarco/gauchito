@@ -1,6 +1,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Instant;
 
 use mlua::prelude::*;
 
@@ -163,6 +164,11 @@ pub(crate) fn env(lua: &Lua, argv: Vec<String>, host: Rc<Host>) -> LuaResult<Lua
     })?;
 
     gauchito.set("glob", glob)?;
+
+    let started = Instant::now();
+    let now = lua.create_function(move |_, ()| Ok(started.elapsed().as_millis() as u64))?;
+
+    gauchito.set("now", now)?;
 
     let mouse_host = host.clone();
     let mouse = lua.create_function(move |_, on: bool| {
