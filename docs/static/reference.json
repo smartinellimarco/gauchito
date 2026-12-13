@@ -906,6 +906,89 @@
       },
       {
         "fields": [],
+        "id": "buf-op",
+        "kind": "function",
+        "name": "buf:op",
+        "params": [
+          {
+            "desc": "",
+            "name": "version",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../buffers/#version",
+                "text": "Version"
+              },
+              {
+                "text": ""
+              }
+            ]
+          }
+        ],
+        "prose": "Answers the name of the batch of `version`: text that means the same batch in every replica.\nIt is how something that speaks of batches outlives a buffer or travels, as an undo history\nkept in a file: versions belong to one buffer, and [`buf:batch`](../buffers/#buf-batch) answers the version a name has\nin another. The version an empty buffer starts at names no batch and answers nil.\n\nErrors: `buf:op: a version of another buffer`.\n\n```lua\nlocal op = buf:op(buf:apply(splices))\nother:merge(buf:ops(other:vector()))\nother:undo({ other:batch(op) })\n```\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "op",
+            "type": [
+              {
+                "text": "string?"
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "buf-batch",
+        "kind": "function",
+        "name": "buf:batch",
+        "params": [
+          {
+            "desc": "",
+            "name": "op",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          }
+        ],
+        "prose": "The version that the batch named `op` by [`buf:op`](../buffers/#buf-op), in this buffer or in a replica of it, has\nin this buffer.\n\nA batch this buffer never merged answers nil and `out of order`: merge its ops first. Text that\nisn't such a name answers nil and `not an op`.\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "version",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../buffers/#version",
+                "text": "Version"
+              },
+              {
+                "text": "?"
+              }
+            ]
+          },
+          {
+            "desc": "`not an op` or `out of order`",
+            "name": "err",
+            "type": [
+              {
+                "text": "string?"
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
         "id": "reading",
         "kind": "group",
         "name": "Reading",

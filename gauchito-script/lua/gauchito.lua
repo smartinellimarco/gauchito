@@ -455,6 +455,32 @@ function buf:pin(pos, gravity) end
 ---@return string? err # `not a pin` or `out of order`
 function buf:place(pin) end
 
+--- Answers the name of the batch of `version`: text that means the same batch in every replica.
+--- It is how something that speaks of batches outlives a buffer or travels, as an undo history
+--- kept in a file: versions belong to one buffer, and `buf:batch` answers the version a name has
+--- in another. The version an empty buffer starts at names no batch and answers nil.
+---
+--- Errors: `buf:op: a version of another buffer`.
+---
+--- ```lua
+--- local op = buf:op(buf:apply(splices))
+--- other:merge(buf:ops(other:vector()))
+--- other:undo({ other:batch(op) })
+--- ```
+---@param version gauchito.Version
+---@return string? op
+function buf:op(version) end
+
+--- The version that the batch named `op` by `buf:op`, in this buffer or in a replica of it, has
+--- in this buffer.
+---
+--- A batch this buffer never merged answers nil and `out of order`: merge its ops first. Text that
+--- isn't such a name answers nil and `not an op`.
+---@param op string
+---@return gauchito.Version? version
+---@return string? err # `not an op` or `out of order`
+function buf:batch(op) end
+
 -- ## Reading
 --
 -- What the text is, and what it looks like it was written with.

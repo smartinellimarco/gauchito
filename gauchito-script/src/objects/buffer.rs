@@ -480,6 +480,28 @@ impl LuaUserData for LuaBuffer {
             }
         });
 
+        methods.add_method("op", |_, this, version: LuaUserDataRef<LuaVersion>| {
+            let buf = this.0.borrow();
+            let version = LuaVersion::number(&buf, &version, "buf:op")?;
+
+            Ok(buf.op_of(version))
+        });
+
+        methods.add_method("batch", |lua, this, op: LuaString| {
+            let buf = this.0.borrow();
+
+            let batch = match op.to_str() {
+                Ok(op) => buf.batch_of(&op),
+                Err(_) => Err(Refused::Malformed),
+            };
+
+            match batch {
+                Ok(n) => LuaVersion { buf: buf.id, n }.into_lua_multi(lua),
+                Err(Refused::Malformed) => (LuaNil, "not an op").into_lua_multi(lua),
+                Err(Refused::OutOfOrder) => (LuaNil, "out of order").into_lua_multi(lua),
+            }
+        });
+
         methods.add_method("pin", |_, this, (pos, gravity): (usize, String)| {
             let buf = this.0.borrow();
             let gravity = LuaBuffer::gravity(&gravity, "buf:pin")?;

@@ -197,6 +197,20 @@ impl Buffer {
         Ok((versions, edits(cuts)))
     }
 
+    pub fn op_of(&self, v: u64) -> Option<String> {
+        if v < self.first {
+            return None;
+        }
+
+        Some(ops::id_text(self.ids[v as usize]))
+    }
+
+    pub fn batch_of(&self, op: &str) -> Result<u64, Refused> {
+        let id = ops::id_from(op).ok_or(Refused::Malformed)?;
+
+        self.known.get(&id).copied().ok_or(Refused::OutOfOrder)
+    }
+
     pub fn pin(&self, pos: usize, gravity: Gravity) -> String {
         let pin = match self.fragments.anchor(pos, gravity) {
             Anchor::Start => Pin::Start,

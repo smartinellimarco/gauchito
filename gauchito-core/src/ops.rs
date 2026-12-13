@@ -129,8 +129,18 @@ pub(crate) fn pin_from(text: &str) -> Option<Pin> {
     }
 }
 
+pub(crate) fn id_text(id: OpId) -> String {
+    format!("{:x}:{}", id.replica, id.lamport)
+}
+
+pub(crate) fn id_from(text: &str) -> Option<OpId> {
+    let (replica, lamport) = text.split_once(':')?;
+
+    Some(OpId { lamport: lamport.parse().ok()?, replica: u64::from_str_radix(replica, 16).ok()? })
+}
+
 fn name_text(name: Name) -> String {
-    format!("{:x}:{}:{}:{}", name.op.replica, name.op.lamport, name.cut, name.at)
+    format!("{}:{}:{}", id_text(name.op), name.cut, name.at)
 }
 
 fn name_from(text: &str) -> Option<Name> {

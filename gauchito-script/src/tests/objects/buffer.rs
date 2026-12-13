@@ -655,3 +655,35 @@ fn a_buffer_made_from_another_keeps_its_text_and_does_not_follow_it() {
     assert_eq!(seen, "chau mundo|>hola mundo|mundo");
     assert!(error(&rt, "gauchito.buffer(1)").contains("buffer: a string, a buffer or { buf, from, to }"));
 }
+
+#[test]
+fn a_batch_is_named_by_its_op_in_every_replica() {
+    let (rt, _keys) = runtime(vec![]);
+    let seen = eval::<String>(
+        &rt,
+        r#"
+            local a = gauchito.buffer('abc')
+            local b = gauchito.buffer()
+            b:merge(a:ops())
+            local sent = a.version
+            local typed = a:apply({ gauchito.splice(3, 3, '1') })
+            local op = a:op(typed)
+
+            local early, why = b:batch(op)
+            local versions = b:merge(a:ops(sent))
+            local nothing, what = b:batch('x')
+            b:undo({ b:batch(op) })
+            local empty = gauchito.buffer()
+
+            return table.concat({
+                tostring(early), why, tostring(b:batch(op) == versions[1]), tostring(nothing), what,
+                tostring(b:op(versions[1]) == op), b:slice(0, b:len()), tostring(empty:op(empty.version)),
+            }, '|')
+            "#,
+    );
+    assert_eq!(seen, "nil|out of order|true|nil|not an op|true|abc|nil");
+    assert!(
+        error(&rt, "gauchito.buffer('a'):op(gauchito.buffer('b').version)")
+            .contains("buf:op: a version of another buffer")
+    );
+}

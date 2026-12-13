@@ -534,3 +534,22 @@ fn a_buffer_that_starts_empty_has_no_op_until_it_is_edited() {
 
     assert_eq!(text(&other), "");
 }
+
+#[test]
+fn a_batch_has_the_same_name_in_every_replica() {
+    let mut source = Buffer::from_rope("abc".into());
+    let mut copy = copy_of(&source);
+    let since = source.version();
+    let (typed, _) = source.apply(&[Splice::new(3, 3, "1".into())]).unwrap();
+    let op = source.op_of(typed).unwrap();
+
+    assert_eq!(copy.batch_of(&op), Err(Refused::OutOfOrder));
+    assert_eq!(copy.batch_of("abc"), Err(Refused::Malformed));
+
+    let (versions, _) = copy.merge(&source.ops(Some(since))).unwrap();
+
+    assert_eq!(copy.batch_of(&op), Ok(versions[0]));
+    assert_eq!(copy.op_of(versions[0]), Some(op));
+    assert_eq!(source.batch_of(&source.op_of(0).unwrap()), Ok(0));
+    assert_eq!(Buffer::new().op_of(0), None);
+}

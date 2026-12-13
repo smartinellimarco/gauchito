@@ -190,7 +190,26 @@ that from happening.
 file put its changes in twice. Let one replica read the file and `replace`, and the others get the
 change as ops.
 
+## Batches across replicas
+
+A version belongs to one buffer too. What names a batch everywhere is its **op**: `buf:op(version)`
+answers that name as text, and `buf:batch(op)` the version it has in any replica that merged it:
+
+```lua,check
+local a = gauchito.buffer('hola')
+local b = gauchito.buffer()
+b:merge(a:ops())
+
+local op = a:op(a:apply({ gauchito.splice(4, 4, ' mundo') }))
+b:merge(a:ops(b:vector()))
+b:undo({ b:batch(op) })                        -- b takes out what a typed
+assert(b:slice(0, b:len()) == 'hola')
+```
+
+That is how an undo history is kept in a file: each step as the ops of its batches, which a
+buffer made later from the same ops turns back into versions.
+
 ## What stays in each replica
 
 Selections, marks, namespaces and versions belong to one buffer and never travel. Only the text
-does, and the pins the config sends.
+does, and the pins and the ops' names the config sends.
