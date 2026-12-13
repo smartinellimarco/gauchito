@@ -401,13 +401,13 @@ fn a_pin_on_what_was_never_merged_or_that_is_not_one_is_refused() {
     assert_eq!(copy.place(&source.pin(4, Gravity::Left)), Ok(4));
     assert_eq!(copy.place(&source.pin(0, Gravity::Left)), Ok(0));
     assert_eq!(copy.place(&source.pin(4, Gravity::Right)), Err(Refused::OutOfOrder));
-    assert_eq!(copy.place(b""), Err(Refused::Malformed));
-    assert_eq!(copy.place(b"\x09"), Err(Refused::Malformed));
+    assert_eq!(copy.place(""), Err(Refused::Malformed));
+    assert_eq!(copy.place("somewhere"), Err(Refused::Malformed));
 
     let mut bent = source.pin(1, Gravity::Right);
-    let last = bent.len() - 1;
 
-    bent[last] = 2;
+    bent.pop();
+    bent.push('2');
     assert_eq!(copy.place(&bent), Err(Refused::Malformed));
 }
 
@@ -427,4 +427,110 @@ fn each_op_a_merge_takes_in_is_a_batch_an_undo_can_name() {
     assert_eq!(text(&copy), "abc2");
     source.merge(&copy.ops(None)).unwrap();
     assert_eq!(text(&source), "abc2");
+}
+
+fn sync(one: &mut Buffer, other: &mut Buffer) {
+    let for_other = one.ops_past(&other.vector()).unwrap();
+    let for_one = other.ops_past(&one.vector()).unwrap();
+
+    other.merge(&for_other).unwrap();
+    one.merge(&for_one).unwrap();
+}
+
+#[test]
+fn two_replicas_that_swap_what_the_other_s_vector_lacks_agree() {
+    for seed in 1..40 {
+        let mut rng = Rng(seed);
+        let source = Buffer::from_rope("xxxxxxxxxxxxx".into());
+        let mut replicas = [copy_of(&source), copy_of(&source), copy_of(&source)];
+
+        for _ in 0..30 {
+            let r = rng.next(3);
+            let len = replicas[r].text().len();
+
+            replicas[r].apply(&batch(&mut rng, len, ['a', 'b', 'c'][r]));
+
+            if rng.next(3) == 0 {
+                let (a, b) = (rng.next(3), rng.next(3));
+
+                if a != b {
+                    let [one, other] = replicas.get_disjoint_mut([a, b]).unwrap();
+
+                    sync(one, other);
+                }
+            }
+        }
+
+        let [a, b, c] = &mut replicas;
+
+        sync(a, b);
+        sync(b, c);
+        sync(a, b);
+
+        assert_eq!(text(a), text(b), "seed {seed}");
+        assert_eq!(text(b), text(c), "seed {seed}");
+        assert_eq!(a.vector(), b.vector(), "seed {seed}");
+        assert_eq!(b.vector(), c.vector(), "seed {seed}");
+        assert_eq!(a.ops_past(&b.vector()).unwrap(), Vec::<u8>::new(), "seed {seed}");
+    }
+}
+
+#[test]
+fn a_vector_says_what_a_buffer_has_and_changes_with_every_op() {
+    let mut source = Buffer::from_rope("abc".into());
+    let mut copy = copy_of(&source);
+    let empty = Buffer::new();
+
+    assert_eq!(empty.vector(), "");
+    assert_eq!(copy.vector(), source.vector());
+    assert_eq!(source.ops_past("").unwrap(), source.ops(None));
+
+    let before = source.vector();
+    let (v, _) = source.apply(&[Splice::new(0, 0, "1".into())]).unwrap();
+
+    assert_ne!(source.vector(), before);
+
+    source.undo(&[v]);
+    assert_ne!(source.vector(), before);
+    assert_eq!(source.ops_past("not a vector"), Err(Refused::Malformed));
+
+    copy.merge(&source.ops_past(&copy.vector()).unwrap()).unwrap();
+    assert_eq!(copy.vector(), source.vector());
+    assert_eq!(text(&copy), "abc");
+}
+
+#[test]
+fn the_ops_of_one_replica_are_merged_in_the_order_it_made_them() {
+    let mut source = Buffer::from_rope("abc".into());
+    let mut copy = copy_of(&source);
+    let start = source.version();
+
+    source.apply(&[Splice::new(0, 0, "1".into())]);
+
+    let first = source.version();
+
+    source.apply(&[Splice::new(4, 4, "2".into())]);
+
+    assert_eq!(copy.merge(&source.ops(Some(first))), Err(Refused::OutOfOrder));
+    assert_eq!(text(&copy), "abc");
+
+    copy.merge(&source.ops(Some(start))).unwrap();
+    assert_eq!(text(&copy), "1abc2");
+}
+
+#[test]
+fn a_buffer_that_starts_empty_has_no_op_until_it_is_edited() {
+    let mut empty = Buffer::new();
+    let mut other = Buffer::new();
+
+    assert_eq!(empty.ops(None), Vec::<u8>::new());
+    assert_eq!(empty.undo(&[0]), None);
+
+    let (typed, _) = empty.apply(&[Splice::new(0, 0, "a".into())]).unwrap();
+
+    other.merge(&empty.ops(None)).unwrap();
+    empty.undo(&[0, typed]);
+    other.merge(&empty.ops_past(&other.vector()).unwrap()).unwrap();
+
+    assert_eq!(text(&other), "");
 }

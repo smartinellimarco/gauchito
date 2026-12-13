@@ -1,4 +1,4 @@
-use super::{Cut, Did, Name, Op, OpId, Pin, decode, decode_pin, encode, encode_pin, replica};
+use super::{Cut, Did, Name, Op, OpId, Pin, decode, encode, pin_from, pin_text, replica};
 
 fn sample() -> Vec<Op> {
     let base = OpId { lamport: 0, replica: 7 };
@@ -11,8 +11,8 @@ fn sample() -> Vec<Op> {
     let start = Cut { after: None, removed: Vec::new(), text: String::new() };
 
     vec![
-        Op { id: typed, did: Did::Edit(vec![cut, start]) },
-        Op { id: OpId { lamport: 4, replica: 7 }, did: Did::Undo(vec![typed]) },
+        Op { id: typed, seq: 300, did: Did::Edit(vec![cut, start]) },
+        Op { id: OpId { lamport: 4, replica: 7 }, seq: 1, did: Did::Undo(vec![typed]) },
     ]
 }
 
@@ -41,8 +41,8 @@ fn bytes_that_are_not_ops_are_refused() {
         assert!(cut.is_none_or(|ops| ops.len() < 2), "cut at {len}");
     }
 
-    assert_eq!(decode(&[9, 0, 0, 0]), None);
-    assert_eq!(decode(&[0, 1, 1, 1, 0, 0, 2, 0xff, 0xff]), None);
+    assert_eq!(decode(&[9, 0, 0, 0, 0]), None);
+    assert_eq!(decode(&[0, 1, 1, 0, 1, 0, 0, 2, 0xff, 0xff]), None);
 }
 
 #[test]
@@ -51,14 +51,18 @@ fn two_replicas_get_two_ids() {
 }
 
 #[test]
-fn pins_read_back_as_written() {
-    let name = Name { op: OpId { lamport: 3, replica: 9 }, cut: 1, at: 200 };
+fn pins_read_back_from_their_text() {
+    let name = Name { op: OpId { lamport: 3, replica: u64::MAX }, cut: 1, at: 200 };
 
     for pin in [Pin::Start, Pin::End, Pin::After(name), Pin::Before(name)] {
-        assert_eq!(decode_pin(&encode_pin(pin)), Some(pin));
+        assert_eq!(pin_from(&pin_text(pin)), Some(pin));
     }
 
-    assert_eq!(decode_pin(&[]), None);
-    assert_eq!(decode_pin(&[0, 0]), None);
-    assert_eq!(decode_pin(&[2, 3]), None);
+    assert_eq!(pin_text(Pin::After(name)), "after ffffffffffffffff:3:1:200");
+
+    for text in
+        ["", "start ", "after", "after 1:2:3", "after 1:2:3:4:5", "after g:2:3:4", "over 1:2:3:4", "before 1:-2:3:4"]
+    {
+        assert_eq!(pin_from(text), None, "{text}");
+    }
 }

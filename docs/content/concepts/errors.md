@@ -32,8 +32,9 @@ path, since you already have it. The reference says which request answers which:
 | `'exists'` | something is already at the new path | ask for another name, or remove it first |
 | `'inside itself'` | a folder would go into itself | show it |
 | `'not ops'` | the bytes given to `buf:merge` aren't ops | a bug in the config or in the peer: show it |
-| `'out of order'` | the ops or the pin name bytes this buffer never merged | merge the ops they depend on first |
-| `'not a pin'` | the bytes given to `buf:place` aren't a pin | a bug in the config or in the peer: show it |
+| `'out of order'` | the ops or the pin name bytes this buffer never merged, or the ops skip one of the buffer that made them | merge the ops they depend on first: `other:ops(buf:vector())` |
+| `'not a pin'` | the text given to `buf:place` isn't a pin | a bug in the config or in the peer: show it |
+| `'not a vector'` | the text given to `buf:ops` didn't come from `buf:vector` | a bug in the config or in the peer: show it |
 | `'not a stamp'` | the text given to `gauchito.stamp` didn't come from `tostring` of a stamp | a bug in the config or in the peer: show it |
 | `'nobody listens'` | the socket's file is there but its listener is gone | listen there, or start whoever listens |
 | `'closed'` | the program's stdin or the channel was closed with `close` | a bug in the config: nothing more goes there |

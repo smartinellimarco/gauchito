@@ -32,6 +32,7 @@ pub(crate) enum Did {
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Op {
     pub(crate) id: OpId,
+    pub(crate) seq: u64,
     pub(crate) did: Did,
 }
 
@@ -58,6 +59,7 @@ pub(crate) fn encode(ops: &[Op]) -> Vec<u8> {
             Did::Edit(cuts) => {
                 put(&mut out, EDIT);
                 put_id(&mut out, op.id);
+                put(&mut out, op.seq);
                 put(&mut out, cuts.len() as u64);
 
                 for cut in cuts {
@@ -67,6 +69,7 @@ pub(crate) fn encode(ops: &[Op]) -> Vec<u8> {
             Did::Undo(ids) => {
                 put(&mut out, UNDO);
                 put_id(&mut out, op.id);
+                put(&mut out, op.seq);
                 put(&mut out, ids.len() as u64);
 
                 for &id in ids {
@@ -86,6 +89,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Option<Vec<Op>> {
     while !reader.is_empty() {
         let kind = reader.number()?;
         let id = id(&mut reader)?;
+        let seq = reader.number()?;
         let count = reader.number()?;
         let did = match kind {
             EDIT => Did::Edit(cuts(&mut reader, count)?),
@@ -93,42 +97,50 @@ pub(crate) fn decode(bytes: &[u8]) -> Option<Vec<Op>> {
             _ => return None,
         };
 
-        ops.push(Op { id, did });
+        ops.push(Op { id, seq, did });
     }
 
     Some(ops)
 }
 
-pub(crate) fn encode_pin(pin: Pin) -> Vec<u8> {
-    let mut out = Vec::new();
-
+pub(crate) fn pin_text(pin: Pin) -> String {
     match pin {
-        Pin::Start => put(&mut out, 0),
-        Pin::End => put(&mut out, 1),
-        Pin::After(name) => {
-            put(&mut out, 2);
-            put_name(&mut out, name);
-        }
-        Pin::Before(name) => {
-            put(&mut out, 3);
-            put_name(&mut out, name);
-        }
+        Pin::Start => "start".to_string(),
+        Pin::End => "end".to_string(),
+        Pin::After(name) => format!("after {}", name_text(name)),
+        Pin::Before(name) => format!("before {}", name_text(name)),
     }
-
-    out
 }
 
-pub(crate) fn decode_pin(bytes: &[u8]) -> Option<Pin> {
-    let mut reader = Reader::new(bytes);
-    let pin = match reader.number()? {
-        0 => Pin::Start,
-        1 => Pin::End,
-        2 => Pin::After(name(&mut reader)?),
-        3 => Pin::Before(name(&mut reader)?),
-        _ => return None,
-    };
+pub(crate) fn pin_from(text: &str) -> Option<Pin> {
+    match text {
+        "start" => return Some(Pin::Start),
+        "end" => return Some(Pin::End),
+        _ => {}
+    }
 
-    reader.is_empty().then_some(pin)
+    let (side, name) = text.split_once(' ')?;
+    let name = name_from(name)?;
+
+    match side {
+        "after" => Some(Pin::After(name)),
+        "before" => Some(Pin::Before(name)),
+        _ => None,
+    }
+}
+
+fn name_text(name: Name) -> String {
+    format!("{:x}:{}:{}:{}", name.op.replica, name.op.lamport, name.cut, name.at)
+}
+
+fn name_from(text: &str) -> Option<Name> {
+    let parts: Vec<&str> = text.split(':').collect();
+    let [replica, lamport, cut, at] = parts.as_slice() else {
+        return None;
+    };
+    let op = OpId { lamport: lamport.parse().ok()?, replica: u64::from_str_radix(replica, 16).ok()? };
+
+    Some(Name { op, cut: cut.parse().ok()?, at: at.parse().ok()? })
 }
 
 fn put_id(out: &mut Vec<u8>, id: OpId) {

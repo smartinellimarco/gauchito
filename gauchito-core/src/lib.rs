@@ -14,6 +14,7 @@ mod seq;
 pub mod splice;
 mod stab;
 pub mod style;
+mod vector;
 mod wire;
 
 pub use buffer::{Buffer, BufferId, Refused, is_batch, text_from_utf8};

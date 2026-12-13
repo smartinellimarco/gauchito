@@ -436,15 +436,31 @@ impl LuaUserData for LuaBuffer {
             LuaBuffer::boundary(&buf, buf.map(pos, since, gravity))
         });
 
-        methods.add_method("ops", |lua, this, since: Option<LuaUserDataRef<LuaVersion>>| {
+        methods.add_method("ops", |lua, this, since: LuaValue| {
             let buf = this.0.borrow();
+
+            if let LuaValue::String(vector) = &since {
+                let ops = match vector.to_str() {
+                    Ok(vector) => buf.ops_past(&vector),
+                    Err(_) => Err(Refused::Malformed),
+                };
+
+                return match ops {
+                    Ok(ops) => lua.create_string(ops)?.into_lua_multi(lua),
+                    Err(_) => (LuaNil, "not a vector").into_lua_multi(lua),
+                };
+            }
+
+            let since: Option<LuaUserDataRef<LuaVersion>> = lua.unpack(since)?;
             let since = match &since {
                 Some(version) => Some(LuaVersion::number(&buf, version, "buf:ops")?),
                 None => None,
             };
 
-            lua.create_string(buf.ops(since))
+            lua.create_string(buf.ops(since))?.into_lua_multi(lua)
         });
+
+        methods.add_method("vector", |_, this, ()| Ok(this.0.borrow().vector()));
 
         methods.add_method("merge", |lua, this, ops: LuaString| {
             let mut buf = this.0.borrow_mut();
@@ -464,18 +480,23 @@ impl LuaUserData for LuaBuffer {
             }
         });
 
-        methods.add_method("pin", |lua, this, (pos, gravity): (usize, String)| {
+        methods.add_method("pin", |_, this, (pos, gravity): (usize, String)| {
             let buf = this.0.borrow();
             let gravity = LuaBuffer::gravity(&gravity, "buf:pin")?;
             let pos = LuaBuffer::boundary(&buf, pos)?;
 
-            lua.create_string(buf.pin(pos, gravity))
+            Ok(buf.pin(pos, gravity))
         });
 
         methods.add_method("place", |lua, this, pin: LuaString| {
             let buf = this.0.borrow();
 
-            match buf.place(&pin.as_bytes()) {
+            let place = match pin.to_str() {
+                Ok(pin) => buf.place(&pin),
+                Err(_) => Err(Refused::Malformed),
+            };
+
+            match place {
                 Ok(pos) => pos.into_lua_multi(lua),
                 Err(Refused::Malformed) => (LuaNil, "not a pin").into_lua_multi(lua),
                 Err(Refused::OutOfOrder) => (LuaNil, "out of order").into_lua_multi(lua),

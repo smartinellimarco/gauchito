@@ -613,3 +613,29 @@ fn a_pin_travels_to_a_replica_and_lands_on_the_same_text() {
     assert!(error(&rt, "gauchito.buffer('año'):pin(2, 'left')").contains("position 2 is not a char boundary"));
     assert!(error(&rt, "gauchito.buffer():pin(0, 'up')").contains("buf:pin: gravity is 'left' or 'right', not 'up'"));
 }
+
+#[test]
+fn two_buffers_that_meet_swap_what_each_other_s_vector_lacks() {
+    let (rt, _keys) = runtime(vec![]);
+    let seen: String = eval(
+        &rt,
+        "local a = gauchito.buffer('hola')
+         local b = gauchito.buffer()
+         local empty = b:vector()
+         b:merge(a:ops(empty))
+         local same = a:vector() == b:vector()
+         a:apply({ gauchito.splice(4, 4, '!') })
+         b:apply({ gauchito.splice(0, 0, '¡') })
+         local changed = a:vector() ~= b:vector()
+         local for_b, for_a = a:ops(b:vector()), b:ops(a:vector())
+         b:merge(for_b)
+         a:merge(for_a)
+         local none, why = a:ops('hola')
+         return table.concat({
+             empty, tostring(same), tostring(changed), a:slice(0, a:len()), tostring(a:vector() == b:vector()),
+             #a:ops(b:vector()), tostring(none), why, tostring(b:place(a:pin(2, 'left')))
+         }, '|')",
+    );
+
+    assert_eq!(seen, "|true|true|¡hola!|true|0|nil|not a vector|2");
+}

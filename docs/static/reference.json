@@ -709,16 +709,45 @@
                 "text": "Version"
               },
               {
-                "text": ""
+                "text": " | string"
               }
             ]
           }
         ],
-        "prose": "Answers the ops of every batch after `since`, in the order this buffer got them, the ones it\nmerged from other buffers among them. Without `since` it answers every op from the first, the\ntext the buffer was made with included, which is all an empty buffer needs to become a replica\nof this one.\n\nThe ops are bytes in a Lua string, to send, store or join: the bytes of two calls put end to end\nare ops too. With nothing after `since` the string is empty.\n\nErrors: `buf:ops: a version of another buffer`.\n\n```lua\nlocal copy = gauchito.buffer()\ncopy:merge(buf:ops())\n```\n",
+        "prose": "Answers ops of this buffer, in the order it got them, the ones it merged from other buffers\namong them. Which ones depends on `since`:\n\n- nothing: every op from the first, the text the buffer was made with included. It is all an\n  empty buffer needs to become a replica of this one. A buffer made empty has no op until it is\n  edited.\n- a version of this buffer: the ops of every batch after it. It is how a buffer keeps sending\n  to one it already talks to.\n- a vector, what another buffer answered from [`buf:vector`](../buffers/#buf-vector): the ops that buffer lacks. It is\n  how two buffers that meet, for the first time or again, catch up.\n\nThe ops are bytes in a Lua string, to send, store or join: the bytes of two calls put end to end\nare ops too. With nothing to answer the string is empty. A string that isn't a vector answers\nnil and `not a vector`.\n\nErrors: `buf:ops: a version of another buffer`.\n\n```lua\nlocal copy = gauchito.buffer()\ncopy:merge(buf:ops())\nbuf:merge(copy:ops(buf:vector()))\n```\n",
         "returns": [
           {
             "desc": "",
             "name": "ops",
+            "type": [
+              {
+                "text": "string?"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "err",
+            "type": [
+              {
+                "text": "\"not a vector\"?"
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "buf-vector",
+        "kind": "function",
+        "name": "buf:vector",
+        "params": [],
+        "prose": "Answers what this buffer has: for each buffer whose ops reached it, how many of them, as text\nto send or keep. Two buffers with the same vector hold the same ops, so the same text, and the\nvector of the moment a file was saved says later whether anything changed since. Every op,\nan undo too, changes it.\n\n```lua\nlocal saved = buf:vector()\nlocal modified = buf:vector() ~= saved\n```\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "vector",
             "type": [
               {
                 "text": "string"
@@ -744,7 +773,7 @@
             ]
           }
         ],
-        "prose": "Takes in the ops another buffer answered from `ops`, and answers what they changed in this\ntext. Ops this buffer already has are skipped, so the same bytes merged twice change nothing\nthe second time, and a buffer can be sent its own ops back.\n\nEach op is a batch of its own, and `merge` answers the version of each, in the order it took\nthem in, so any of them can be undone. Text that two buffers put in at one place, each before\nseeing the other's, lands in the same order in both. Text deleted in either is deleted in both.\nAn undo travels as an op that names the batches it takes out, so it takes out the same ones\neverywhere, and whatever anyone else did stays.\n\nAn op names the bytes it touched and the batches it undid. When `ops` name something this\nbuffer never merged, nothing changes and it answers `out of order`: merge the ops they depend\non first. Bytes that aren't ops answer `not ops`. It is all or nothing either way.\n\n```lua\nlocal sent = buf.version\nbuf:apply(splices)\nother:merge(buf:ops(sent))\n```\n",
+        "prose": "Takes in the ops another buffer answered from `ops`, and answers what they changed in this\ntext. Ops this buffer already has are skipped, so the same bytes merged twice change nothing\nthe second time, and a buffer can be sent its own ops back.\n\nEach op is a batch of its own, and `merge` answers the version of each, in the order it took\nthem in, so any of them can be undone. Text that two buffers put in at one place, each before\nseeing the other's, lands in the same order in both. Text deleted in either is deleted in both.\nAn undo travels as an op that names the batches it takes out, so it takes out the same ones\neverywhere, and whatever anyone else did stays.\n\nAn op names the bytes it touched and the batches it undid, and the ops one buffer made are\nmerged in the order it made them. When `ops` name something this buffer never merged, or skip\nan op of the buffer that made them, nothing changes and it answers `out of order`: merge the\nops they depend on first, which `other:ops(buf:vector())` always holds. Bytes that aren't ops\nanswer `not ops`. It is all or nothing either way.\n\n```lua\nlocal sent = buf.version\nbuf:apply(splices)\nother:merge(buf:ops(sent))\n```\n",
         "returns": [
           {
             "desc": "one per op taken in, none when all were here, nil on an error",
@@ -815,7 +844,7 @@
             ]
           }
         ],
-        "prose": "Answers `pos` as a pin: bytes that name the byte the position holds on to, the one before it\nfor `'left'` and the one after it for `'right'`. A pin means the same in every replica, so it is\nhow a position travels: a cursor to show in another window, or the range of a diagnostic.\n\nErrors: `buf:pin: gravity is 'left' or 'right', not '...'`.\n\n```lua\nlocal pin = buf:pin(sel.ranges[1].head, 'left')\nlocal there = other:place(pin)\n```\n",
+        "prose": "Answers `pos` as a pin: text that names the byte the position holds on to, the one before it\nfor `'left'` and the one after it for `'right'`. A pin means the same in every replica, so it is\nhow a position travels: a cursor to show in another window, or the range of a diagnostic.\n\nErrors: `buf:pin: gravity is 'left' or 'right', not '...'`.\n\n```lua\nlocal pin = buf:pin(sel.ranges[1].head, 'left')\nlocal there = other:place(pin)\n```\n",
         "returns": [
           {
             "desc": "",
@@ -845,7 +874,7 @@
             ]
           }
         ],
-        "prose": "Where a pin made by [`buf:pin`](../buffers/#buf-pin), in this buffer or in a replica of it, is in this text now. It\nmoves as a position on the buffer does: a pin whose byte was deleted lands where that byte was.\n\nA pin on a byte this buffer never merged answers nil and `out of order`: merge the ops that\nput the byte in, then place it. Bytes that aren't a pin answer nil and `not a pin`.\n",
+        "prose": "Where a pin made by [`buf:pin`](../buffers/#buf-pin), in this buffer or in a replica of it, is in this text now. It\nmoves as a position on the buffer does: a pin whose byte was deleted lands where that byte was.\n\nA pin on a byte this buffer never merged answers nil and `out of order`: merge the ops that\nput the byte in, then place it. Text that isn't a pin answers nil and `not a pin`.\n",
         "returns": [
           {
             "desc": "",

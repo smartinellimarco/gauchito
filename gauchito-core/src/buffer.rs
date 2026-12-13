@@ -8,6 +8,7 @@ use crate::fragments::{Anchor, Char, Cut, Fragments};
 use crate::marks::{MarkId, Marks, Namespace, Read, Spec};
 use crate::ops::{self, Did, Name, Op, OpId, Pin};
 use crate::splice::{Edit, Gravity, Splice};
+use crate::vector::Vector;
 
 static NEXT_BUFFER_ID: AtomicUsize = AtomicUsize::new(1);
 
@@ -39,7 +40,10 @@ pub struct Buffer {
     pub(crate) marks: Marks,
     replica: u64,
     clock: u64,
+    first: u64,
     ids: Vec<OpId>,
+    seqs: Vec<u64>,
+    seen: Vector,
     known: HashMap<OpId, u64>,
     log: Vec<Entry>,
 }
@@ -73,6 +77,15 @@ impl Buffer {
         let replica = ops::replica();
         let base = OpId { lamport: 0, replica };
         let whole = Cut { after: None, removed: Vec::new() };
+        let mut seen = Vector::default();
+        let mut known = HashMap::new();
+        let mut first = 1;
+
+        if text.len() > 0 {
+            seen.add(replica);
+            known.insert(base, 0);
+            first = 0;
+        }
 
         Buffer {
             id: BufferId::next(),
@@ -82,8 +95,11 @@ impl Buffer {
             marks: Marks::default(),
             replica,
             clock: 0,
+            first,
             ids: vec![base],
-            known: HashMap::from([(base, 0)]),
+            seqs: vec![0],
+            seen,
+            known,
             log: vec![Entry::Edit(vec![whole])],
         }
     }
@@ -113,24 +129,28 @@ impl Buffer {
     }
 
     pub fn undo(&mut self, versions: &[u64]) -> Option<(u64, Vec<Edit>)> {
+        let mut versions = versions.to_vec();
+
+        versions.retain(|&v| v >= self.first);
+
         if versions.is_empty() {
             return None;
         }
 
         let version = self.admit(self.stamp());
-        let flipped = self.fragments.undone(version, versions.to_vec());
+        let flipped = self.fragments.undone(version, versions.clone());
         let batch = self.fragments.refresh(&self.runs(&flipped), &self.text);
         let cuts = self.cut(&batch);
 
-        self.log.push(Entry::Undo(versions.to_vec()));
+        self.log.push(Entry::Undo(versions));
 
         Some((version, edits(cuts)))
     }
 
     pub fn ops(&self, since: Option<u64>) -> Vec<u8> {
         let first = match since {
-            Some(v) => v + 1,
-            None => 0,
+            Some(v) => self.first.max(v + 1),
+            None => self.first,
         };
         let mut ops = Vec::new();
 
@@ -139,6 +159,25 @@ impl Buffer {
         }
 
         ops::encode(&ops)
+    }
+
+    pub fn vector(&self) -> String {
+        self.seen.to_string()
+    }
+
+    pub fn ops_past(&self, vector: &str) -> Result<Vec<u8>, Refused> {
+        let theirs: Vector = vector.parse().map_err(|_| Refused::Malformed)?;
+        let mut ops = Vec::new();
+
+        for v in self.first..=self.version {
+            let i = v as usize;
+
+            if self.seqs[i] >= theirs.count(self.ids[i].replica) {
+                ops.push(self.op(v));
+            }
+        }
+
+        Ok(ops::encode(&ops))
     }
 
     pub fn merge(&mut self, bytes: &[u8]) -> Result<(Vec<u64>, Vec<Edit>), Refused> {
@@ -158,7 +197,7 @@ impl Buffer {
         Ok((versions, edits(cuts)))
     }
 
-    pub fn pin(&self, pos: usize, gravity: Gravity) -> Vec<u8> {
+    pub fn pin(&self, pos: usize, gravity: Gravity) -> String {
         let pin = match self.fragments.anchor(pos, gravity) {
             Anchor::Start => Pin::Start,
             Anchor::End => Pin::End,
@@ -166,12 +205,12 @@ impl Buffer {
             Anchor::Before(c) => Pin::Before(self.name(c)),
         };
 
-        ops::encode_pin(pin)
+        ops::pin_text(pin)
     }
 
-    pub fn place(&self, bytes: &[u8]) -> Result<usize, Refused> {
+    pub fn place(&self, pin: &str) -> Result<usize, Refused> {
         let nothing = HashMap::new();
-        let anchor = match ops::decode_pin(bytes).ok_or(Refused::Malformed)? {
+        let anchor = match ops::pin_from(pin).ok_or(Refused::Malformed)? {
             Pin::Start => Anchor::Start,
             Pin::End => Anchor::End,
             Pin::After(name) => {
@@ -233,6 +272,8 @@ impl Buffer {
         self.version += 1;
         self.clock = self.clock.max(id.lamport);
         self.ids.push(id);
+        self.seqs.push(self.seen.count(id.replica));
+        self.seen.add(id.replica);
         self.known.insert(id, self.version);
 
         self.version
@@ -269,7 +310,7 @@ impl Buffer {
             }
         };
 
-        Op { id: self.ids[v as usize], did }
+        Op { id: self.ids[v as usize], seq: self.seqs[v as usize], did }
     }
 
     fn name(&self, c: Char) -> Name {
@@ -282,11 +323,24 @@ impl Buffer {
 
     fn new_among(&self, ops: Vec<Op>) -> Result<Vec<Op>, Refused> {
         let mut coming: HashMap<OpId, &[ops::Cut]> = HashMap::new();
+        let mut seen = self.seen.clone();
 
         for op in &ops {
             if self.known.contains_key(&op.id) || coming.contains_key(&op.id) {
                 continue;
             }
+
+            let next = seen.count(op.id.replica);
+
+            if op.seq > next {
+                return Err(Refused::OutOfOrder);
+            }
+
+            if op.seq < next {
+                return Err(Refused::Malformed);
+            }
+
+            seen.add(op.id.replica);
 
             match &op.did {
                 Did::Edit(cuts) => {

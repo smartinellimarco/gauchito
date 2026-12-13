@@ -357,23 +357,44 @@ function buf:replace(bytes) end
 -- Every batch is kept as an op, and ops travel as bytes. Two buffers that merged the same ops hold
 -- the same text, whatever order each got them in. See [Replicas](../../concepts/replicas/).
 
---- Answers the ops of every batch after `since`, in the order this buffer got them, the ones it
---- merged from other buffers among them. Without `since` it answers every op from the first, the
---- text the buffer was made with included, which is all an empty buffer needs to become a replica
---- of this one.
+--- Answers ops of this buffer, in the order it got them, the ones it merged from other buffers
+--- among them. Which ones depends on `since`:
+---
+--- - nothing: every op from the first, the text the buffer was made with included. It is all an
+---   empty buffer needs to become a replica of this one. A buffer made empty has no op until it is
+---   edited.
+--- - a version of this buffer: the ops of every batch after it. It is how a buffer keeps sending
+---   to one it already talks to.
+--- - a vector, what another buffer answered from `buf:vector`: the ops that buffer lacks. It is
+---   how two buffers that meet, for the first time or again, catch up.
 ---
 --- The ops are bytes in a Lua string, to send, store or join: the bytes of two calls put end to end
---- are ops too. With nothing after `since` the string is empty.
+--- are ops too. With nothing to answer the string is empty. A string that isn't a vector answers
+--- nil and `not a vector`.
 ---
 --- Errors: `buf:ops: a version of another buffer`.
 ---
 --- ```lua
 --- local copy = gauchito.buffer()
 --- copy:merge(buf:ops())
+--- buf:merge(copy:ops(buf:vector()))
 --- ```
----@param since? gauchito.Version
----@return string ops
+---@param since? gauchito.Version | string
+---@return string? ops
+---@return "not a vector"? err
 function buf:ops(since) end
+
+--- Answers what this buffer has: for each buffer whose ops reached it, how many of them, as text
+--- to send or keep. Two buffers with the same vector hold the same ops, so the same text, and the
+--- vector of the moment a file was saved says later whether anything changed since. Every op,
+--- an undo too, changes it.
+---
+--- ```lua
+--- local saved = buf:vector()
+--- local modified = buf:vector() ~= saved
+--- ```
+---@return string vector
+function buf:vector() end
 
 --- Takes in the ops another buffer answered from `ops`, and answers what they changed in this
 --- text. Ops this buffer already has are skipped, so the same bytes merged twice change nothing
@@ -385,9 +406,11 @@ function buf:ops(since) end
 --- An undo travels as an op that names the batches it takes out, so it takes out the same ones
 --- everywhere, and whatever anyone else did stays.
 ---
---- An op names the bytes it touched and the batches it undid. When `ops` name something this
---- buffer never merged, nothing changes and it answers `out of order`: merge the ops they depend
---- on first. Bytes that aren't ops answer `not ops`. It is all or nothing either way.
+--- An op names the bytes it touched and the batches it undid, and the ops one buffer made are
+--- merged in the order it made them. When `ops` name something this buffer never merged, or skip
+--- an op of the buffer that made them, nothing changes and it answers `out of order`: merge the
+--- ops they depend on first, which `other:ops(buf:vector())` always holds. Bytes that aren't ops
+--- answer `not ops`. It is all or nothing either way.
 ---
 --- ```lua
 --- local sent = buf.version
@@ -400,7 +423,7 @@ function buf:ops(since) end
 ---@return string? err # `not ops` or `out of order`, and nothing changes
 function buf:merge(ops) end
 
---- Answers `pos` as a pin: bytes that name the byte the position holds on to, the one before it
+--- Answers `pos` as a pin: text that names the byte the position holds on to, the one before it
 --- for `'left'` and the one after it for `'right'`. A pin means the same in every replica, so it is
 --- how a position travels: a cursor to show in another window, or the range of a diagnostic.
 ---
@@ -419,7 +442,7 @@ function buf:pin(pos, gravity) end
 --- moves as a position on the buffer does: a pin whose byte was deleted lands where that byte was.
 ---
 --- A pin on a byte this buffer never merged answers nil and `out of order`: merge the ops that
---- put the byte in, then place it. Bytes that aren't a pin answer nil and `not a pin`.
+--- put the byte in, then place it. Text that isn't a pin answers nil and `not a pin`.
 ---@param pin string
 ---@return integer? pos
 ---@return string? err # `not a pin` or `out of order`
