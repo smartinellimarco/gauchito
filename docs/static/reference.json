@@ -148,7 +148,7 @@
             ]
           }
         ],
-        "prose": "Answers the oldest value sent to a channel, waiting for one if there is none. Answers nil once\nthe channel is closed and empty. Only one coroutine at a time can wait on a channel; a cancelled\none leaves the next value for whoever reads after it.\n\nErrors: `recv: another coroutine is reading`.\n\n```lua\nlocal answers = gauchito.channel()\ncoroutine.yield(coroutine.create(function()\n    coroutine.yield({ 'send', answers, { ok = true } })\nend))\nlocal answer = coroutine.yield({ 'recv', answers })\n```\n",
+        "prose": "Answers the oldest value sent to a channel, waiting for one if there is none. Answers nil once\nthe channel is closed and empty. When several coroutines wait on a channel, each value goes to\nthe one that waits longest; a cancelled one gives its place to the one behind it. Closing the\nchannel answers nil to every one of them.\n\n```lua\nlocal answers = gauchito.channel()\ncoroutine.yield(coroutine.create(function()\n    coroutine.yield({ 'send', answers, { ok = true } })\nend))\nlocal answer = coroutine.yield({ 'recv', answers })\n```\n",
         "returns": [
           {
             "desc": "nil once the channel is closed and empty",

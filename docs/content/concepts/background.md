@@ -72,9 +72,31 @@ local status = coroutine.yield({ 'recv', answers })
 | `recv` | answers the oldest value, waiting for one if there is none; `nil` once the channel is closed and empty |
 | `close` | no more sends: what was sent stays to be read, and a reader waiting on an empty channel gets `nil` |
 
-A channel has no limit, so `send` never waits. Only one coroutine at a time can wait on a channel,
-as with `input`; a cancelled one leaves the next value for whoever reads after it. After `close`, a
-`send` answers `nil` and `'closed'`.
+A channel has no limit, so `send` never waits. After `close`, a `send` answers `nil` and
+`'closed'`.
+
+Several coroutines can wait on one channel. Each value goes to one of them, the one that waits
+longest, and a cancelled one gives its place to the one behind it. So a channel that holds one
+value is a lock: whoever takes the value goes on, the others wait in line, and sending it back
+lets the next one in.
+
+```lua,check
+local lock, log = gauchito.channel(), {}
+coroutine.yield({ 'send', lock, true })
+
+for name = 1, 2 do
+    coroutine.yield(coroutine.create(function()
+        coroutine.yield({ 'recv', lock })
+        log[#log + 1] = name .. ' in'
+        coroutine.yield({ 'sleep', 1 })
+        log[#log + 1] = name .. ' out'
+        coroutine.yield({ 'send', lock, true })
+    end))
+end
+
+coroutine.yield({ 'sleep', 20 })
+assert(table.concat(log, ', ') == '1 in, 1 out, 2 in, 2 out')
+```
 
 The same `send`, `recv` and `close` talk to a program started with `spawn` (see
 [Tools](@/concepts/tools.md#talking-to-a-program)). One coroutine reads the program and sends each answer on

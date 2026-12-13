@@ -110,17 +110,83 @@ fn a_reader_spreads_a_program_s_answers_to_whoever_asked() {
 }
 
 #[test]
-fn two_coroutines_cant_read_the_same_channel() {
-    let error = failed(
-        "local ch = gauchito.channel()
-         coroutine.yield(coroutine.create(function()
-             coroutine.yield({ 'recv', ch })
-         end))
+fn each_value_goes_to_the_reader_that_waits_longest() {
+    let seen = answered(
+        "local ch, got = gauchito.channel(), {}
+         for name = 1, 3 do
+             coroutine.yield(coroutine.create(function()
+                 local value = coroutine.yield({ 'recv', ch })
+                 got[#got + 1] = name .. value
+             end))
+         end
          coroutine.yield({ 'sleep', 10 })
-         coroutine.yield({ 'recv', ch })",
+         coroutine.yield({ 'send', ch, 'a' })
+         coroutine.yield({ 'send', ch, 'b' })
+         coroutine.yield({ 'send', ch, 'c' })
+         coroutine.yield({ 'sleep', 10 })
+         seen = table.concat(got, ' ')",
     );
 
-    assert!(error.contains("recv: another coroutine is reading"), "{error}");
+    assert_eq!(seen, "1a 2b 3c");
+}
+
+#[test]
+fn a_cancelled_reader_gives_its_place_to_the_one_behind_it() {
+    let seen = answered(
+        "local ch = gauchito.channel()
+         local first = coroutine.create(function()
+             coroutine.yield({ 'recv', ch })
+         end)
+         coroutine.yield(first)
+         coroutine.yield(coroutine.create(function()
+             seen = coroutine.yield({ 'recv', ch })
+         end))
+         coroutine.yield({ 'sleep', 10 })
+         coroutine.yield({ 'cancel', first })
+         coroutine.yield({ 'send', ch, 'uno' })
+         coroutine.yield({ 'sleep', 10 })",
+    );
+
+    assert_eq!(seen, "uno");
+}
+
+#[test]
+fn close_wakes_every_reader_that_waits() {
+    let seen = answered(
+        "local ch, woke = gauchito.channel(), 0
+         for _ = 1, 2 do
+             coroutine.yield(coroutine.create(function()
+                 if coroutine.yield({ 'recv', ch }) == nil then woke = woke + 1 end
+             end))
+         end
+         coroutine.yield({ 'sleep', 10 })
+         coroutine.yield({ 'close', ch })
+         coroutine.yield({ 'sleep', 10 })
+         seen = tostring(woke)",
+    );
+
+    assert_eq!(seen, "2");
+}
+
+#[test]
+fn a_channel_with_one_token_is_a_lock() {
+    let seen = answered(
+        "local lock, log = gauchito.channel(), {}
+         coroutine.yield({ 'send', lock, true })
+         for name = 1, 3 do
+             coroutine.yield(coroutine.create(function()
+                 coroutine.yield({ 'recv', lock })
+                 log[#log + 1] = 'in' .. name
+                 coroutine.yield({ 'sleep', 5 })
+                 log[#log + 1] = 'out' .. name
+                 coroutine.yield({ 'send', lock, true })
+             end))
+         end
+         coroutine.yield({ 'sleep', 60 })
+         seen = table.concat(log, ' ')",
+    );
+
+    assert_eq!(seen, "in1 out1 in2 out2 in3 out3");
 }
 
 #[test]

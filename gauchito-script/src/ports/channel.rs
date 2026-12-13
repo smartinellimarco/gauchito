@@ -10,26 +10,19 @@ use crate::{Host, ScriptRuntime};
 #[derive(Default)]
 struct Queue {
     values: VecDeque<Answer>,
-    reader: Option<LuaThread>,
+    readers: VecDeque<LuaThread>,
     closed: bool,
 }
 
 impl Queue {
-    fn busy(&self) -> bool {
-        match &self.reader {
-            Some(reader) => reader.status() == LuaThreadStatus::Resumable,
-            None => false,
-        }
-    }
-
     fn waiting(&mut self) -> Option<LuaThread> {
-        let reader = self.reader.take()?;
-
-        if reader.status() != LuaThreadStatus::Resumable {
-            return None;
+        while let Some(reader) = self.readers.pop_front() {
+            if reader.status() == LuaThreadStatus::Resumable {
+                return Some(reader);
+            }
         }
 
-        Some(reader)
+        None
     }
 }
 
@@ -83,11 +76,7 @@ impl Port for Channel {
             return Ok(Some(Answer::nothing()));
         }
 
-        if queue.busy() {
-            return Err(LuaError::runtime("recv: another coroutine is reading"));
-        }
-
-        queue.reader = Some(co);
+        queue.readers.push_back(co);
 
         Ok(None)
     }
@@ -97,7 +86,7 @@ impl Port for Channel {
 
         queue.closed = true;
 
-        if let Some(reader) = queue.waiting() {
+        while let Some(reader) = queue.waiting() {
             rt.host.answer(reader, Answer::nothing());
         }
 

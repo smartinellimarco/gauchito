@@ -851,10 +851,9 @@ function gauchito.channel() end
 ---@answer true done
 
 --- Answers the oldest value sent to a channel, waiting for one if there is none. Answers nil once
---- the channel is closed and empty. Only one coroutine at a time can wait on a channel; a cancelled
---- one leaves the next value for whoever reads after it.
----
---- Errors: `recv: another coroutine is reading`.
+--- the channel is closed and empty. When several coroutines wait on a channel, each value goes to
+--- the one that waits longest; a cancelled one gives its place to the one behind it. Closing the
+--- channel answers nil to every one of them.
 ---
 --- ```lua
 --- local answers = gauchito.channel()

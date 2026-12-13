@@ -143,22 +143,15 @@ local function owner()
         end
     end
 
-    local function turn(d)
-        local before, mine = d.busy, gauchito.channel()
-        d.busy = mine
-        if before then coroutine.yield({ 'recv', before }) end
-        return mine
-    end
-
     local function reload(d)
-        local mine = turn(d)
+        coroutine.yield({ 'recv', d.turn })
         local text, stamp = coroutine.yield({ 'read', d.path })
         if text then
             d.buf:replace(text)
             d.stamp, d.saved = stamp, d.buf.version
             share(d)
         end
-        coroutine.yield({ 'close', mine })
+        coroutine.yield({ 'send', d.turn, true })
         return not text and stamp or nil
     end
 
@@ -170,8 +163,11 @@ local function owner()
             local text, stamp = coroutine.yield({ 'read', msg.path, buffer = true })
             if not text and stamp ~= 'missing' then return reply(window, msg, { err = stamp }) end
             text = text or gauchito.buffer()
+            local turn = gauchito.channel()
+            coroutine.yield({ 'send', turn, true })
+            stamp = stamp ~= 'missing' and stamp
             docs[msg.path] = docs[msg.path]
-                or { path = msg.path, stamp = stamp ~= 'missing' and stamp, buf = text, saved = text.version, links = {} }
+                or { path = msg.path, stamp = stamp, buf = text, saved = text.version, links = {}, turn = turn }
             d = docs[msg.path]
         end
 
@@ -180,10 +176,11 @@ local function owner()
     end
 
     local function save(window, msg, d)
-        local mine, v = turn(d), d.buf.version
+        coroutine.yield({ 'recv', d.turn })
+        local v = d.buf.version
         local stamp, err = coroutine.yield({ 'write', d.path, d.buf, expected = d.stamp, force = msg.force })
         if stamp then d.stamp, d.saved = stamp, v end
-        coroutine.yield({ 'close', mine })
+        coroutine.yield({ 'send', d.turn, true })
         reply(window, msg, { err = err })
     end
 
@@ -258,9 +255,10 @@ end
 
 Each window is served by a coroutine of its own, and an `ask` or a `watch` by another, so a long
 listing holds back nobody's ops. Two windows can ask to save one file at the same moment, and the
-second write must expect the stamp the first one left. So `turn` lines them up: each waits on the
-channel of the one before it, which closes it when it is done. Each message goes out in one `send`, so coroutines that answer at
-once never mix their bytes.
+second write must expect the stamp the first one left. So each file has a `turn`, a channel that
+holds one value: a save or a reload takes it, and the next one waits until it is sent back (see
+[Channels](@/concepts/background.md#channels)). Each message goes out in one `send`, so coroutines
+that answer at once never mix their bytes.
 
 When its last window leaves, the owner waits `LINGER` milliseconds for one to come back, then
 quits. Meanwhile it keeps every buffer, with what was never saved. A file that no window has open
