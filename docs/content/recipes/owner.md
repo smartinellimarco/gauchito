@@ -104,7 +104,8 @@ carries a checksum of the folder `gau` started in too: each folder has its owner
 doesn't start at the root means the same file to a window and to its owner. `reach`
 connects to it. When nobody listens it starts one, this very `gau`, detached through a shell so it
 stays when the window quits, and connects once it is up. Several windows that start at once each
-start an owner, and only one of those gets to listen:
+start an owner, and only one of those gets to listen. An owner that can't listen says why on its
+output, which goes to a file next to the socket, and `reach` answers that when no owner came up:
 
 ```lua,check
 local LINGER = 60000
@@ -132,15 +133,17 @@ local function reach()
     local owner = coroutine.yield({ 'connect', socket_path() })
     if owner then return owner end
 
-    local start = '"$0" -c "$1" --owner </dev/null >/dev/null 2>&1 &'
+    local start = '"$0" -c "$1" --owner </dev/null >"$2" 2>&1 &'
+    local said = gauchito.dirs.state .. '/owner.log'
     coroutine.yield({ 'mkdir', gauchito.dirs.state, parents = true })
-    coroutine.yield({ 'run', 'sh', '-c', start, gauchito.exe, gauchito.config })
+    coroutine.yield({ 'run', 'sh', '-c', start, gauchito.exe, gauchito.config, said })
 
     for _ = 1, 200 do
         coroutine.yield({ 'sleep', 20 })
         owner = coroutine.yield({ 'connect', socket_path() })
         if owner then return owner end
     end
+    return nil, coroutine.yield({ 'read', said })
 end
 ```
 
@@ -216,8 +219,8 @@ allowed.mkdir, allowed.rename, allowed.copy, allowed.remove = true, true, true, 
 local function owner()
     local docs, asks, windows, left, named = {}, {}, 0, 0, 0
     local session = os.time() .. '-' .. math.random(1 << 30)
-    local door = coroutine.yield({ 'listen', socket_path() })
-    if not door then return end
+    local door, why = coroutine.yield({ 'listen', socket_path() })
+    if not door then return coroutine.yield({ 'send', gauchito.stdio, why .. ': ' .. socket_path() }) end
 
     local function reply(window, msg, answer, body)
         answer.id = msg.id
@@ -543,6 +546,7 @@ local remote = { links = {}, waiting = {}, asked = 0 }
 local listen
 
 local function connect()
+    local why
     if remote.via then
         local argv = { 'spawn', table.unpack(remote.via) }
         for _, arg in ipairs({ remote.gau, '-c', remote.init, '--bridge' }) do
@@ -550,9 +554,9 @@ local function connect()
         end
         remote.owner = coroutine.yield(argv)
     else
-        remote.owner = reach()
+        remote.owner, why = reach()
     end
-    if not remote.owner then return nil, 'no owner' end
+    if not remote.owner then return nil, why or 'no owner' end
 
     coroutine.yield(coroutine.create(function() listen(remote.owner) end))
     return true

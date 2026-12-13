@@ -1,7 +1,7 @@
 use std::cell::RefCell;
 use std::fs::{File, TryLockError};
 use std::io::ErrorKind;
-use std::os::unix::fs::FileTypeExt;
+use std::os::unix::fs::{FileTypeExt, MetadataExt};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -16,7 +16,7 @@ use crate::requests::Answer;
 
 struct Listening {
     listener: Arc<Mutex<UnixListener>>,
-    _held: File,
+    held: File,
 }
 
 struct Listener {
@@ -33,13 +33,36 @@ fn connection(socket: UnixStream) -> LuaPort {
     LuaPort::new(Connection(Stream::new(Box::new(source), Some(Box::new(sink)))))
 }
 
-fn hold(path: &str) -> Result<File, ErrorKind> {
-    let lock = File::options().create(true).append(true).open(format!("{path}.lock")).map_err(|e| e.kind())?;
+fn lock_of(path: &Path) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
 
-    match lock.try_lock() {
-        Ok(()) => Ok(lock),
-        Err(TryLockError::WouldBlock) => Err(ErrorKind::AddrInUse),
-        Err(TryLockError::Error(e)) => Err(e.kind()),
+    name.push(".lock");
+
+    name.into()
+}
+
+fn still_there(lock: &File, at: &Path) -> bool {
+    match (lock.metadata(), std::fs::metadata(at)) {
+        (Ok(held), Ok(named)) => held.dev() == named.dev() && held.ino() == named.ino(),
+        _ => false,
+    }
+}
+
+fn hold(path: &Path) -> Result<File, ErrorKind> {
+    let at = lock_of(path);
+
+    loop {
+        let lock = File::options().create(true).append(true).open(&at).map_err(|e| e.kind())?;
+
+        match lock.try_lock() {
+            Ok(()) => {}
+            Err(TryLockError::WouldBlock) => return Err(ErrorKind::AddrInUse),
+            Err(TryLockError::Error(e)) => return Err(e.kind()),
+        }
+
+        if still_there(&lock, &at) {
+            return Ok(lock);
+        }
     }
 }
 
@@ -50,29 +73,35 @@ fn left_behind(path: &Path) -> bool {
     }
 }
 
-fn bind(path: &str) -> Result<Listening, ErrorKind> {
+fn bind(path: &Path) -> Result<Listening, ErrorKind> {
     let held = hold(path)?;
 
-    if left_behind(Path::new(path)) {
+    if left_behind(path) {
         std::fs::remove_file(path).map_err(|e| e.kind())?;
     }
 
-    let listener = UnixListener::bind(path).map_err(|e| e.kind())?;
+    match UnixListener::bind(path) {
+        Ok(listener) => Ok(Listening { listener: Arc::new(Mutex::new(listener)), held }),
+        Err(e) => {
+            let _ = std::fs::remove_file(lock_of(path));
 
-    Ok(Listening { listener: Arc::new(Mutex::new(listener)), _held: held })
+            Err(e.kind())
+        }
+    }
 }
 
 pub(crate) fn listen(request: &LuaTable) -> LuaResult<Option<Answer>> {
     let path: String = request.get(2)?;
+    let path = PathBuf::from(path);
 
     let listening = match bind(&path) {
         Ok(listening) => listening,
         Err(ErrorKind::AddrInUse) => return Ok(Some(Answer::failed("exists"))),
         Err(ErrorKind::NotFound) => return Ok(Some(Answer::failed("no folder"))),
+        Err(ErrorKind::InvalidInput) => return Ok(Some(Answer::failed("too long"))),
         Err(kind) => return Ok(Some(Answer::failed(kind.to_string()))),
     };
-    let listener =
-        Listener { path: path.into(), listening: RefCell::new(Some(listening)), closed: Arc::new(Notify::new()) };
+    let listener = Listener { path, listening: RefCell::new(Some(listening)), closed: Arc::new(Notify::new()) };
 
     Ok(Some(Answer::value(LuaPort::new(listener))))
 }
@@ -94,9 +123,11 @@ pub(crate) fn connect(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> 
 
 impl Listener {
     fn stop(&self) {
-        if self.listening.borrow_mut().take().is_some() {
+        if let Some(listening) = self.listening.borrow_mut().take() {
             let _ = std::fs::remove_file(&self.path);
+            let _ = std::fs::remove_file(lock_of(&self.path));
 
+            drop(listening.held);
             self.closed.notify_waiters();
         }
     }

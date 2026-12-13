@@ -112,6 +112,40 @@ fn closing_a_listener_wakes_whoever_waits_for_a_connection() {
 }
 
 #[test]
+fn a_closed_listener_leaves_nothing_behind_and_its_path_can_be_listened_on_again() {
+    let dir = scratch_dir("socket-clean");
+    let text = seen(
+        "local door = coroutine.yield({ 'listen', path })
+         local taken, why = coroutine.yield({ 'listen', path })
+         coroutine.yield({ 'close', door })
+         local again = coroutine.yield({ 'listen', path })
+         local there = coroutine.yield({ 'connect', path })
+         coroutine.yield({ 'close', again })
+         seen = tostring(taken) .. '|' .. why .. '|' .. tostring(there ~= nil)",
+        &dir,
+    );
+
+    assert_eq!(text, "nil|exists|true");
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+}
+
+#[test]
+fn a_path_too_long_for_a_socket_says_so() {
+    let dir = scratch_dir("socket-long").join("x".repeat(200));
+
+    std::fs::create_dir_all(&dir).unwrap();
+
+    let text = seen(
+        "local door, why = coroutine.yield({ 'listen', path })
+         seen = tostring(door) .. '|' .. why",
+        &dir,
+    );
+
+    assert_eq!(text, "nil|too long");
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+}
+
+#[test]
 fn a_socket_is_not_a_program_to_kill() {
     let dir = scratch_dir("socket-kill");
     let error = run(async {

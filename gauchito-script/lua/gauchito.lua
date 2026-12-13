@@ -1231,7 +1231,8 @@ function gauchito.stamp(text) end
 --- Only one listener at a time holds a path, and it holds it until it closes or its gau ends, however
 --- it ends: a socket left there by a listener that died is taken over. A path that someone listens
 --- on, or that holds anything but a socket, answers nil and `exists`; a missing folder answers nil
---- and `no folder`. A file named `path` with `.lock` after it stays next to the socket.
+--- and `no folder`; a path longer than a socket's can be, about a hundred bytes, answers nil and
+--- `too long`. While it listens, a file named `path` with `.lock` after it is next to the socket.
 ---
 --- Errors: `recv: another coroutine is reading`.
 ---

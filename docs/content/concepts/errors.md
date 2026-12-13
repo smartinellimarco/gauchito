@@ -37,6 +37,7 @@ path, since you already have it. The reference says which request answers which:
 | `'not an op'` | the text given to `buf:batch` didn't come from `buf:op` | a bug in the config or in the peer: show it |
 | `'not a vector'` | the text given to `buf:ops` didn't come from `buf:vector` | a bug in the config or in the peer: show it |
 | `'not a stamp'` | the text given to `gauchito.stamp` didn't come from `tostring` of a stamp | a bug in the config or in the peer: show it |
+| `'too long'` | the path given to `listen` is longer than a socket's can be | listen at a shorter path, and say where it was |
 | `'nobody listens'` | the socket's file is there but its listener is gone | listen there, or start whoever listens |
 | `'closed'` | the program's stdin or the channel was closed with `close` | a bug in the config: nothing more goes there |
 

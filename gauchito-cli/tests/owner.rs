@@ -415,6 +415,23 @@ fn a_file_that_is_not_there_is_the_document_the_window_brings_and_closing_it_let
 }
 
 #[test]
+fn a_window_whose_owner_cannot_listen_says_why() {
+    let machine = machine("long", "coroutine.yield({ 'send', gauchito.stdio, select(2, connect()) })");
+    let state = machine.dir.join("x".repeat(120));
+    let window = Command::new(env!("CARGO_BIN_EXE_gau"))
+        .arg("-c")
+        .arg(&machine.init)
+        .env("XDG_STATE_HOME", &state)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    assert!(said(window).starts_with("too long: "));
+}
+
+#[test]
 fn a_language_server_at_the_owner_marks_every_window_s_text_and_answers_about_a_place() {
     let machine = machine(
         "served",

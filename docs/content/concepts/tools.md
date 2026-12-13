@@ -79,7 +79,8 @@ will be sent, and what the other end sends still arrives: a side that reads `nil
 end, and then both are done.
 
 Only one `gau` at a time listens on a path: `listen` answers `nil` and `'exists'` while another
-does. `connect` answers `nil` and `'missing'` when nothing is at the path. A `gau` that was killed
+does, and `'too long'` for a path longer than a socket's can be, which is about a hundred bytes.
+`connect` answers `nil` and `'missing'` when nothing is at the path. A `gau` that was killed
 leaves its socket's file behind: `connect` then answers `'nobody listens'`, and the next `listen`
 takes the path over. So when several `gau` start at once and each tries to listen, exactly one
 does. [An owner and its windows](@/recipes/owner.md) starts its owner that way.
