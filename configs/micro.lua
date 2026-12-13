@@ -2,8 +2,8 @@
 --
 -- micro 2 with its default settings, from internal/action/defaults_other.go and
 -- internal/config/settings.go: no modes, shift selects, the system clipboard, tabs for files,
--- multiple cursors, find with regexes, the command bar and the mouse. No double clicks, no splits,
--- no macros, no colors.
+-- multiple cursors, find with regexes, the command bar and the mouse. No splits, no macros, no
+-- colors.
 
 -- Pieces of a screen. Each draws into the frame or region it is given, from its corner, and knows
 -- nothing about modes, documents or keys; what they show and where is the config's.
@@ -1361,6 +1361,66 @@ local VERTICAL = {
     SelectPageDown = true,
 }
 
+-- SelectWord and SelectLine, from internal/buffer/cursor.go: what a second and a third click on
+-- one place select, and what a drag after them grows by.
+local function word_start(buf, pos)
+    local bol = buf:bol(buf:line_at(pos))
+    while pos > bol and buf:char_class(buf:left(pos), WORD) == 'word' do
+        pos = buf:left(pos)
+    end
+    return pos
+end
+
+local function word_end(buf, pos)
+    local eol = buf:eol(buf:line_at(pos))
+    while buf:right(pos) < eol and buf:char_class(buf:right(pos), WORD) == 'word' do
+        pos = buf:right(pos)
+    end
+    return buf:right(pos)
+end
+
+local function word_around(buf, pos)
+    local n = buf:line_at(pos)
+    if buf:bol(n) == buf:eol(n) then return pos, pos end
+    if pos == buf:eol(n) or buf:char_class(pos, WORD) ~= 'word' then return pos, buf:right(pos) end
+    return word_start(buf, pos), word_end(buf, pos)
+end
+
+local function line_around(buf, pos)
+    local n = buf:line_at(pos)
+    return buf:bol(n), buf:right(buf:eol(n))
+end
+
+-- DoubleClickThreshold, from internal/config/globals.go.
+local DOUBLE_CLICK = 400
+local click = { count = 0 }
+
+-- How many clicks this one makes on its place: a second within the threshold selects the word, a
+-- third the line, and one more the word again.
+local function count_click(pos)
+    local now = gauchito.now()
+    local again = click.pos == pos and click.time and now - click.time < DOUBLE_CLICK
+    click.pos, click.time = pos, now
+    if not again then
+        click.count = 1
+    elseif click.count == 2 then
+        click.count = 3
+    else
+        click.count = 2
+    end
+    return click.count
+end
+
+-- AddWordToSelection and AddLineToSelection: a drag that leaves what the clicks selected grows it
+-- to the word or the line under the mouse.
+local function grown(buf, pos)
+    if pos < click.from and click.count == 2 then return word_start(buf, pos), click.to end
+    if pos < click.from then return buf:bol(buf:line_at(pos)), click.to end
+    if pos > click.to and click.count == 2 then return click.from, word_end(buf, pos) end
+    if pos > click.to then return click.from, buf:right(buf:eol(buf:line_at(pos))) end
+    return click.from, click.to
+end
+
 -- MousePress, MouseDrag, MouseMultiCursor and the wheel. A click on a tab goes to it.
 local function on_mouse(m)
     if m.action == 'scroll' then
@@ -1390,7 +1450,15 @@ local function on_mouse(m)
         table.insert(rs, { anchor = pos, head = pos })
         set(rs, #rs)
     elseif m.action == 'press' then
-        set({ { anchor = pos, head = pos } })
+        local count = count_click(pos)
+        click.from, click.to = pos, pos
+        if count == 2 then click.from, click.to = word_around(buf, pos) end
+        if count == 3 then click.from, click.to = line_around(buf, pos) end
+        set({ { anchor = click.from, head = click.to } })
+    elseif m.action == 'drag' and click.count > 1 then
+        local p, q = grown(buf, pos)
+        rs[primary] = { anchor = p, head = q }
+        set(rs, primary)
     elseif m.action == 'drag' then
         rs[primary].head = pos
         set(rs, primary)
