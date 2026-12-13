@@ -84,7 +84,9 @@ impl Machine {
     }
 
     fn listening(&self) -> bool {
-        std::fs::read_dir(self.dir.join("state/gauchito")).unwrap().count() > 0
+        let entries = std::fs::read_dir(self.dir.join("state/gauchito")).unwrap();
+
+        entries.flatten().any(|entry| entry.file_name().to_string_lossy().ends_with(".sock"))
     }
 
     fn owner_left(&self) -> bool {

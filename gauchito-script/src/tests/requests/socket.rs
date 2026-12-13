@@ -52,11 +52,11 @@ fn a_listener_takes_each_connection_in_turn() {
 }
 
 #[test]
-fn a_socket_that_is_taken_missing_or_left_behind_answers_why() {
+fn a_socket_that_is_taken_or_missing_answers_why() {
     let dir = scratch_dir("socket-why");
-    let stale = dir.join("stale");
+    let file = dir.join("file");
 
-    drop(std::os::unix::net::UnixListener::bind(&stale).unwrap());
+    std::fs::write(&file, "").unwrap();
 
     let text = seen(
         &format!(
@@ -64,18 +64,51 @@ fn a_socket_that_is_taken_missing_or_left_behind_answers_why() {
              local door = coroutine.yield({{ 'listen', path }})
              local again, taken = coroutine.yield({{ 'listen', path }})
              local nowhere, no_folder = coroutine.yield({{ 'listen', path .. 'x/y' }})
-             local dead, left = coroutine.yield({{ 'connect', '{stale}' }})
-             local old, there = coroutine.yield({{ 'listen', '{stale}' }})
+             local other, there = coroutine.yield({{ 'listen', '{file}' }})
              coroutine.yield({{ 'close', door }})
              local closed = coroutine.yield({{ 'recv', door }})
              local gone, after = coroutine.yield({{ 'connect', path }})
-             seen = table.concat({{ missing, taken, no_folder, left, there, tostring(closed), after }}, '|')",
-            stale = stale.display()
+             seen = table.concat({{ missing, taken, no_folder, there, tostring(closed), after }}, '|')",
+            file = file.display()
         ),
         &dir,
     );
 
-    assert_eq!(text, "missing|exists|no folder|nobody listens|exists|nil|missing");
+    assert_eq!(text, "missing|exists|no folder|exists|nil|missing");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "");
+}
+
+#[test]
+fn listen_takes_over_a_socket_whose_listener_died() {
+    let dir = scratch_dir("socket-stale");
+
+    drop(std::os::unix::net::UnixListener::bind(dir.join("s")).unwrap());
+
+    let text = seen(
+        "local dead, left = coroutine.yield({ 'connect', path })
+         local door = coroutine.yield({ 'listen', path })
+         local there = coroutine.yield({ 'connect', path })
+         seen = left .. '|' .. tostring(door ~= nil and there ~= nil)",
+        &dir,
+    );
+
+    assert_eq!(text, "nobody listens|true");
+}
+
+#[test]
+fn closing_a_listener_wakes_whoever_waits_for_a_connection() {
+    let text = seen(
+        "local door = coroutine.yield({ 'listen', path })
+         coroutine.yield(coroutine.create(function()
+             coroutine.yield({ 'sleep', 10 })
+             coroutine.yield({ 'close', door })
+         end))
+         local guest = coroutine.yield({ 'recv', door })
+         seen = tostring(guest)",
+        &scratch_dir("socket-close"),
+    );
+
+    assert_eq!(text, "nil");
 }
 
 #[test]

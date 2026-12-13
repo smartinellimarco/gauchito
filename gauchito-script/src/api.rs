@@ -46,6 +46,10 @@ pub(crate) fn env(lua: &Lua, argv: Vec<String>, host: Rc<Host>) -> LuaResult<Lua
     gauchito.set("version", env!("CARGO_PKG_VERSION"))?;
     gauchito.set("argv", argv)?;
 
+    let exe = std::env::current_exe()?;
+
+    gauchito.set("exe", exe.to_string_lossy().into_owned())?;
+
     let cwd = std::env::current_dir()?;
 
     gauchito.set("cwd", cwd.to_string_lossy().into_owned())?;

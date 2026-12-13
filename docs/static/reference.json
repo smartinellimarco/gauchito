@@ -4161,7 +4161,7 @@
             ]
           }
         ],
-        "prose": "Starts listening on a unix socket at `path` and answers the listener. Each `recv` on it answers\nthe next connection, which sends and reads as a spawned program does, and nil once the listener\nis closed. `close` stops listening and removes the socket's file, as dropping the listener does.\n\nSomething already at `path` answers nil and `exists`, also a socket whose listener died without\nclosing it; a missing folder answers nil and `no folder`.\n\nErrors: `recv: another coroutine is reading`.\n\n```lua\nlocal door = coroutine.yield({ 'listen', gauchito.dirs.state .. '/owner.sock' })\nlocal guest = coroutine.yield({ 'recv', door })\nlocal line = coroutine.yield({ 'recv', guest, upto = '\\n' })\n```\n",
+        "prose": "Starts listening on a unix socket at `path` and answers the listener. Each `recv` on it answers\nthe next connection, which sends and reads as a spawned program does, and nil once the listener\nis closed. `close` stops listening and removes the socket's file, as dropping the listener does.\n\nOnly one listener at a time holds a path, and it holds it until it closes or its gau ends, however\nit ends: a socket left there by a listener that died is taken over. A path that someone listens\non, or that holds anything but a socket, answers nil and `exists`; a missing folder answers nil\nand `no folder`. A file named `path` with `.lock` after it stays next to the socket.\n\nErrors: `recv: another coroutine is reading`.\n\n```lua\nlocal door = coroutine.yield({ 'listen', gauchito.dirs.state .. '/owner.sock' })\nlocal guest = coroutine.yield({ 'recv', door })\nlocal line = coroutine.yield({ 'recv', guest, upto = '\\n' })\n```\n",
         "returns": [
           {
             "desc": "",
@@ -4518,6 +4518,20 @@
         "name": "gauchito.config",
         "params": [],
         "prose": "The file of the config that is running, as an absolute path: `-c`'s, or `init.lua` in\n`gauchito.dirs.config`. With it a config starts another gau on itself, or reads its own text.\n",
+        "returns": [],
+        "type": [
+          {
+            "text": "string"
+          }
+        ]
+      },
+      {
+        "fields": [],
+        "id": "gauchito-exe",
+        "kind": "value",
+        "name": "gauchito.exe",
+        "params": [],
+        "prose": "The file of the gau that is running, as an absolute path. With it a config starts another gau\nthat is this very one, whatever `gau` the `PATH` has.\n",
         "returns": [],
         "type": [
           {

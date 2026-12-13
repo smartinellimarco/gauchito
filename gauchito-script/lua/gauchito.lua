@@ -57,6 +57,11 @@ gauchito.argv = {}
 ---@type string
 gauchito.config = nil
 
+--- The file of the gau that is running, as an absolute path. With it a config starts another gau
+--- that is this very one, whatever `gau` the `PATH` has.
+---@type string
+gauchito.exe = nil
+
 --- The folder gau was started in, as an absolute path.
 ---@type string
 gauchito.cwd = nil
@@ -1167,8 +1172,10 @@ function gauchito.stamp(text) end
 --- the next connection, which sends and reads as a spawned program does, and nil once the listener
 --- is closed. `close` stops listening and removes the socket's file, as dropping the listener does.
 ---
---- Something already at `path` answers nil and `exists`, also a socket whose listener died without
---- closing it; a missing folder answers nil and `no folder`.
+--- Only one listener at a time holds a path, and it holds it until it closes or its gau ends, however
+--- it ends: a socket left there by a listener that died is taken over. A path that someone listens
+--- on, or that holds anything but a socket, answers nil and `exists`; a missing folder answers nil
+--- and `no folder`. A file named `path` with `.lock` after it stays next to the socket.
 ---
 --- Errors: `recv: another coroutine is reading`.
 ---

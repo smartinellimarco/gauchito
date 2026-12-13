@@ -1,20 +1,28 @@
 use std::cell::RefCell;
+use std::fs::{File, TryLockError};
 use std::io::ErrorKind;
-use std::path::PathBuf;
+use std::os::unix::fs::FileTypeExt;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use mlua::prelude::*;
 use tokio::net::{UnixListener, UnixStream};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, Notify};
 
 use super::stream::Stream;
 use super::{LuaPort, Port};
 use crate::ScriptRuntime;
 use crate::requests::Answer;
 
+struct Listening {
+    listener: Arc<Mutex<UnixListener>>,
+    _held: File,
+}
+
 struct Listener {
     path: PathBuf,
-    listening: RefCell<Option<Arc<Mutex<UnixListener>>>>,
+    listening: RefCell<Option<Listening>>,
+    closed: Arc<Notify>,
 }
 
 struct Connection(Stream);
@@ -25,16 +33,46 @@ fn connection(socket: UnixStream) -> LuaPort {
     LuaPort::new(Connection(Stream::new(Box::new(source), Some(Box::new(sink)))))
 }
 
+fn hold(path: &str) -> Result<File, ErrorKind> {
+    let lock = File::options().create(true).append(true).open(format!("{path}.lock")).map_err(|e| e.kind())?;
+
+    match lock.try_lock() {
+        Ok(()) => Ok(lock),
+        Err(TryLockError::WouldBlock) => Err(ErrorKind::AddrInUse),
+        Err(TryLockError::Error(e)) => Err(e.kind()),
+    }
+}
+
+fn left_behind(path: &Path) -> bool {
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) => meta.file_type().is_socket(),
+        Err(_) => false,
+    }
+}
+
+fn bind(path: &str) -> Result<Listening, ErrorKind> {
+    let held = hold(path)?;
+
+    if left_behind(Path::new(path)) {
+        std::fs::remove_file(path).map_err(|e| e.kind())?;
+    }
+
+    let listener = UnixListener::bind(path).map_err(|e| e.kind())?;
+
+    Ok(Listening { listener: Arc::new(Mutex::new(listener)), _held: held })
+}
+
 pub(crate) fn listen(request: &LuaTable) -> LuaResult<Option<Answer>> {
     let path: String = request.get(2)?;
 
-    let listener = match UnixListener::bind(&path) {
-        Ok(listener) => listener,
-        Err(e) if e.kind() == ErrorKind::AddrInUse => return Ok(Some(Answer::failed("exists"))),
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Some(Answer::failed("no folder"))),
-        Err(e) => return Ok(Some(Answer::failed(e.to_string()))),
+    let listening = match bind(&path) {
+        Ok(listening) => listening,
+        Err(ErrorKind::AddrInUse) => return Ok(Some(Answer::failed("exists"))),
+        Err(ErrorKind::NotFound) => return Ok(Some(Answer::failed("no folder"))),
+        Err(kind) => return Ok(Some(Answer::failed(kind.to_string()))),
     };
-    let listener = Listener { path: path.into(), listening: RefCell::new(Some(Arc::new(Mutex::new(listener)))) };
+    let listener =
+        Listener { path: path.into(), listening: RefCell::new(Some(listening)), closed: Arc::new(Notify::new()) };
 
     Ok(Some(Answer::value(LuaPort::new(listener))))
 }
@@ -58,6 +96,8 @@ impl Listener {
     fn stop(&self) {
         if self.listening.borrow_mut().take().is_some() {
             let _ = std::fs::remove_file(&self.path);
+
+            self.closed.notify_waiters();
         }
     }
 }
@@ -70,17 +110,22 @@ impl Drop for Listener {
 
 impl Port for Listener {
     fn recv(&self, rt: &ScriptRuntime, co: LuaThread, _request: &LuaTable) -> LuaResult<Option<Answer>> {
-        let Some(listening) = self.listening.borrow().clone() else {
-            return Ok(Some(Answer::nothing()));
+        let listener = match self.listening.borrow().as_ref() {
+            Some(listening) => listening.listener.clone(),
+            None => return Ok(Some(Answer::nothing())),
         };
-        let Ok(listener) = listening.try_lock_owned() else {
+        let Ok(listener) = listener.try_lock_owned() else {
             return Err(LuaError::runtime("recv: another coroutine is reading"));
         };
+        let closed = self.closed.clone();
 
         rt.host.wait(co, async move {
-            match listener.accept().await {
-                Ok((socket, _)) => Answer::of(move |lua| connection(socket).into_lua_multi(lua)),
-                Err(_) => Answer::nothing(),
+            tokio::select! {
+                accepted = listener.accept() => match accepted {
+                    Ok((socket, _)) => Answer::of(move |lua| connection(socket).into_lua_multi(lua)),
+                    Err(_) => Answer::nothing(),
+                },
+                _ = closed.notified() => Answer::nothing(),
             }
         });
 

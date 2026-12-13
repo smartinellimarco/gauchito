@@ -206,3 +206,10 @@ fn now_counts_the_milliseconds_since_gau_started_and_never_goes_back() {
     assert!(first >= 0);
     assert!(second - first >= 5);
 }
+
+#[test]
+fn exe_is_the_program_that_is_running() {
+    let (rt, _keys) = runtime(vec![]);
+
+    assert_eq!(eval::<String>(&rt, "return gauchito.exe"), std::env::current_exe().unwrap().to_string_lossy());
+}

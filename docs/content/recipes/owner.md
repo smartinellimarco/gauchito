@@ -91,10 +91,9 @@ local function socket_path()
 end
 
 local function reach(gau)
-    local owner, why = coroutine.yield({ 'connect', socket_path() })
+    local owner = coroutine.yield({ 'connect', socket_path() })
     if owner then return owner end
 
-    if why == 'nobody listens' then coroutine.yield({ 'remove', socket_path() }) end
     coroutine.yield({ 'mkdir', gauchito.dirs.state, parents = true })
     coroutine.yield({ 'run', 'sh', '-c', '"$0" -c "$1" --owner </dev/null >/dev/null 2>&1 &', gau, gauchito.config })
 

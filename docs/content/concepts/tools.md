@@ -78,10 +78,11 @@ When the other end closes or its `gau` quits, `recv` answers `nil`. `close` says
 will be sent, and what the other end sends still arrives: a side that reads `nil` closes its own
 end, and then both are done.
 
-`listen` answers `nil` and `'exists'` when something is already at the path, and `connect` answers
-`nil` and `'missing'` when nothing is. A `gau` that was killed leaves its socket's file behind:
-`connect` then answers `'nobody listens'`, and whoever wants to listen there removes the file
-first. [An owner and its windows](@/recipes/owner.md) uses both.
+Only one `gau` at a time listens on a path: `listen` answers `nil` and `'exists'` while another
+does. `connect` answers `nil` and `'missing'` when nothing is at the path. A `gau` that was killed
+leaves its socket's file behind: `connect` then answers `'nobody listens'`, and the next `listen`
+takes the path over. So when several `gau` start at once and each tries to listen, exactly one
+does. [An owner and its windows](@/recipes/owner.md) starts its owner that way.
 
 ## Standard input and output
 
