@@ -524,7 +524,8 @@ do
     History.__index = History
 
     function History.new(buf, sel)
-        return setmetatable({ buf = buf, sel = sel, nodes = { {} }, at = 1, saved = 1, ns = gauchito.namespace() }, History)
+        local root = { time = gauchito.now() }
+        return setmetatable({ buf = buf, sel = sel, nodes = { root }, at = 1, saved = 1, ns = gauchito.namespace() }, History)
     end
 
     -- Remembers this point as the one on disk. Going back to it isn't a change.
@@ -632,7 +633,7 @@ do
         if not node then return end
         self.open = nil
         node.after, node.after_primary = self.sel.ranges, self.sel.primary
-        node.parent = self.at
+        node.parent, node.time = self.at, gauchito.now()
         table.insert(self.nodes, node)
         self.nodes[self.at].last = #self.nodes
         self.at = #self.nodes
@@ -701,6 +702,21 @@ do
     function History:earlier(n) return self:jump(math.max(1, self.at - n)) end
 
     function History:later(n) return self:jump(math.min(#self.nodes, self.at + n)) end
+
+    -- The node made closest to `ms` milliseconds from the one the text is at, before it when `ms` is
+    -- negative, as History::jump_instant finds it.
+    function History:jump_span(ms)
+        self:commit()
+        local instant = self.nodes[self.at].time + ms
+        local i = 1
+        while i <= #self.nodes and self.nodes[i].time < instant do
+            i = i + 1
+        end
+        if i > #self.nodes then return self:jump(#self.nodes) end
+        if i == 1 or self.nodes[i].time == instant then return self:jump(i) end
+        if instant - self.nodes[i - 1].time < self.nodes[i].time - instant then return self:jump(i - 1) end
+        return self:jump(i)
+    end
 end
 
 -- Per-language defaults, from Helix's languages.toml, keyed by file name or extension: the tab
@@ -4439,18 +4455,64 @@ typable(
         end
     end
 )
-typable(
-    'earlier',
-    { 'ear' },
-    'Jump back to an earlier point in edit history. Accepts a number of steps or a time span.',
-    function(args) jump_history(History.earlier, tonumber(args[1]) or 1, 'Already at oldest change') end
-)
-typable(
-    'later',
-    { 'lat' },
-    'Jump to a later point in edit history. Accepts a number of steps or a time span.',
-    function(args) jump_history(History.later, tonumber(args[1]) or 1, 'Already at newest change') end
-)
+do
+    -- From parse_human_duration in helix-core/src/history.rs: `5 sec`, `1h 30m`. Answers milliseconds, or
+    -- nil and what is wrong.
+    local TIME_UNITS = {
+        { 'seconds', 1, { 'seconds', 'second', 'sec', 's' } },
+        { 'minutes', 60, { 'minutes', 'minute', 'min', 'm' } },
+        { 'hours', 60 * 60, { 'hours', 'hour', 'hr', 'h' } },
+        { 'days', 24 * 60 * 60, { 'days', 'day', 'd' } },
+    }
+
+    local function time_unit(form)
+        for _, unit in ipairs(TIME_UNITS) do
+            for _, known in ipairs(unit[3]) do
+                if known == form then return unit end
+            end
+        end
+    end
+
+    local function parse_human_duration(text)
+        local rest, parts = text:gsub('%d+%s*%l+%s*', '')
+        if rest ~= '' or parts == 0 then
+            return nil, 'duration should be composed of positive integers followed by time units'
+        end
+
+        local seconds, specified = 0, {}
+        for n, form in text:gmatch('(%d+)%s*(%l+)') do
+            local unit = time_unit(form)
+            if not unit then return nil, 'incorrect time unit: ' .. form end
+            if specified[unit] then return nil, unit[1] .. ' specified more than once' end
+            specified[unit] = true
+            seconds = seconds + tonumber(n) * unit[2]
+        end
+        return seconds * 1000
+    end
+
+    -- From UndoKind::from_str: nothing is one step, a number that many, anything else a time span.
+    local function jump_typed(args, step, sign, edge)
+        local text = table.concat(args, ' ')
+        if text == '' or tonumber(text) then return jump_history(step, tonumber(text) or 1, edge) end
+
+        local ms, err = parse_human_duration(text)
+        if not ms then return fail(err) end
+        walk_history(1, function(h) return h:jump_span(sign * ms) end, edge)
+    end
+
+    typable(
+        'earlier',
+        { 'ear' },
+        'Jump back to an earlier point in edit history. Accepts a number of steps or a time span.',
+        function(args) jump_typed(args, History.earlier, -1, 'Already at oldest change') end
+    )
+    typable(
+        'later',
+        { 'lat' },
+        'Jump to a later point in edit history. Accepts a number of steps or a time span.',
+        function(args) jump_typed(args, History.later, 1, 'Already at newest change') end
+    )
+end
 typable(
     'write-quit',
     { 'wq', 'x' },
