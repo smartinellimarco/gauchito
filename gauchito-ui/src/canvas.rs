@@ -7,7 +7,7 @@ use ratatui_core::style::Style;
 use ropey::RopeSlice;
 use unicode_segmentation::UnicodeSegmentation;
 
-use gauchito_core::movement::last_navigable_line;
+use gauchito_core::lines::last_line;
 
 use crate::layout::{Glyph, Line, layout, pieces};
 use crate::screen::{Cursor, CursorShape, Screen};
@@ -92,7 +92,7 @@ impl Frame {
         spans: &[Span],
         at: Option<usize>,
     ) -> Option<u16> {
-        if n > last_navigable_line(text) {
+        if n > last_line(text) {
             return None;
         }
 

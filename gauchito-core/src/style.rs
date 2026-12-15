@@ -1,6 +1,6 @@
 use ropey::RopeSlice;
 
-use crate::movement::LINES;
+use crate::lines::LINES;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Indent {

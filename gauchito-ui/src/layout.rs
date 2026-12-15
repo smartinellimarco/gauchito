@@ -2,7 +2,7 @@ use ropey::RopeSlice;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
-use gauchito_core::movement::{LINES, last_navigable_line, line_of, line_start};
+use gauchito_core::lines::{last_line, line_end, line_of, line_start};
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Glyph {
@@ -81,8 +81,8 @@ impl Line {
 
 pub fn layout(text: &RopeSlice, line: usize, tab_width: usize, clusters: bool) -> Line {
     let start = line_start(text, line);
-    let content = text.line(line, LINES).to_string();
-    let content = content.trim_end_matches(['\n', '\r']);
+    let end = line_end(text, line);
+    let content = text.slice(start..end).to_string();
 
     let mut glyphs = Vec::new();
     let mut column = 0;
@@ -100,13 +100,11 @@ pub fn layout(text: &RopeSlice, line: usize, tab_width: usize, clusters: bool) -
         column += width;
     }
 
-    let end = start + content.len();
-
     Line { glyphs, start_byte: start, end_byte: end, last_byte: last_position(text, line), end_column: column }
 }
 
 fn last_position(text: &RopeSlice, line: usize) -> usize {
-    if line == last_navigable_line(text) {
+    if line == last_line(text) {
         return text.len();
     }
 
@@ -136,7 +134,7 @@ pub fn column_of(text: &RopeSlice, byte: usize, tab_width: usize, clusters: bool
 }
 
 pub fn byte_at(text: &RopeSlice, line: usize, column: usize, tab_width: usize, clusters: bool) -> usize {
-    layout(text, line.min(last_navigable_line(text)), tab_width, clusters).byte_at(column)
+    layout(text, line.min(last_line(text)), tab_width, clusters).byte_at(column)
 }
 
 #[cfg(test)]

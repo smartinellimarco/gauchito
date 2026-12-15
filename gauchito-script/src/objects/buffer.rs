@@ -5,11 +5,11 @@ use std::rc::Rc;
 
 use mlua::prelude::*;
 
-use gauchito_core::marks::{MarkId, Marks, Read, Spec};
-use gauchito_core::movement::{
-    CharClass, LINES, char_class, last_navigable_line, line_of, move_first_non_whitespace, move_left, move_left_inline,
-    move_line_end, move_right, move_right_inline, move_to_line,
+use gauchito_core::grapheme::{next_grapheme_boundary, prev_grapheme_boundary};
+use gauchito_core::lines::{
+    CharClass, char_class, first_non_whitespace, last_line, left_inline, line_end, line_of, line_start, right_inline,
 };
+use gauchito_core::marks::{MarkId, Marks, Read, Spec};
 use gauchito_core::{Buffer, BufferId, Edit, Gravity, Indent, Refused, is_batch, style};
 use gauchito_ui::{Line, layout};
 
@@ -77,7 +77,7 @@ impl LuaBuffer {
     }
 
     fn line(buf: &Buffer, n: usize) -> LuaResult<usize> {
-        if n > last_navigable_line(&buf.text().slice(..)) {
+        if n > last_line(&buf.text().slice(..)) {
             return Err(LuaError::runtime(format!("line {n} is past the last line")));
         }
 
@@ -273,7 +273,7 @@ impl LuaUserData for LuaBuffer {
         methods.add_method("line_count", |_, this, ()| {
             let buf = this.0.borrow();
 
-            Ok(last_navigable_line(&buf.text().slice(..)) + 1)
+            Ok(last_line(&buf.text().slice(..)) + 1)
         });
 
         methods.add_method("char", |_, this, pos: usize| {
@@ -297,60 +297,30 @@ impl LuaUserData for LuaBuffer {
         methods.add_method("line", |_, this, n: usize| {
             let buf = this.0.borrow();
             let n = LuaBuffer::line(&buf, n)?;
+            let text = buf.text().slice(..);
 
-            if n >= buf.text().len_lines(LINES) {
-                return Ok(String::new());
-            }
-
-            let mut line = String::new();
-
-            for c in buf.text().line(n, LINES).chars() {
-                if c == '\n' {
-                    break;
-                }
-
-                line.push(c);
-            }
-
-            Ok(line.trim_end_matches('\r').to_string())
+            Ok(text.slice(line_start(&text, n)..line_end(&text, n)).to_string())
         });
 
         methods.add_method("bol", |_, this, n: usize| {
             let buf = this.0.borrow();
             let n = LuaBuffer::line(&buf, n)?;
 
-            Ok(move_to_line(&buf.text().slice(..), n))
+            Ok(line_start(&buf.text().slice(..), n))
         });
 
         methods.add_method("eol", |_, this, n: usize| {
             let buf = this.0.borrow();
             let n = LuaBuffer::line(&buf, n)?;
-            let text = buf.text().slice(..);
-            let bol = move_to_line(&text, n);
 
-            Ok(move_line_end(&text, bol))
+            Ok(line_end(&buf.text().slice(..), n))
         });
 
         methods.add_method("line_at", |_, this, pos: usize| {
             let buf = this.0.borrow();
             let pos = LuaBuffer::boundary(&buf, pos)?;
-            let len = buf.text().len();
 
-            if len == 0 {
-                return Ok(0);
-            }
-
-            if pos == len {
-                let last = buf.text().byte(len - 1);
-
-                if last == b'\n' || last == b'\r' {
-                    return Ok(buf.text().len_lines(LINES) - 1);
-                }
-
-                return Ok(buf.text().byte_to_line_idx(len - 1, LINES));
-            }
-
-            Ok(buf.text().byte_to_line_idx(pos, LINES))
+            Ok(line_of(&buf.text().slice(..), pos))
         });
 
         methods.add_method("char_class", |_, this, (pos, word): (usize, Option<String>)| {
@@ -375,35 +345,35 @@ impl LuaUserData for LuaBuffer {
             let buf = this.0.borrow();
             let pos = LuaBuffer::boundary(&buf, pos)?;
 
-            Ok(move_left(&buf.text().slice(..), pos))
+            Ok(prev_grapheme_boundary(&buf.text().slice(..), pos))
         });
 
         methods.add_method("right", |_, this, pos: usize| {
             let buf = this.0.borrow();
             let pos = LuaBuffer::boundary(&buf, pos)?;
 
-            Ok(move_right(&buf.text().slice(..), pos))
+            Ok(next_grapheme_boundary(&buf.text().slice(..), pos))
         });
 
         methods.add_method("left_inline", |_, this, pos: usize| {
             let buf = this.0.borrow();
             let pos = LuaBuffer::boundary(&buf, pos)?;
 
-            Ok(move_left_inline(&buf.text().slice(..), pos))
+            Ok(left_inline(&buf.text().slice(..), pos))
         });
 
         methods.add_method("right_inline", |_, this, pos: usize| {
             let buf = this.0.borrow();
             let pos = LuaBuffer::boundary(&buf, pos)?;
 
-            Ok(move_right_inline(&buf.text().slice(..), pos))
+            Ok(right_inline(&buf.text().slice(..), pos))
         });
 
         methods.add_method("first_non_ws", |_, this, pos: usize| {
             let buf = this.0.borrow();
             let pos = LuaBuffer::boundary(&buf, pos)?;
 
-            Ok(move_first_non_whitespace(&buf.text().slice(..), pos))
+            Ok(first_non_whitespace(&buf.text().slice(..), pos))
         });
 
         methods.add_method("col_of", |lua, this, (pos, tw): (usize, usize)| {
