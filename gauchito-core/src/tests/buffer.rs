@@ -18,7 +18,7 @@ fn apply_edits_the_text_moves_the_pins_and_the_version() {
 
     assert_eq!(buf.text().to_string(), "hXYello");
     assert_eq!(buf.ends(&ns, pin).0, 6);
-    assert_eq!(buf.version(), 1);
+    assert_eq!(buf.version(), 2);
 }
 
 #[test]
@@ -89,7 +89,7 @@ fn replace_moves_the_pins_with_the_edits_and_leaves_the_rest() {
     assert_eq!(buf.text().to_string(), "cero\nuno\ndos\ntres\n");
     assert_eq!(buf.ends(&ns, on_uno).0, 6);
     assert_eq!(buf.ends(&ns, on_tres).0, 13);
-    assert_eq!(buf.version(), 1);
+    assert_eq!(buf.version(), 2);
 }
 
 #[test]
@@ -97,7 +97,7 @@ fn replace_with_the_same_text_changes_nothing() {
     let mut buf = Buffer::from_utf8(b"igual\n").unwrap();
 
     buf.replace(b"igual\n").unwrap();
-    assert_eq!(buf.version(), 0);
+    assert_eq!(buf.version(), 1);
 }
 
 #[test]
@@ -184,11 +184,11 @@ fn a_batch_that_changes_nothing_makes_no_version_and_no_op() {
     let ops = buf.ops(None);
 
     assert_eq!(buf.apply(&[Splice::new(1, 1, String::new()), Splice::new(3, 3, String::new())]), None);
-    assert_eq!(buf.version(), 0);
+    assert_eq!(buf.version(), 1);
     assert_eq!(buf.ops(None), ops);
 
     let (version, edits) = buf.apply(&[Splice::new(1, 1, String::new()), Splice::new(3, 3, "d".into())]).unwrap();
 
-    assert_eq!(version, 1);
+    assert_eq!(version, 2);
     assert_eq!(edits, vec![Edit { from: 3, removed: String::new(), new_to: 4 }]);
 }

@@ -4,6 +4,7 @@ pub mod disk;
 mod fragments;
 pub mod fuzzy;
 pub mod grapheme;
+mod log;
 pub mod marks;
 pub mod movement;
 mod ops;

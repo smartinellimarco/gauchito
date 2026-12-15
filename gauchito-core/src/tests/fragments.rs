@@ -192,7 +192,7 @@ fn the_text_a_buffer_starts_with_is_a_batch_an_undo_takes_out() {
 
     buf.apply(&[Splice::new(2, 2, "X".into())]);
 
-    let (undone, _) = buf.undo(&[0]).unwrap();
+    let (undone, _) = buf.undo(&[1]).unwrap();
 
     assert_eq!(buf.text().to_string(), "X");
     buf.undo(&[undone]);

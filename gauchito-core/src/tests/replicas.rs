@@ -550,8 +550,23 @@ fn a_batch_has_the_same_name_in_every_replica() {
 
     assert_eq!(copy.batch_of(&op), Ok(versions[0]));
     assert_eq!(copy.op_of(versions[0]), Some(op));
-    assert_eq!(source.batch_of(&source.op_of(0).unwrap()), Ok(0));
+    assert_eq!(source.batch_of(&source.op_of(1).unwrap()), Ok(1));
+    assert_eq!(source.op_of(0), None);
     assert_eq!(Buffer::new().op_of(0), None);
+}
+
+#[test]
+fn the_text_a_buffer_starts_with_is_its_first_op_and_an_empty_buffer_has_none() {
+    let source = Buffer::from_rope("abc".into());
+    let copy = copy_of(&source);
+
+    assert_eq!(Buffer::new().version(), 0);
+    assert_eq!(Buffer::from_rope("".into()).version(), 0);
+    assert_eq!(source.version(), 1);
+    assert_eq!(copy.version(), 1);
+    assert_eq!(copy.vector(), source.vector());
+    assert_eq!(copy.op_of(1), source.op_of(1));
+    assert_eq!(source.ops(None), source.ops(Some(0)));
 }
 
 #[test]

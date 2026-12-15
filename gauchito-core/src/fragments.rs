@@ -2,7 +2,6 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use ropey::{Rope, RopeSlice};
 
-use crate::ops::OpId;
 use crate::seq::{ItemId, Seq, Shape, Width};
 use crate::splice::{Edit, Gravity, Splice};
 
@@ -72,26 +71,26 @@ pub(crate) struct Fragments {
 }
 
 impl Fragments {
-    pub(crate) fn new(text: Rope) -> Self {
-        let len = text.len();
-        let mut fragments = Fragments {
+    pub(crate) fn new() -> Self {
+        Fragments {
             seq: Seq::new(),
             by_char: BTreeMap::new(),
-            visible: text,
+            visible: Rope::new(),
             hidden: Rope::new(),
             undos: BTreeMap::new(),
             undoers: HashMap::new(),
             out: HashSet::new(),
-        };
-
-        if len > 0 {
-            let base = Fragment { insert: (0, 0), start: 0, len, deletes: Vec::new(), visible: true };
-            let id = fragments.seq.insert_before(None, base);
-
-            fragments.by_char.insert(((0, 0), 0), id);
         }
+    }
 
-        fragments
+    // The text a buffer starts with is the one fragment born shown: its rope comes in whole, at the
+    // cost of a pointer, where any other text an op brings is copied in through the hidden rope.
+    pub(crate) fn seed(&mut self, version: u64, text: Rope) {
+        let whole = Fragment { insert: (version, 0), start: 0, len: text.len(), deletes: Vec::new(), visible: true };
+        let id = self.seq.insert_before(None, whole);
+
+        self.by_char.insert(((version, 0), 0), id);
+        self.visible = text;
     }
 
     pub(crate) fn text(&self) -> &Rope {
@@ -134,13 +133,13 @@ impl Fragments {
     }
 
     // The second phase, the same for an op made here and one that came from another replica.
-    pub(crate) fn receive(&mut self, version: u64, cuts: &[Cut], texts: &[&str], ids: &[OpId]) {
+    pub(crate) fn receive<R: Ord>(&mut self, version: u64, cuts: &[Cut], texts: &[&str], rank: impl Fn(u64) -> R) {
         for (i, cut) in cuts.iter().enumerate() {
             for &(from, len) in &cut.removed {
                 self.strike(from, len, version);
             }
 
-            self.integrate((version, i), cut.after, texts[i], ids);
+            self.integrate((version, i), cut.after, texts[i], &rank);
         }
     }
 
@@ -369,12 +368,12 @@ impl Fragments {
     // applications", 2011: https://doi.org/10.1016/j.jpdc.2010.12.006).
     // The slow part of a key: the text is born hidden, like any text an op brings, and `refresh`
     // moves it to the shown rope. A key so crosses the hidden rope, where once it went straight in.
-    fn integrate(&mut self, insert: Insert, after: Option<Char>, text: &str, ids: &[OpId]) {
+    fn integrate<R: Ord>(&mut self, insert: Insert, after: Option<Char>, text: &str, rank: &impl Fn(u64) -> R) {
         if text.is_empty() {
             return;
         }
 
-        let rank = |insert: Insert| (ids[insert.0 as usize], insert.1);
+        let rank = |insert: Insert| (rank(insert.0), insert.1);
         let mut at = match after {
             Some(c) => self.past(c),
             None => self.seq.first(),
