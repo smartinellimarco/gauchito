@@ -432,8 +432,14 @@ local function node_line(node)
     return string.format('%s %d   visible %d  hidden %d  count %d   %s: %s', kind, node.id, node.visible, node.hidden, node.count, what, holds)
 end
 
+local function node_of(dump, id)
+    for _, node in ipairs(dump.nodes) do
+        if node.id == id then return node end
+    end
+end
+
 local function draw_tree(f, y, dump, id, depth, path)
-    local node = dump.nodes[id + 1]
+    local node = node_of(dump, id)
 
     f:text(depth * 2, y, node_line(node), path[id] and KINDS.pin or nil)
     y = y + 1
@@ -449,7 +455,7 @@ end
 
 local function find_steps(dump, items, pos)
     local steps, path = {}, {}
-    local node = dump.nodes[dump.root + 1]
+    local node = node_of(dump, dump.root)
     local left = pos
 
     while not node.leaf do
@@ -458,7 +464,7 @@ local function find_steps(dump, items, pos)
         path[node.id] = true
 
         for _, child in ipairs(node.holds) do
-            local c = dump.nodes[child + 1]
+            local c = node_of(dump, child)
 
             if left < c.visible then
                 into = c
@@ -529,7 +535,7 @@ end
 local function place_steps(dump, items, anchor)
     local a = parsed(anchor)
     local steps = {}
-    if not a.op then return steps, a.side == 'start' and 0 or dump.nodes[dump.root + 1].visible end
+    if not a.op then return steps, a.side == 'start' and 0 or node_of(dump, dump.root).visible end
 
     local found
 
@@ -552,12 +558,12 @@ local function place_steps(dump, items, anchor)
     table.insert(steps, string.format('leaf %d: the fragments before it have %d visible', node.id, before))
 
     while node.parent do
-        local parent = dump.nodes[node.parent + 1]
+        local parent = node_of(dump, node.parent)
         local skipped = 0
 
         for _, child in ipairs(parent.holds) do
             if child == node.id then break end
-            skipped = skipped + dump.nodes[child + 1].visible
+            skipped = skipped + node_of(dump, child).visible
         end
 
         before = before + skipped

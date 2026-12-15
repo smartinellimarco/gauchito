@@ -62,8 +62,11 @@ pub struct Batch {
 }
 
 pub struct Node {
+    pub id: usize,
     pub parent: Option<usize>,
-    pub width: [usize; 3],
+    pub visible: usize,
+    pub hidden: usize,
+    pub count: usize,
     pub leaf: bool,
     pub holds: Vec<usize>,
 }
@@ -254,7 +257,15 @@ impl Buffer {
         let mut index = Vec::new();
 
         for shape in shapes {
-            nodes.push(Node { parent: shape.parent, width: shape.width, leaf: shape.leaf, holds: shape.holds });
+            nodes.push(Node {
+                id: shape.id,
+                parent: shape.parent,
+                visible: shape.sum.visible,
+                hidden: shape.sum.hidden,
+                count: shape.count,
+                leaf: shape.leaf,
+                holds: shape.holds,
+            });
         }
 
         for (insert, start, id) in self.fragments.index() {

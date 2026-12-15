@@ -602,14 +602,14 @@ impl LuaUserData for LuaBuffer {
             let nodes = lua.create_table()?;
             let index = lua.create_table()?;
 
-            for (id, node) in dump.nodes.into_iter().enumerate() {
+            for node in dump.nodes {
                 let t = lua.create_table()?;
 
-                t.set("id", id)?;
+                t.set("id", node.id)?;
                 t.set("parent", node.parent)?;
-                t.set("visible", node.width[0])?;
-                t.set("hidden", node.width[1])?;
-                t.set("count", node.width[2])?;
+                t.set("visible", node.visible)?;
+                t.set("hidden", node.hidden)?;
+                t.set("count", node.count)?;
                 t.set("leaf", node.leaf)?;
                 t.set("holds", node.holds)?;
                 nodes.push(t)?;

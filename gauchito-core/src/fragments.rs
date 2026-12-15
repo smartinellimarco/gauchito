@@ -1,8 +1,9 @@
 use std::collections::{BTreeMap, HashSet};
+use std::ops::{Add, Sub};
 
 use ropey::{Rope, RopeSlice};
 
-use crate::seq::{ItemId, Seq, Shape, Width};
+use crate::seq::{ItemId, Measured, Seq, Shape};
 use crate::splice::{Edit, Gravity, Splice};
 
 type Insert = (u64, usize);
@@ -49,9 +50,35 @@ impl Fragment {
     }
 }
 
-impl Width for Fragment {
-    fn width(&self) -> [usize; 3] {
-        if self.visible { [self.len, 0, 1] } else { [0, self.len, 1] }
+// What a fragment weighs: its bytes, in the rope they sit in. The sum of the fragments before one
+// is then where its bytes start in either rope, and the tree is searched along the visible ones.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Bytes {
+    pub(crate) visible: usize,
+    pub(crate) hidden: usize,
+}
+
+impl Add for Bytes {
+    type Output = Bytes;
+
+    fn add(self, other: Bytes) -> Bytes {
+        Bytes { visible: self.visible + other.visible, hidden: self.hidden + other.hidden }
+    }
+}
+
+impl Sub for Bytes {
+    type Output = Bytes;
+
+    fn sub(self, other: Bytes) -> Bytes {
+        Bytes { visible: self.visible - other.visible, hidden: self.hidden - other.hidden }
+    }
+}
+
+impl Measured for Fragment {
+    type Sum = Bytes;
+
+    fn measure(&self) -> Bytes {
+        if self.visible { Bytes { visible: self.len, hidden: 0 } } else { Bytes { visible: 0, hidden: self.len } }
     }
 }
 
@@ -106,7 +133,7 @@ impl Fragments {
         let mut left = splice.q() - splice.p();
         let mut at = match left {
             0 => None,
-            _ => self.seq.find(splice.p()),
+            _ => self.at(splice.p()),
         };
 
         while left > 0 {
@@ -177,7 +204,7 @@ impl Fragments {
         pieces
     }
 
-    pub(crate) fn shape(&self) -> (usize, Vec<Shape>) {
+    pub(crate) fn shape(&self) -> (usize, Vec<Shape<Bytes>>) {
         self.seq.shape()
     }
 
@@ -207,7 +234,7 @@ impl Fragments {
     }
 
     pub(crate) fn anchor(&self, pos: usize, gravity: Gravity) -> Anchor {
-        self.hold(pos, gravity, |at| self.seq.find(at))
+        self.hold(pos, gravity, |at| self.at(at))
     }
 
     pub(crate) fn map(&self, pos: usize, v: u64, gravity: Gravity, out: &HashSet<u64>) -> usize {
@@ -219,16 +246,16 @@ impl Fragments {
     pub(crate) fn key(&self, anchor: Anchor) -> (usize, bool) {
         let before = self.before(anchor);
 
-        (before[0] + before[1], anchor.gravity() == Gravity::Right)
+        (before.visible + before.hidden, anchor.gravity() == Gravity::Right)
     }
 
     pub(crate) fn place(&self, anchor: Anchor) -> usize {
-        self.before(anchor)[0]
+        self.before(anchor).visible
     }
 
-    fn before(&self, anchor: Anchor) -> [usize; 3] {
+    fn before(&self, anchor: Anchor) -> Bytes {
         let (c, past) = match anchor {
-            Anchor::Start => return [0, 0, 0],
+            Anchor::Start => return Bytes::default(),
             Anchor::End => return self.seq.width(),
             Anchor::After(c) => (c, 1),
             Anchor::Before(c) => (c, 0),
@@ -238,12 +265,16 @@ impl Fragments {
         let mut before = self.seq.offset(id);
 
         if f.visible {
-            before[0] += c.at - f.start + past;
+            before.visible += c.at - f.start + past;
         } else {
-            before[1] += c.at - f.start + past;
+            before.hidden += c.at - f.start + past;
         }
 
         before
+    }
+
+    fn at(&self, pos: usize) -> Option<(ItemId, usize)> {
+        self.seq.find(pos, |sum| sum.visible)
     }
 
     fn char(&self, id: ItemId, k: usize) -> Char {
@@ -259,7 +290,7 @@ impl Fragments {
     }
 
     fn origin(&self, pos: usize) -> Option<Char> {
-        let at = match self.seq.find(pos) {
+        let at = match self.at(pos) {
             Some((id, k)) if k > 0 => return Some(self.char(id, k - 1)),
             Some((id, _)) => Some(id),
             None => None,
@@ -314,7 +345,7 @@ impl Fragments {
         let id = self.seq.insert_before(at, fragment);
 
         self.by_char.insert((insert, 0), id);
-        self.hidden.insert(self.seq.offset(id)[1], text);
+        self.hidden.insert(self.seq.offset(id).hidden, text);
     }
 
     fn starting(&mut self, c: Char) -> ItemId {
@@ -353,7 +384,7 @@ impl Fragments {
 
         self.seq.update(id, |f| f.len = k);
 
-        let right = self.seq.insert_after(id, right);
+        let right = self.seq.insert_before(self.seq.next(id), right);
 
         self.by_char.insert(key, right);
 
@@ -365,10 +396,10 @@ impl Fragments {
         let at = self.seq.offset(id);
 
         if f.visible {
-            return self.visible.slice(at[0]..at[0] + f.len);
+            return self.visible.slice(at.visible..at.visible + f.len);
         }
 
-        self.hidden.slice(at[1]..at[1] + f.len)
+        self.hidden.slice(at.hidden..at.hidden + f.len)
     }
 
     fn hide(&mut self, id: ItemId, at: usize, text: &str) {
@@ -396,7 +427,7 @@ impl Fragments {
         ids.sort_by_cached_key(|&id| {
             let before = self.seq.offset(id);
 
-            before[0] + before[1]
+            before.visible + before.hidden
         });
         ids.dedup();
 
@@ -416,10 +447,10 @@ impl Fragments {
 
             let at = self.seq.offset(id);
 
-            if edits.last().is_none_or(|edit| edit.new_to != at[0]) {
+            if edits.last().is_none_or(|edit| edit.new_to != at.visible) {
                 self.settle(edits.last(), &shown);
                 shown.clear();
-                edits.push(Edit { from: at[0], removed: String::new(), new_to: at[0] });
+                edits.push(Edit { from: at.visible, removed: String::new(), new_to: at.visible });
             }
 
             let edit = edits.last_mut().expect("just pushed or touching");
@@ -429,9 +460,9 @@ impl Fragments {
                 let old = edit.from + taken;
 
                 edit.removed.extend(self.visible.slice(old..old + len).chunks());
-                self.hide(id, at[1], &edit.removed[taken..]);
+                self.hide(id, at.hidden, &edit.removed[taken..]);
             } else {
-                self.show(id, at[1], &mut shown);
+                self.show(id, at.hidden, &mut shown);
                 edit.new_to += len;
             }
         }

@@ -1,231 +1,94 @@
+use std::ops::{Add, Sub};
+
 const MAX: usize = 32;
 
 pub(crate) type ItemId = usize;
 
 type NodeId = usize;
 
-pub(crate) trait Width {
-    fn width(&self) -> [usize; 3];
+// What an item weighs. The tree adds and subtracts these and never looks inside one: what is
+// summed, and which part of the sum a search follows, is the item's to say (the measure of Hinze
+// and Paterson, "Finger trees: a simple general-purpose data structure", 2006:
+// https://www.staff.city.ac.uk/~ross/papers/FingerTree.html).
+pub(crate) trait Measured {
+    type Sum: Copy + Default + Add<Output = Self::Sum> + Sub<Output = Self::Sum>;
+
+    fn measure(&self) -> Self::Sum;
 }
 
-enum Kind {
-    Leaf(Vec<ItemId>),
+enum Kind<T> {
+    Item { item: T, before: Option<ItemId>, after: Option<ItemId> },
     Inner(Vec<NodeId>),
 }
 
-struct Node {
+struct Node<T: Measured> {
     parent: Option<NodeId>,
-    width: [usize; 3],
-    kind: Kind,
+    sum: T::Sum,
+    kind: Kind<T>,
 }
 
-impl Node {
-    fn leaf() -> Self {
-        Node { parent: None, width: [0, 0, 0], kind: Kind::Leaf(Vec::new()) }
-    }
-}
-
-pub(crate) struct Shape {
+pub(crate) struct Shape<S> {
+    pub(crate) id: usize,
     pub(crate) parent: Option<usize>,
-    pub(crate) width: [usize; 3],
+    pub(crate) sum: S,
+    pub(crate) count: usize,
     pub(crate) leaf: bool,
     pub(crate) holds: Vec<usize>,
 }
 
-pub(crate) struct Seq<T> {
-    items: Vec<T>,
-    leaf_of: Vec<NodeId>,
-    nodes: Vec<Node>,
+// A sequence that finds the item at a position and says where an item is, both in O(log n): a B+
+// tree whose every node keeps the sum of what is under it, the order-statistic tree of CLRS 14.1.
+// An item is a node like any other, with a parent and a sum, so each walk is written once.
+// The items are also chained in order, the sequence set of a B+ tree (Comer, "The Ubiquitous
+// B-Tree", 1979: https://doi.org/10.1145/356770.356776), so a step to a neighbour never climbs.
+// Nothing is ever removed: an item's id stays good for ever, and no node ever merges.
+pub(crate) struct Seq<T: Measured> {
+    nodes: Vec<Node<T>>,
     root: NodeId,
+    first: Option<ItemId>,
+    last: Option<ItemId>,
 }
 
-impl<T: Width> Seq<T> {
+impl<T: Measured> Seq<T> {
     pub(crate) fn new() -> Self {
-        Seq { items: Vec::new(), leaf_of: Vec::new(), nodes: vec![Node::leaf()], root: 0 }
+        let root = Node { parent: None, sum: T::Sum::default(), kind: Kind::Inner(Vec::new()) };
+
+        Seq { nodes: vec![root], root: 0, first: None, last: None }
     }
 
     pub(crate) fn get(&self, id: ItemId) -> &T {
-        &self.items[id]
-    }
-
-    pub(crate) fn width(&self) -> [usize; 3] {
-        self.nodes[self.root].width
-    }
-
-    pub(crate) fn update(&mut self, id: ItemId, change: impl FnOnce(&mut T)) {
-        let before = self.items[id].width();
-
-        change(&mut self.items[id]);
-
-        let after = self.items[id].width();
-
-        self.grow(self.leaf_of[id], before, after);
-    }
-
-    pub(crate) fn insert_before(&mut self, at: Option<ItemId>, item: T) -> ItemId {
-        let (leaf, i) = match at {
-            Some(at) => (self.leaf_of[at], self.slot(at)),
-            None => {
-                let leaf = self.last_leaf();
-
-                (leaf, self.leaf_items(leaf).len())
-            }
-        };
-
-        self.put(leaf, i, item)
-    }
-
-    pub(crate) fn insert_after(&mut self, at: ItemId, item: T) -> ItemId {
-        let leaf = self.leaf_of[at];
-        let i = self.slot(at) + 1;
-
-        self.put(leaf, i, item)
-    }
-
-    pub(crate) fn find(&self, pos: usize) -> Option<(ItemId, usize)> {
-        let mut node = self.root;
-        let mut pos = pos;
-
-        loop {
-            match &self.nodes[node].kind {
-                Kind::Inner(children) => {
-                    let mut next = None;
-
-                    for &c in children {
-                        if pos < self.nodes[c].width[0] {
-                            next = Some(c);
-
-                            break;
-                        }
-
-                        pos -= self.nodes[c].width[0];
-                    }
-
-                    node = next?;
-                }
-                Kind::Leaf(items) => {
-                    for &id in items {
-                        let width = self.items[id].width()[0];
-
-                        if pos < width {
-                            return Some((id, pos));
-                        }
-
-                        pos -= width;
-                    }
-
-                    return None;
-                }
-            }
+        match &self.nodes[id].kind {
+            Kind::Item { item, .. } => item,
+            Kind::Inner(_) => unreachable!("an item's id names an item"),
         }
     }
 
-    pub(crate) fn offset(&self, id: ItemId) -> [usize; 3] {
-        let leaf = self.leaf_of[id];
-        let mut at = [0, 0, 0];
-
-        for &other in self.leaf_items(leaf) {
-            if other == id {
-                break;
-            }
-
-            add(&mut at, self.items[other].width());
-        }
-
-        let mut node = leaf;
-
-        while let Some(parent) = self.nodes[node].parent {
-            for &c in self.children(parent) {
-                if c == node {
-                    break;
-                }
-
-                add(&mut at, self.nodes[c].width);
-            }
-
-            node = parent;
-        }
-
-        at
-    }
-
-    pub(crate) fn next(&self, id: ItemId) -> Option<ItemId> {
-        let leaf = self.leaf_of[id];
-        let i = self.slot(id);
-
-        if let Some(&next) = self.leaf_items(leaf).get(i + 1) {
-            return Some(next);
-        }
-
-        let mut node = leaf;
-
-        while let Some(parent) = self.nodes[node].parent {
-            let children = self.children(parent);
-            let k = children.iter().position(|&c| c == node).expect("a child is in its parent");
-
-            if let Some(&sibling) = children.get(k + 1) {
-                return Some(self.first_item(sibling));
-            }
-
-            node = parent;
-        }
-
-        None
+    pub(crate) fn width(&self) -> T::Sum {
+        self.nodes[self.root].sum
     }
 
     pub(crate) fn first(&self) -> Option<ItemId> {
-        let mut node = self.root;
+        self.first
+    }
 
-        while let Kind::Inner(children) = &self.nodes[node].kind {
-            node = children[0];
+    pub(crate) fn next(&self, id: ItemId) -> Option<ItemId> {
+        match &self.nodes[id].kind {
+            Kind::Item { after, .. } => *after,
+            Kind::Inner(_) => unreachable!("an item's id names an item"),
         }
-
-        self.leaf_items(node).first().copied()
     }
 
     pub(crate) fn before(&self, at: Option<ItemId>) -> Option<ItemId> {
-        let Some(at) = at else {
-            return self.leaf_items(self.last_leaf()).last().copied();
-        };
+        let Some(at) = at else { return self.last };
 
-        let leaf = self.leaf_of[at];
-        let i = self.slot(at);
-
-        if i > 0 {
-            return Some(self.leaf_items(leaf)[i - 1]);
+        match &self.nodes[at].kind {
+            Kind::Item { before, .. } => *before,
+            Kind::Inner(_) => unreachable!("an item's id names an item"),
         }
-
-        let mut node = leaf;
-
-        while let Some(parent) = self.nodes[node].parent {
-            let children = self.children(parent);
-            let k = children.iter().position(|&c| c == node).expect("a child is in its parent");
-
-            if k > 0 {
-                return Some(self.last_item(children[k - 1]));
-            }
-
-            node = parent;
-        }
-
-        None
     }
 
-    pub(crate) fn shape(&self) -> (usize, Vec<Shape>) {
-        let mut shapes = Vec::new();
-
-        for node in &self.nodes {
-            let (leaf, holds) = match &node.kind {
-                Kind::Leaf(items) => (true, items.clone()),
-                Kind::Inner(children) => (false, children.clone()),
-            };
-
-            shapes.push(Shape { parent: node.parent, width: node.width, leaf, holds });
-        }
-
-        (self.root, shapes)
-    }
-
+    // Every item in order, read off the tree and not off the chain: following the chain loads one
+    // item to learn the next, where the lists of the tree name many at once.
     pub(crate) fn ids(&self) -> Vec<ItemId> {
         let mut out = Vec::new();
 
@@ -234,150 +97,220 @@ impl<T: Width> Seq<T> {
         out
     }
 
-    fn put(&mut self, leaf: NodeId, i: usize, item: T) -> ItemId {
-        let id = self.items.len();
-        let width = item.width();
+    pub(crate) fn update(&mut self, id: ItemId, change: impl FnOnce(&mut T)) {
+        let was = self.nodes[id].sum;
+        let Kind::Item { item, .. } = &mut self.nodes[id].kind else { unreachable!("an item's id names an item") };
 
-        self.items.push(item);
-        self.leaf_of.push(leaf);
+        change(item);
 
-        let Kind::Leaf(items) = &mut self.nodes[leaf].kind else { unreachable!("items live in leaves") };
+        let now = item.measure();
 
-        items.insert(i, id);
+        self.grow(Some(id), was, now);
+    }
 
-        let full = items.len() > MAX;
+    pub(crate) fn insert_before(&mut self, at: Option<ItemId>, item: T) -> ItemId {
+        let id = self.nodes.len();
+        let sum = item.measure();
+        let before = self.before(at);
+        let parent = match at.or(self.last) {
+            Some(neighbour) => self.nodes[neighbour].parent.expect("an item is in a node"),
+            None => self.root,
+        };
+        let slot = match at {
+            Some(at) => self.slot(parent, at),
+            None => self.children(parent).len(),
+        };
 
-        self.grow(leaf, [0, 0, 0], width);
+        self.nodes.push(Node {
+            parent: Some(parent),
+            sum: T::Sum::default(),
+            kind: Kind::Item { item, before, after: at },
+        });
+        self.chain(before, Some(id));
+        self.chain(Some(id), at);
+        self.children_mut(parent).insert(slot, id);
+        self.grow(Some(id), T::Sum::default(), sum);
 
-        if full {
-            self.split(leaf);
+        if self.children(parent).len() > MAX {
+            self.split(parent);
         }
 
         id
     }
 
-    fn grow(&mut self, node: NodeId, before: [usize; 3], after: [usize; 3]) {
-        let mut at = Some(node);
+    // The search of an order-statistic tree, OS-SELECT: go down into the child that holds the
+    // position, leaving behind the sum of the ones before it. `along` says which part of a sum is
+    // the position: the same tree can be searched along any of them.
+    pub(crate) fn find(&self, pos: usize, along: impl Fn(&T::Sum) -> usize) -> Option<(ItemId, usize)> {
+        let mut node = self.root;
+        let mut pos = pos;
 
-        while let Some(node) = at {
-            let width = &mut self.nodes[node].width;
+        while let Kind::Inner(children) = &self.nodes[node].kind {
+            let mut holder = None;
 
-            for k in 0..3 {
-                width[k] = width[k] + after[k] - before[k];
+            for &child in children {
+                let width = along(&self.nodes[child].sum);
+
+                if pos < width {
+                    holder = Some(child);
+
+                    break;
+                }
+
+                pos -= width;
             }
 
+            node = holder?;
+        }
+
+        Some((node, pos))
+    }
+
+    // Its inverse, OS-RANK: go up from the item, adding the sum of every sibling before it.
+    pub(crate) fn offset(&self, id: ItemId) -> T::Sum {
+        let mut at = T::Sum::default();
+        let mut node = id;
+
+        while let Some(parent) = self.nodes[node].parent {
+            for &child in self.children(parent) {
+                if child == node {
+                    break;
+                }
+
+                at = at + self.nodes[child].sum;
+            }
+
+            node = parent;
+        }
+
+        at
+    }
+
+    pub(crate) fn shape(&self) -> (usize, Vec<Shape<T::Sum>>) {
+        let mut shapes = Vec::new();
+
+        for (id, node) in self.nodes.iter().enumerate() {
+            let Kind::Inner(children) = &node.kind else { continue };
+            let (count, leaf) = (self.count(id), self.holds_items(id));
+
+            shapes.push(Shape { id, parent: node.parent, sum: node.sum, count, leaf, holds: children.clone() });
+        }
+
+        (self.root, shapes)
+    }
+
+    fn walk(&self, node: NodeId, out: &mut Vec<ItemId>) {
+        let children = self.children(node);
+
+        if self.holds_items(node) {
+            out.extend(children);
+
+            return;
+        }
+
+        for &child in children {
+            self.walk(child, out);
+        }
+    }
+
+    fn holds_items(&self, node: NodeId) -> bool {
+        self.children(node).first().is_none_or(|&child| matches!(self.nodes[child].kind, Kind::Item { .. }))
+    }
+
+    fn count(&self, node: NodeId) -> usize {
+        match &self.nodes[node].kind {
+            Kind::Item { .. } => 1,
+            Kind::Inner(children) => children.iter().map(|&child| self.count(child)).sum(),
+        }
+    }
+
+    fn chain(&mut self, left: Option<ItemId>, right: Option<ItemId>) {
+        match left {
+            Some(left) => {
+                let Kind::Item { after, .. } = &mut self.nodes[left].kind else {
+                    unreachable!("an item's id names an item")
+                };
+
+                *after = right;
+            }
+            None => self.first = right,
+        }
+
+        match right {
+            Some(right) => {
+                let Kind::Item { before, .. } = &mut self.nodes[right].kind else {
+                    unreachable!("an item's id names an item")
+                };
+
+                *before = left;
+            }
+            None => self.last = left,
+        }
+    }
+
+    fn grow(&mut self, from: Option<NodeId>, was: T::Sum, now: T::Sum) {
+        let mut at = from;
+
+        while let Some(node) = at {
+            self.nodes[node].sum = self.nodes[node].sum + now - was;
             at = self.nodes[node].parent;
         }
     }
 
     fn split(&mut self, node: NodeId) {
-        let right_kind = match &mut self.nodes[node].kind {
-            Kind::Leaf(items) => Kind::Leaf(items.split_off(items.len() / 2)),
-            Kind::Inner(children) => Kind::Inner(children.split_off(children.len() / 2)),
-        };
-
         let parent = match self.nodes[node].parent {
             Some(parent) => parent,
-            None => {
-                let root = self.nodes.len();
-
-                self.nodes.push(Node { parent: None, width: self.nodes[node].width, kind: Kind::Inner(vec![node]) });
-                self.nodes[node].parent = Some(root);
-                self.root = root;
-
-                root
-            }
+            None => self.raise(),
         };
-
         let sibling = self.nodes.len();
-        let mut width = [0, 0, 0];
+        let children = self.children_mut(node);
+        let moved = children.split_off(children.len() / 2);
+        let mut sum = T::Sum::default();
 
-        match &right_kind {
-            Kind::Leaf(items) => {
-                for &id in items {
-                    self.leaf_of[id] = sibling;
-                    add(&mut width, self.items[id].width());
-                }
-            }
-            Kind::Inner(children) => {
-                for &c in children {
-                    self.nodes[c].parent = Some(sibling);
-                    add(&mut width, self.nodes[c].width);
-                }
-            }
+        for &child in &moved {
+            self.nodes[child].parent = Some(sibling);
+            sum = sum + self.nodes[child].sum;
         }
 
-        self.nodes.push(Node { parent: Some(parent), width, kind: right_kind });
+        self.nodes[node].sum = self.nodes[node].sum - sum;
+        self.nodes.push(Node { parent: Some(parent), sum, kind: Kind::Inner(moved) });
 
-        for k in 0..3 {
-            self.nodes[node].width[k] -= width[k];
-        }
+        let slot = self.slot(parent, node) + 1;
 
-        let Kind::Inner(children) = &mut self.nodes[parent].kind else { unreachable!("a parent is inner") };
-        let k = children.iter().position(|&c| c == node).expect("a child is in its parent");
+        self.children_mut(parent).insert(slot, sibling);
 
-        children.insert(k + 1, sibling);
-
-        if children.len() > MAX {
+        if self.children(parent).len() > MAX {
             self.split(parent);
         }
     }
 
-    fn slot(&self, id: ItemId) -> usize {
-        self.leaf_items(self.leaf_of[id]).iter().position(|&other| other == id).expect("leaf_of mirrors the leaves")
+    fn raise(&mut self) -> NodeId {
+        let above = self.nodes.len();
+        let below = self.root;
+
+        self.nodes.push(Node { parent: None, sum: self.nodes[below].sum, kind: Kind::Inner(vec![below]) });
+        self.nodes[below].parent = Some(above);
+        self.root = above;
+
+        above
     }
 
-    fn leaf_items(&self, leaf: NodeId) -> &Vec<ItemId> {
-        let Kind::Leaf(items) = &self.nodes[leaf].kind else { unreachable!("items live in leaves") };
-
-        items
+    fn slot(&self, parent: NodeId, child: NodeId) -> usize {
+        self.children(parent).iter().position(|&other| other == child).expect("a child is in its parent")
     }
 
     fn children(&self, node: NodeId) -> &Vec<NodeId> {
-        let Kind::Inner(children) = &self.nodes[node].kind else { unreachable!("a parent is inner") };
-
-        children
-    }
-
-    fn last_leaf(&self) -> NodeId {
-        let mut node = self.root;
-
-        while let Kind::Inner(children) = &self.nodes[node].kind {
-            node = *children.last().expect("an inner node has children");
-        }
-
-        node
-    }
-
-    fn first_item(&self, node: NodeId) -> ItemId {
         match &self.nodes[node].kind {
-            Kind::Leaf(items) => items[0],
-            Kind::Inner(children) => self.first_item(children[0]),
+            Kind::Inner(children) => children,
+            Kind::Item { .. } => unreachable!("a parent is not an item"),
         }
     }
 
-    fn last_item(&self, node: NodeId) -> ItemId {
-        match &self.nodes[node].kind {
-            Kind::Leaf(items) => items[items.len() - 1],
-            Kind::Inner(children) => self.last_item(children[children.len() - 1]),
+    fn children_mut(&mut self, node: NodeId) -> &mut Vec<NodeId> {
+        match &mut self.nodes[node].kind {
+            Kind::Inner(children) => children,
+            Kind::Item { .. } => unreachable!("a parent is not an item"),
         }
-    }
-
-    fn walk(&self, node: NodeId, out: &mut Vec<ItemId>) {
-        match &self.nodes[node].kind {
-            Kind::Leaf(items) => out.extend(items),
-            Kind::Inner(children) => {
-                for &c in children {
-                    self.walk(c, out);
-                }
-            }
-        }
-    }
-}
-
-fn add(sum: &mut [usize; 3], width: [usize; 3]) {
-    for k in 0..3 {
-        sum[k] += width[k];
     }
 }
 

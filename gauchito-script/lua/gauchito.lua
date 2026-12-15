@@ -474,9 +474,9 @@ function buf:place(pin) end
 ---
 --- The rest is how the fragments are kept. Each has an `id`, its slot in an array, which it never
 --- leaves. `nodes` are the tree that keeps them in the order of the text, from `root`: each with
---- its `id`, its `parent`, whether it is a `leaf`, the ids it `holds`, fragments in a leaf and
---- nodes otherwise, and the sums of what is under it, the `visible` bytes, the `hidden` ones and
---- the `count` of fragments. `index` is what finds a byte by its name: an entry for each
+--- its `id`, a slot of that same array, its `parent`, whether it is a `leaf`, the ids it `holds`,
+--- fragments in a leaf and nodes otherwise, and the sums of what is under it, the `visible` bytes
+--- and the `hidden` ones, with the `count` of fragments. `index` is what finds a byte by its name: an entry for each
 --- fragment, sorted, with its `op`, its `part`, the first byte it covers in `start` and its `id`.
 --- `hidden` is the text of the fragments taken out, in the order of the text.
 ---

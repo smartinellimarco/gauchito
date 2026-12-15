@@ -712,15 +712,21 @@ fn a_dump_shows_the_fragments_the_batches_and_what_holds_on_to_a_byte() {
 
             local range = sel:dump()[1]
             local batch = back.batches[2]
+            local root
+
+            for _, node in ipairs(back.nodes) do
+                if node.id == back.root then root = node end
+            end
+
             return table.concat({
                 line(hidden), line(back), tostring(batch.out), tostring(#back.batches[3].undoes),
                 tostring(buf:place(range.anchor)), tostring(buf:place(range.head)), tostring(batch.version == cut),
                 tostring(batch.cuts[1].after), tostring(batch.cuts[1].removed[1].len), back.batches[1].cuts[1].text,
-                hidden.hidden, tostring(#back.index), tostring(back.nodes[back.root + 1].visible),
-                tostring(back.nodes[back.root + 1].count), tostring(back.fragments[2].id),
+                hidden.hidden, tostring(#back.index), tostring(root.visible),
+                tostring(root.count), tostring(back.fragments[2].id), tostring(root.holds[2]),
             }, '|')
             "#,
     );
 
-    assert_eq!(seen, "hola -0:5:1,mundo5:5:0|hola 0:5:1,mundo5:5:0|true|1|5|10|true|nil|5|hola mundo|hola |2|10|2|1");
+    assert_eq!(seen, "hola -0:5:1,mundo5:5:0|hola 0:5:1,mundo5:5:0|true|1|5|10|true|nil|5|hola mundo|hola |2|10|2|2|2");
 }
