@@ -2,7 +2,8 @@ use std::cmp::min_by_key;
 use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 
-use crate::fragments::{Anchor, Fragments};
+use crate::buffer::Buffer;
+use crate::fragments::Anchor;
 use crate::splice::Gravity;
 use crate::stab::Stab;
 
@@ -22,54 +23,55 @@ impl Namespace {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct MarkId(pub usize);
 
-#[derive(Debug, Clone, PartialEq)]
-pub enum Data {
-    Boolean(bool),
-    Integer(i64),
-    Number(f64),
-    String(Vec<u8>),
-    Table(Vec<(Data, Data)>),
-}
-
-pub struct Spec {
+pub struct Spec<D> {
     pub from: usize,
     pub to: usize,
     pub gravity: (Gravity, Gravity),
-    pub data: Option<Data>,
+    pub data: Option<D>,
 }
 
-pub struct Read {
+pub struct Read<D> {
     pub id: MarkId,
     pub from: usize,
     pub to: usize,
-    pub data: Option<Rc<Data>>,
+    pub data: Option<Rc<D>>,
 }
 
-struct Mark {
+struct Mark<D> {
     from: Anchor,
     to: Anchor,
-    data: Option<Rc<Data>>,
+    data: Option<Rc<D>>,
 }
 
-struct Lane {
+struct Lane<D> {
     ns: Weak<()>,
-    marks: HashMap<MarkId, Mark>,
+    marks: HashMap<MarkId, Mark<D>>,
     stab: Option<Stab<MarkId>>,
 }
 
-// A weak table keyed by the address of a namespace. The Weak a lane keeps says when its namespace
-// died, and holds the allocation meanwhile, so a new namespace cannot be given a dead one's address:
-// https://doc.rust-lang.org/std/rc/struct.Weak.html
-#[derive(Default)]
-pub struct Marks {
+// The marks of one buffer: ranges that hold on to its text, each two anchors and whatever data its
+// owner keeps on it. They sit beside the buffer and read it, and no edit, undo or merge runs any
+// code here: an anchor is turned into a position when it is read.
+//
+// It is a weak table keyed by the address of a namespace. The Weak a lane keeps says when its
+// namespace died, and holds the allocation meanwhile, so a new namespace cannot be given a dead
+// one's address: https://doc.rust-lang.org/std/rc/struct.Weak.html
+pub struct Marks<D> {
     next: usize,
-    lanes: HashMap<usize, Lane>,
+    lanes: HashMap<usize, Lane<D>>,
 }
 
-impl Marks {
-    pub(crate) fn mark(&mut self, text: &Fragments, ns: &Namespace, specs: Vec<Spec>) -> Vec<MarkId> {
+impl<D> Default for Marks<D> {
+    fn default() -> Self {
+        Marks { next: 0, lanes: HashMap::new() }
+    }
+}
+
+impl<D> Marks<D> {
+    pub fn mark(&mut self, buf: &Buffer, ns: &Namespace, specs: Vec<Spec<D>>) -> Vec<MarkId> {
         self.lanes.retain(|_, lane| lane.ns.strong_count() > 0);
 
+        let text = buf.fragments();
         let weak = Rc::downgrade(&ns.0);
         let lane = self.lanes.entry(ns.key()).or_insert(Lane { ns: weak, marks: HashMap::new(), stab: None });
         let mut made = Vec::new();
@@ -91,7 +93,7 @@ impl Marks {
         made
     }
 
-    pub(crate) fn unmark(&mut self, ns: &Namespace, ids: &[MarkId]) -> Result<(), MarkId> {
+    pub fn unmark(&mut self, ns: &Namespace, ids: &[MarkId]) -> Result<(), MarkId> {
         self.lookup(ns, ids)?;
 
         let Some(lane) = self.lanes.get_mut(&ns.key()) else { return Ok(()) };
@@ -105,24 +107,25 @@ impl Marks {
         Ok(())
     }
 
-    pub(crate) fn marks(&self, text: &Fragments, ns: &Namespace, ids: &[MarkId]) -> Result<Vec<Read>, MarkId> {
+    pub fn marks(&self, buf: &Buffer, ns: &Namespace, ids: &[MarkId]) -> Result<Vec<Read<D>>, MarkId> {
         let mut reads = Vec::new();
 
         for (&id, mark) in ids.iter().zip(self.lookup(ns, ids)?) {
-            reads.push(read(text, id, mark));
+            reads.push(read(buf, id, mark));
         }
 
         Ok(reads)
     }
 
-    pub(crate) fn clear(&mut self, ns: &Namespace) {
+    pub fn clear(&mut self, ns: &Namespace) {
         self.lanes.remove(&ns.key());
     }
 
-    pub(crate) fn marks_in(&mut self, text: &Fragments, ns: &Namespace, from: usize, to: usize) -> Vec<Read> {
+    pub fn marks_in(&mut self, buf: &Buffer, ns: &Namespace, from: usize, to: usize) -> Vec<Read<D>> {
         assert!(from <= to, "a window ends at or after its start");
 
         let Some(lane) = self.lanes.get_mut(&ns.key()) else { return Vec::new() };
+        let text = buf.fragments();
         let marks = &lane.marks;
         // The slow part: the index is built whole, a sort of every mark of the namespace, the first
         // time a window is asked after a mark was made or removed. An edit never throws it away.
@@ -137,7 +140,7 @@ impl Marks {
         let mut found = Vec::new();
 
         for id in ids {
-            found.push(read(text, id, &marks[&id]));
+            found.push(read(buf, id, &marks[&id]));
         }
 
         found.sort_by_key(|r| (r.from, r.to, r.id));
@@ -145,9 +148,9 @@ impl Marks {
         found
     }
 
-    pub(crate) fn anchors(&self) -> Vec<(Anchor, Anchor, Option<Rc<Data>>)> {
-        let mut held: Vec<(&MarkId, &Mark)> = Vec::new();
-        let mut all = Vec::new();
+    pub fn pins(&self, buf: &Buffer) -> Vec<(String, String, Option<Rc<D>>)> {
+        let mut held: Vec<(&MarkId, &Mark<D>)> = Vec::new();
+        let mut pins = Vec::new();
 
         for lane in self.lanes.values() {
             if lane.ns.strong_count() > 0 {
@@ -158,13 +161,13 @@ impl Marks {
         held.sort_by_key(|&(id, _)| id);
 
         for (_, mark) in held {
-            all.push((mark.from, mark.to, mark.data.clone()));
+            pins.push((buf.anchor_text(mark.from), buf.anchor_text(mark.to), mark.data.clone()));
         }
 
-        all
+        pins
     }
 
-    fn lookup(&self, ns: &Namespace, ids: &[MarkId]) -> Result<Vec<&Mark>, MarkId> {
+    fn lookup(&self, ns: &Namespace, ids: &[MarkId]) -> Result<Vec<&Mark<D>>, MarkId> {
         let lane = self.lanes.get(&ns.key());
         let mut marks = Vec::new();
 
@@ -176,7 +179,9 @@ impl Marks {
     }
 }
 
-fn read(text: &Fragments, id: MarkId, mark: &Mark) -> Read {
+fn read<D>(buf: &Buffer, id: MarkId, mark: &Mark<D>) -> Read<D> {
+    let text = buf.fragments();
+
     Read { id, from: text.place(mark.from), to: text.place(mark.to), data: mark.data.clone() }
 }
 

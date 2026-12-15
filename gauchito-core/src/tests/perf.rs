@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use ropey::Rope;
 
 use crate::buffer::Buffer;
-use crate::marks::{Namespace, Spec};
+use crate::marks::{Marks, Namespace, Spec};
 use crate::selection::{Selection, Span};
 use crate::splice::{Gravity, Splice};
 
@@ -26,14 +26,17 @@ fn report(what: &str, took: Duration, limit: Duration) {
     assert!(took < limit, "{what} took {took:?}, over {limit:?}");
 }
 
-fn marks(buf: &mut Buffer, ns: &Namespace, count: usize) {
+fn marked(buf: &Buffer, ns: &Namespace, count: usize) -> Marks<()> {
     let len = buf.text().len();
     let specs = (0..count)
         .map(|i| i * (len / count))
         .map(|at| Spec { from: at, to: at + 4, gravity: (Gravity::Right, Gravity::Left), data: None })
         .collect();
+    let mut marks = Marks::default();
 
-    buf.mark(ns, specs);
+    marks.mark(buf, ns, specs);
+
+    marks
 }
 
 #[test]
@@ -115,7 +118,8 @@ fn fifty_thousand_marks() {
     let ns = Namespace::new();
     let start = Instant::now();
 
-    marks(&mut buf, &ns, 50_000);
+    let mut marks = marked(&buf, &ns, 50_000);
+
     report("marking 50k", start.elapsed(), Duration::from_millis(200));
 
     let took = each(1_000, |i| {
@@ -128,13 +132,13 @@ fn fifty_thousand_marks() {
 
     let start = Instant::now();
 
-    buf.marks_in(&ns, 0, 5_000);
+    marks.marks_in(&buf, &ns, 0, 5_000);
     report("the first screen of 50k marks", start.elapsed(), Duration::from_millis(200));
 
     let took = each(100, |i| {
         let from = (i * 104_729) % buf.text().len();
 
-        buf.marks_in(&ns, from, from + 5_000);
+        marks.marks_in(&buf, &ns, from, from + 5_000);
     });
 
     report("a screen of 50k marks", took, Duration::from_micros(500));

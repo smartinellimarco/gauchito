@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::{Fragments, shown_at};
 use crate::buffer::Buffer;
-use crate::marks::{MarkId, Namespace, Spec};
+use crate::marks::{MarkId, Marks, Namespace, Spec};
 use crate::splice::{Edit, Gravity, Splice};
 
 struct Rng(u64);
@@ -73,12 +73,12 @@ impl Fragments {
     }
 }
 
-fn place_of(buf: &Buffer, ns: &Namespace, pin: MarkId) -> usize {
-    buf.marks(ns, &[pin]).unwrap()[0].from
+fn place_of(marks: &Marks<()>, buf: &Buffer, ns: &Namespace, pin: MarkId) -> usize {
+    marks.marks(buf, ns, &[pin]).unwrap()[0].from
 }
 
-fn pin(buf: &mut Buffer, ns: &Namespace, at: usize, gravity: Gravity) -> MarkId {
-    buf.mark(ns, vec![Spec { from: at, to: at, gravity: (gravity, gravity), data: None }])[0]
+fn pin(marks: &mut Marks<()>, buf: &Buffer, ns: &Namespace, at: usize, gravity: Gravity) -> MarkId {
+    marks.mark(buf, ns, vec![Spec { from: at, to: at, gravity: (gravity, gravity), data: None }])[0]
 }
 
 fn undo(buf: &mut Buffer, versions: &[u64]) -> Option<u64> {
@@ -90,14 +90,15 @@ fn alone_an_undo_of_the_last_batches_is_exact() {
     let mut rng = Rng(0x9e3779b97f4a7c15);
     let mut buf = Buffer::from_rope("b".repeat(300).as_str().into());
     let ns = Namespace::new();
+    let mut marks = Marks::default();
     let mut pins: Vec<(MarkId, Gravity)> = Vec::new();
     let gravities = [Gravity::Left, Gravity::Right];
-    let snapshot = |buf: &Buffer, pins: &[(MarkId, Gravity)]| -> (String, HashMap<usize, usize>) {
-        let at = pins.iter().enumerate().map(|(i, &(p, _))| (i, place_of(buf, &ns, p))).collect();
+    let snapshot = |marks: &Marks<()>, buf: &Buffer, pins: &[(MarkId, Gravity)]| -> (String, HashMap<usize, usize>) {
+        let at = pins.iter().enumerate().map(|(i, &(p, _))| (i, place_of(marks, buf, &ns, p))).collect();
         (buf.text().to_string(), at)
     };
     let start = buf.version();
-    let mut seen = HashMap::from([(start, snapshot(&buf, &pins))]);
+    let mut seen = HashMap::from([(start, snapshot(&marks, &buf, &pins))]);
     let mut checked = 0;
 
     for step in 0..3_000 {
@@ -107,7 +108,7 @@ fn alone_an_undo_of_the_last_batches_is_exact() {
             for _ in 0..1 + rng.next(4) {
                 let (at, gravity) = (rng.next(len + 1), gravities[rng.next(2)]);
 
-                pins.push((pin(&mut buf, &ns, at, gravity), gravity));
+                pins.push((pin(&mut marks, &buf, &ns, at, gravity), gravity));
             }
         }
 
@@ -119,7 +120,7 @@ fn alone_an_undo_of_the_last_batches_is_exact() {
             let v = undo(&mut buf, &versions);
             assert_eq!(&buf.text().to_string(), text, "undo of {versions:?}");
             for (i, &(pin, _)) in pins.iter().take(had).enumerate() {
-                assert_eq!(place_of(&buf, &ns, pin), at[&i], "pin {i} after undo of {versions:?}");
+                assert_eq!(place_of(&marks, &buf, &ns, pin), at[&i], "pin {i} after undo of {versions:?}");
             }
             checked += 1;
             v
@@ -130,7 +131,7 @@ fn alone_an_undo_of_the_last_batches_is_exact() {
         };
 
         if v.is_some() {
-            seen.insert(buf.version(), snapshot(&buf, &pins));
+            seen.insert(buf.version(), snapshot(&marks, &buf, &pins));
         }
 
         if step % 16 == 0 {
@@ -197,28 +198,30 @@ fn undoing_all_of_mine_takes_out_all_i_typed() {
 fn a_pin_let_go_stays_out() {
     let mut buf = Buffer::from_rope("hola mundo".into());
     let ns = Namespace::new();
-    let kept = pin(&mut buf, &ns, 7, Gravity::Left);
-    let gone = pin(&mut buf, &ns, 8, Gravity::Left);
+    let mut marks = Marks::default();
+    let kept = pin(&mut marks, &buf, &ns, 7, Gravity::Left);
+    let gone = pin(&mut marks, &buf, &ns, 8, Gravity::Left);
     let v = buf.apply(&[Splice::new(5, 10, String::new())]).unwrap().0;
 
-    buf.unmark(&ns, &[gone]).unwrap();
+    marks.unmark(&ns, &[gone]).unwrap();
     buf.undo(&[v]);
     assert_eq!(buf.text().to_string(), "hola mundo");
-    assert_eq!(place_of(&buf, &ns, kept), 7);
-    assert!(buf.marks(&ns, &[gone]).is_err());
+    assert_eq!(place_of(&marks, &buf, &ns, kept), 7);
+    assert!(marks.marks(&buf, &ns, &[gone]).is_err());
 }
 
 #[test]
 fn an_undo_of_another_buffer_s_edit_through_a_reload_holds() {
     let mut buf = Buffer::from_rope("uno\ndos\n".into());
     let ns = Namespace::new();
-    let mark = pin(&mut buf, &ns, 5, Gravity::Left);
+    let mut marks = Marks::default();
+    let mark = pin(&mut marks, &buf, &ns, 5, Gravity::Left);
     let v = buf.apply(&[Splice::new(4, 8, String::new())]).unwrap().0;
 
     buf.replace(b"cero\nuno\n").unwrap();
     buf.undo(&[v]);
     assert_eq!(buf.text().to_string(), "cero\nuno\ndos\n");
-    assert_eq!(place_of(&buf, &ns, mark), 10);
+    assert_eq!(place_of(&marks, &buf, &ns, mark), 10);
 }
 
 #[test]
@@ -442,6 +445,7 @@ fn a_position_mapped_from_a_version_lands_where_a_mark_made_then_is_now() {
         let mut buf = Buffer::from_rope("b".repeat(30).as_str().into());
         let mut other = Buffer::new();
         let ns = Namespace::new();
+        let mut marks = Marks::default();
         let mut held: Vec<(u64, usize, Gravity, MarkId)> = Vec::new();
         let mut versions = Vec::new();
         let mut undos = 0;
@@ -452,7 +456,7 @@ fn a_position_mapped_from_a_version_lands_where_a_mark_made_then_is_now() {
             let len = buf.text().len();
             let (pos, gravity) = (rng.next(len + 1), gravities[rng.next(2)]);
 
-            held.push((buf.version(), pos, gravity, pin(&mut buf, &ns, pos, gravity)));
+            held.push((buf.version(), pos, gravity, pin(&mut marks, &buf, &ns, pos, gravity)));
 
             match rng.next(5) {
                 0 | 1 if !versions.is_empty() => {
@@ -484,7 +488,7 @@ fn a_position_mapped_from_a_version_lands_where_a_mark_made_then_is_now() {
             buf.check();
 
             for &(v, pos, gravity, id) in &held {
-                let now = place_of(&buf, &ns, id);
+                let now = place_of(&marks, &buf, &ns, id);
 
                 assert_eq!(buf.map(pos, v, gravity), now, "seed {seed} round {round}: {pos} of {v} {gravity:?}");
                 checked += 1;

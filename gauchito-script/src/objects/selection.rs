@@ -3,12 +3,13 @@ use std::rc::Rc;
 
 use mlua::prelude::*;
 
-use gauchito_core::{Buffer, Gravity, Selection, Span};
+use gauchito_core::{Gravity, Selection, Span};
 
+use super::buffer::Marked;
 use super::{LuaBuffer, known};
 
 pub(crate) struct LuaSelection {
-    pub(crate) buf: Rc<RefCell<Buffer>>,
+    pub(crate) buf: Rc<RefCell<Marked>>,
     pub(crate) selection: RefCell<Selection>,
 }
 

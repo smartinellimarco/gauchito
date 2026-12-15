@@ -1,5 +1,5 @@
 use crate::buffer::{Buffer, Refused};
-use crate::marks::{MarkId, Namespace, Spec};
+use crate::marks::{MarkId, Marks, Namespace, Spec};
 use crate::splice::{Edit, Gravity, Splice};
 
 struct Rng(u64);
@@ -16,16 +16,13 @@ impl Rng {
 
 struct Replica {
     buf: Buffer,
+    marks: Marks<()>,
     ns: Namespace,
     pins: Vec<MarkId>,
     mine: Vec<u64>,
     sent: Vec<Vec<u8>>,
     got: Vec<usize>,
     at: u64,
-}
-
-fn place_of(buf: &Buffer, ns: &Namespace, pin: MarkId) -> usize {
-    buf.marks(ns, &[pin]).unwrap()[0].from
 }
 
 fn text(buf: &Buffer) -> String {
@@ -41,8 +38,9 @@ fn copy_of(source: &Buffer) -> Buffer {
 }
 
 fn replica(source: &Buffer, peers: usize) -> Replica {
-    let mut buf = copy_of(source);
+    let buf = copy_of(source);
     let ns = Namespace::new();
+    let mut marks = Marks::default();
     let mut specs = Vec::new();
 
     for at in 0..=buf.text().len() {
@@ -50,10 +48,10 @@ fn replica(source: &Buffer, peers: usize) -> Replica {
         specs.push(Spec { from: at, to: at, gravity: (Gravity::Right, Gravity::Right), data: None });
     }
 
-    let pins = buf.mark(&ns, specs);
+    let pins = marks.mark(&buf, &ns, specs);
     let at = buf.version();
 
-    Replica { buf, ns, pins, mine: Vec::new(), sent: Vec::new(), got: vec![0; peers], at }
+    Replica { buf, marks, ns, pins, mine: Vec::new(), sent: Vec::new(), got: vec![0; peers], at }
 }
 
 fn batch(rng: &mut Rng, len: usize, ch: char) -> Vec<Splice> {
@@ -116,7 +114,7 @@ fn deliver(replicas: &mut [Replica], to: usize, from: usize) -> bool {
 }
 
 fn places(r: &Replica) -> Vec<usize> {
-    r.pins.iter().map(|&pin| place_of(&r.buf, &r.ns, pin)).collect()
+    r.marks.marks(&r.buf, &r.ns, &r.pins).unwrap().iter().map(|read| read.from).collect()
 }
 
 #[test]

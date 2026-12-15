@@ -1,7 +1,7 @@
 use ropey::Rope;
 
 use crate::buffer::{Buffer, is_batch};
-use crate::marks::{MarkId, Namespace, Spec};
+use crate::marks::{MarkId, Marks, Namespace, Spec};
 use crate::splice::{Edit, Gravity, Splice};
 
 impl Buffer {
@@ -13,24 +13,25 @@ impl Buffer {
     }
 }
 
-fn place_of(buf: &Buffer, ns: &Namespace, pin: MarkId) -> usize {
-    buf.marks(ns, &[pin]).unwrap()[0].from
+fn place_of(marks: &Marks<()>, buf: &Buffer, ns: &Namespace, pin: MarkId) -> usize {
+    marks.marks(buf, ns, &[pin]).unwrap()[0].from
 }
 
-fn pin(buf: &mut Buffer, ns: &Namespace, at: usize, gravity: Gravity) -> MarkId {
-    buf.mark(ns, vec![Spec { from: at, to: at, gravity: (gravity, gravity), data: None }])[0]
+fn pin(marks: &mut Marks<()>, buf: &Buffer, ns: &Namespace, at: usize, gravity: Gravity) -> MarkId {
+    marks.mark(buf, ns, vec![Spec { from: at, to: at, gravity: (gravity, gravity), data: None }])[0]
 }
 
 #[test]
 fn apply_edits_the_text_moves_the_pins_and_the_version() {
     let mut buf = Buffer::from_rope(Rope::from_str("hello"));
     let ns = Namespace::new();
-    let pin = pin(&mut buf, &ns, 4, Gravity::Right);
+    let mut marks = Marks::default();
+    let pin = pin(&mut marks, &buf, &ns, 4, Gravity::Right);
 
     buf.apply(&[Splice::new(1, 1, "XY".into())]);
 
     assert_eq!(buf.text().to_string(), "hXYello");
-    assert_eq!(place_of(&buf, &ns, pin), 6);
+    assert_eq!(place_of(&marks, &buf, &ns, pin), 6);
     assert_eq!(buf.version(), 2);
 }
 
@@ -94,14 +95,15 @@ fn inserts_at_one_spot_keep_the_order_they_came_in_and_follow_a_cut_there() {
 fn replace_moves_the_pins_with_the_edits_and_leaves_the_rest() {
     let mut buf = Buffer::from_utf8(b"uno\ndos\ntres\n").unwrap();
     let ns = Namespace::new();
-    let on_tres = pin(&mut buf, &ns, 8, Gravity::Left);
-    let on_uno = pin(&mut buf, &ns, 1, Gravity::Left);
+    let mut marks = Marks::default();
+    let on_tres = pin(&mut marks, &buf, &ns, 8, Gravity::Left);
+    let on_uno = pin(&mut marks, &buf, &ns, 1, Gravity::Left);
 
     buf.replace(b"cero\nuno\ndos\ntres\n").unwrap();
 
     assert_eq!(buf.text().to_string(), "cero\nuno\ndos\ntres\n");
-    assert_eq!(place_of(&buf, &ns, on_uno), 6);
-    assert_eq!(place_of(&buf, &ns, on_tres), 13);
+    assert_eq!(place_of(&marks, &buf, &ns, on_uno), 6);
+    assert_eq!(place_of(&marks, &buf, &ns, on_tres), 13);
     assert_eq!(buf.version(), 2);
 }
 
@@ -169,26 +171,28 @@ fn a_cut_that_comes_back_inside_a_later_one_lands_after_the_text_put_in_before_i
 fn a_position_on_a_removed_byte_sits_at_the_start_of_what_replaced_it() {
     let mut buf = Buffer::from_rope(Rope::from_str("hola"));
     let ns = Namespace::new();
-    let left = pin(&mut buf, &ns, 3, Gravity::Left);
-    let right = pin(&mut buf, &ns, 3, Gravity::Right);
+    let mut marks = Marks::default();
+    let left = pin(&mut marks, &buf, &ns, 3, Gravity::Left);
+    let right = pin(&mut marks, &buf, &ns, 3, Gravity::Right);
 
     buf.apply(&[Splice::new(0, 2, "X".into()), Splice::new(2, 4, "Y".into())]);
 
     assert_eq!(buf.text().to_string(), "XY");
-    assert_eq!((place_of(&buf, &ns, left), place_of(&buf, &ns, right)), (1, 1));
+    assert_eq!((place_of(&marks, &buf, &ns, left), place_of(&marks, &buf, &ns, right)), (1, 1));
 }
 
 #[test]
 fn a_position_on_a_removed_byte_stays_after_a_text_put_in_where_the_cut_starts() {
     let mut buf = Buffer::from_rope(Rope::from_str("hola"));
     let ns = Namespace::new();
-    let left = pin(&mut buf, &ns, 3, Gravity::Left);
-    let right = pin(&mut buf, &ns, 3, Gravity::Right);
+    let mut marks = Marks::default();
+    let left = pin(&mut marks, &buf, &ns, 3, Gravity::Left);
+    let right = pin(&mut marks, &buf, &ns, 3, Gravity::Right);
 
     buf.apply(&[Splice::new(2, 2, "X".into()), Splice::new(2, 4, String::new())]);
 
     assert_eq!(buf.text().to_string(), "hoX");
-    assert_eq!((place_of(&buf, &ns, left), place_of(&buf, &ns, right)), (3, 3));
+    assert_eq!((place_of(&marks, &buf, &ns, left), place_of(&marks, &buf, &ns, right)), (3, 3));
 }
 
 #[test]

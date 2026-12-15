@@ -1,10 +1,11 @@
 use std::cell::RefCell;
 use std::ffi::c_void;
+use std::ops::{Deref, DerefMut};
 use std::rc::Rc;
 
 use mlua::prelude::*;
 
-use gauchito_core::marks::{Data, MarkId, Read, Spec};
+use gauchito_core::marks::{MarkId, Marks, Read, Spec};
 use gauchito_core::movement::{
     CharClass, LINES, char_class, last_navigable_line, line_of, move_first_non_whitespace, move_left, move_left_inline,
     move_line_end, move_right, move_right_inline, move_to_line,
@@ -20,12 +21,43 @@ struct Laid {
     line: Rc<Line>,
 }
 
+// What a mark carries: the plain values of Lua, copied in when the mark is made and out when it is
+// read, so nothing a config holds can change under the buffer.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Data {
+    Boolean(bool),
+    Integer(i64),
+    Number(f64),
+    String(Vec<u8>),
+    Table(Vec<(Data, Data)>),
+}
+
+// A `gauchito.Buffer`: the text and, beside it, the marks that live on it.
+pub(crate) struct Marked {
+    pub(crate) buf: Buffer,
+    pub(crate) marks: Marks<Data>,
+}
+
+impl Deref for Marked {
+    type Target = Buffer;
+
+    fn deref(&self) -> &Buffer {
+        &self.buf
+    }
+}
+
+impl DerefMut for Marked {
+    fn deref_mut(&mut self) -> &mut Buffer {
+        &mut self.buf
+    }
+}
+
 #[derive(Clone)]
-pub(crate) struct LuaBuffer(pub(crate) Rc<RefCell<Buffer>>);
+pub(crate) struct LuaBuffer(pub(crate) Rc<RefCell<Marked>>);
 
 impl LuaBuffer {
     pub(crate) fn new(buf: Buffer) -> LuaBuffer {
-        LuaBuffer(Rc::new(RefCell::new(buf)))
+        LuaBuffer(Rc::new(RefCell::new(Marked { buf, marks: Marks::default() })))
     }
 
     pub(crate) fn boundary(buf: &Buffer, pos: usize) -> LuaResult<usize> {
@@ -75,7 +107,7 @@ impl LuaBuffer {
         Ok(width)
     }
 
-    fn mark_table(lua: &Lua, read: &Read) -> LuaResult<LuaTable> {
+    fn mark_table(lua: &Lua, read: &Read<Data>) -> LuaResult<LuaTable> {
         let t = lua.create_table()?;
 
         t.set("id", read.id.0)?;
@@ -554,13 +586,13 @@ impl LuaUserData for LuaBuffer {
                 batches.push(t)?;
             }
 
-            for held in dump.marks {
+            for (from, to, data) in buf.marks.pins(&buf) {
                 let t = lua.create_table()?;
 
-                t.set("from", held.from)?;
-                t.set("to", held.to)?;
+                t.set("from", from)?;
+                t.set("to", to)?;
 
-                if let Some(data) = &held.data {
+                if let Some(data) = &data {
                     t.set("data", LuaBuffer::lua_of(lua, data)?)?;
                 }
 
@@ -653,15 +685,15 @@ impl LuaUserData for LuaBuffer {
                 specs.push(Spec { from, to, gravity, data });
             }
 
-            let mut buf = this.0.borrow_mut();
+            let held = &mut *this.0.borrow_mut();
 
             for spec in &specs {
-                LuaBuffer::range(&buf, spec.from, spec.to, "buf:mark")?;
+                LuaBuffer::range(&held.buf, spec.from, spec.to, "buf:mark")?;
             }
 
             let mut ids = Vec::new();
 
-            for id in buf.mark(&ns.0, specs) {
+            for id in held.marks.mark(&held.buf, &ns.0, specs) {
                 ids.push(id.0);
             }
 
@@ -675,9 +707,9 @@ impl LuaUserData for LuaBuffer {
                 marks.push(MarkId(id));
             }
 
-            let mut buf = this.0.borrow_mut();
+            let mut held = this.0.borrow_mut();
 
-            match buf.unmark(&ns.0, &marks) {
+            match held.marks.unmark(&ns.0, &marks) {
                 Ok(()) => Ok(()),
                 Err(id) => Err(LuaError::runtime(format!("buf:unmark: {} is not a mark of this namespace", id.0))),
             }
@@ -691,9 +723,9 @@ impl LuaUserData for LuaBuffer {
             }
 
             let found = {
-                let buf = this.0.borrow();
+                let held = this.0.borrow();
 
-                buf.marks(&ns.0, &marks)
+                held.marks.marks(&held.buf, &ns.0, &marks)
             };
             let reads = match found {
                 Ok(reads) => reads,
@@ -711,19 +743,17 @@ impl LuaUserData for LuaBuffer {
         });
 
         methods.add_method("clear", |_, this, ns: LuaUserDataRef<LuaNamespace>| {
-            let mut buf = this.0.borrow_mut();
-
-            buf.clear(&ns.0);
+            this.0.borrow_mut().marks.clear(&ns.0);
 
             Ok(())
         });
 
         methods.add_method("marks_in", |lua, this, (ns, from, to): (LuaUserDataRef<LuaNamespace>, usize, usize)| {
             let reads = {
-                let mut buf = this.0.borrow_mut();
-                let (from, to) = LuaBuffer::range(&buf, from, to, "buf:marks_in")?;
+                let held = &mut *this.0.borrow_mut();
+                let (from, to) = LuaBuffer::range(&held.buf, from, to, "buf:marks_in")?;
 
-                buf.marks_in(&ns.0, from, to)
+                held.marks.marks_in(&held.buf, &ns.0, from, to)
             };
             let mut tables = Vec::new();
 

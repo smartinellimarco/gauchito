@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use anyhow::anyhow;
@@ -7,7 +6,6 @@ use ropey::Rope;
 
 use crate::fragments::{Anchor, Char, Cut, Fragments};
 use crate::log::{Entry, Log};
-use crate::marks::{Data, MarkId, Marks, Namespace, Read, Spec};
 use crate::ops::{self, Did, Name, Op, OpId, Pin};
 use crate::splice::{Edit, Gravity, Splice};
 use crate::undo::Undo;
@@ -63,12 +61,6 @@ pub struct Batch {
     pub out: bool,
 }
 
-pub struct Held {
-    pub from: String,
-    pub to: String,
-    pub data: Option<Rc<Data>>,
-}
-
 pub struct Node {
     pub parent: Option<usize>,
     pub width: [usize; 3],
@@ -86,7 +78,6 @@ pub struct Indexed {
 pub struct Dump {
     pub pieces: Vec<Piece>,
     pub batches: Vec<Batch>,
-    pub marks: Vec<Held>,
     pub root: usize,
     pub nodes: Vec<Node>,
     pub index: Vec<Indexed>,
@@ -96,7 +87,6 @@ pub struct Dump {
 pub struct Buffer {
     pub id: BufferId,
     fragments: Fragments,
-    pub(crate) marks: Marks,
     log: Log,
     undo: Undo,
 }
@@ -111,13 +101,7 @@ pub fn is_batch(splices: &[Splice]) -> bool {
 
 impl Buffer {
     pub fn new() -> Self {
-        Buffer {
-            id: BufferId::next(),
-            fragments: Fragments::new(),
-            marks: Marks::default(),
-            log: Log::new(),
-            undo: Undo::default(),
-        }
+        Buffer { id: BufferId::next(), fragments: Fragments::new(), log: Log::new(), undo: Undo::default() }
     }
 
     pub fn from_utf8(bytes: &[u8]) -> anyhow::Result<Self> {
@@ -231,7 +215,6 @@ impl Buffer {
     pub fn dump(&self) -> Dump {
         let mut pieces = Vec::new();
         let mut batches = Vec::new();
-        let mut marks = Vec::new();
 
         for piece in self.fragments.pieces() {
             pieces.push(Piece {
@@ -266,10 +249,6 @@ impl Buffer {
             batches.push(Batch { version: v, op: self.op_text(v), cuts, undoes, out: self.undo.is_out(v) });
         }
 
-        for (from, to, data) in self.marks.anchors() {
-            marks.push(Held { from: self.anchor_text(from), to: self.anchor_text(to), data });
-        }
-
         let (root, shapes) = self.fragments.shape();
         let mut nodes = Vec::new();
         let mut index = Vec::new();
@@ -282,7 +261,7 @@ impl Buffer {
             index.push(Indexed { op: self.op_text(insert.0), part: insert.1, start, id });
         }
 
-        Dump { pieces, batches, marks, root, nodes, index, hidden: self.fragments.hidden() }
+        Dump { pieces, batches, root, nodes, index, hidden: self.fragments.hidden() }
     }
 
     fn said(&self, v: u64, i: usize, cut: &Cut) -> Said {
@@ -335,26 +314,6 @@ impl Buffer {
         let old = self.text().to_string();
 
         Ok(self.apply(&crate::diff::splices(&old, new)))
-    }
-
-    pub fn mark(&mut self, ns: &Namespace, specs: Vec<Spec>) -> Vec<MarkId> {
-        self.marks.mark(&self.fragments, ns, specs)
-    }
-
-    pub fn unmark(&mut self, ns: &Namespace, ids: &[MarkId]) -> Result<(), MarkId> {
-        self.marks.unmark(ns, ids)
-    }
-
-    pub fn marks(&self, ns: &Namespace, ids: &[MarkId]) -> Result<Vec<Read>, MarkId> {
-        self.marks.marks(&self.fragments, ns, ids)
-    }
-
-    pub fn clear(&mut self, ns: &Namespace) {
-        self.marks.clear(ns);
-    }
-
-    pub fn marks_in(&mut self, ns: &Namespace, from: usize, to: usize) -> Vec<Read> {
-        self.marks.marks_in(&self.fragments, ns, from, to)
     }
 
     fn encode(&self, versions: impl IntoIterator<Item = u64>) -> Vec<u8> {
