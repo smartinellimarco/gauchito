@@ -27,13 +27,13 @@ impl Undo {
         self.undos.push(version);
 
         while let Some(v) = pending.pop_last() {
-            let out = self.undoers[&v].iter().any(|undo| !self.out.contains(undo));
+            let gone = self.undoers[&v].iter().any(|undo| !self.out.contains(undo));
 
-            if out == self.out.contains(&v) {
+            if gone == self.out.contains(&v) {
                 continue;
             }
 
-            if out {
+            if gone {
                 self.out.insert(v);
             } else {
                 self.out.remove(&v);

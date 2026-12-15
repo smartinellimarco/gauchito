@@ -404,8 +404,8 @@ impl LuaUserData for LuaBuffer {
             let mut buf = this.0.borrow_mut();
 
             for splice in &batch {
-                LuaBuffer::boundary(&buf, splice.p())?;
-                LuaBuffer::boundary(&buf, splice.q())?;
+                LuaBuffer::boundary(&buf, splice.from())?;
+                LuaBuffer::boundary(&buf, splice.to())?;
             }
 
             if !is_batch(&batch) {

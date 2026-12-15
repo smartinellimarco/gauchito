@@ -1,27 +1,32 @@
-pub mod buffer;
-pub mod diff;
-pub mod disk;
-mod fragments;
-pub mod fuzzy;
-pub mod grapheme;
-pub mod lines;
-mod log;
-pub mod marks;
-mod names;
-mod ops;
-pub mod paths;
-pub mod search;
-pub mod selection;
 mod seq;
-pub mod splice;
 mod stab;
-pub mod style;
-mod undo;
 mod vector;
 mod wire;
 
+mod fragments;
+mod names;
+pub mod splice;
+
+pub mod buffer;
+mod log;
+mod ops;
+mod undo;
+
+pub mod marks;
+pub mod selection;
+
+pub mod diff;
+pub mod grapheme;
+pub mod lines;
+pub mod search;
+pub mod style;
+
+pub mod disk;
+pub mod fuzzy;
+pub mod paths;
+
 pub use buffer::{Buffer, BufferId, Refused, is_batch, text_from_utf8};
-pub use selection::{Selection, Span};
+pub use selection::{Range, Selection};
 pub use splice::{Edit, Gravity, Splice};
 pub use style::Indent;
 

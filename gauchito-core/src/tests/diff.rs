@@ -40,5 +40,5 @@ fn an_unchanged_text_needs_no_splices() {
 fn a_change_inside_a_line_touches_only_the_chars_that_changed() {
     let s = splices("hello world\n", "hello there\n");
 
-    assert!(s.iter().all(|s| s.p() >= "hello ".len()), "{s:?}");
+    assert!(s.iter().all(|s| s.from() >= "hello ".len()), "{s:?}");
 }

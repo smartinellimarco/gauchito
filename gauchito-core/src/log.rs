@@ -9,7 +9,7 @@ pub(crate) type Did = names::Did<u64>;
 
 struct Record {
     id: OpId,
-    seq: u64,
+    nth: u64,
     did: Did,
 }
 
@@ -47,7 +47,7 @@ impl Log {
         let mut versions = Vec::new();
 
         for v in self.since(0) {
-            if self.seq(v) >= theirs.count(self.id(v).replica) {
+            if self.nth(v) >= theirs.count(self.id(v).replica) {
                 versions.push(v);
             }
         }
@@ -64,7 +64,7 @@ impl Log {
 
     pub(crate) fn admit(&mut self, id: OpId, did: Did) -> u64 {
         self.clock = self.clock.max(id.lamport);
-        self.records.push(Record { id, seq: self.seen.count(id.replica), did });
+        self.records.push(Record { id, nth: self.seen.count(id.replica), did });
         self.seen.add(id.replica);
         self.known.insert(id, self.version());
 
@@ -75,8 +75,8 @@ impl Log {
         self.record(v).id
     }
 
-    pub(crate) fn seq(&self, v: u64) -> u64 {
-        self.record(v).seq
+    pub(crate) fn nth(&self, v: u64) -> u64 {
+        self.record(v).nth
     }
 
     pub(crate) fn did(&self, v: u64) -> &Did {

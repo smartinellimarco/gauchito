@@ -12,7 +12,7 @@ pub(crate) type Insert = names::Insert<u64>;
 pub(crate) type Byte = names::Byte<u64>;
 pub(crate) type Run = names::Run<u64>;
 pub(crate) type Cut = names::Cut<u64>;
-pub(crate) type Anchor = names::Anchor<u64>;
+pub(crate) type Pin = names::Pin<u64>;
 
 struct Fragment {
     insert: Insert,
@@ -99,10 +99,10 @@ impl Fragments {
     // are the same bytes in every replica.
     pub(crate) fn name(&self, splice: &Splice) -> Cut {
         let mut removed = Vec::new();
-        let mut left = splice.q() - splice.p();
+        let mut left = splice.to() - splice.from();
         let mut at = match left {
             0 => None,
-            _ => self.at(splice.p()),
+            _ => self.at(splice.from()),
         };
 
         while left > 0 {
@@ -123,7 +123,7 @@ impl Fragments {
             return Cut { after: None, removed };
         }
 
-        Cut { after: self.origin(splice.q()), removed }
+        Cut { after: self.origin(splice.to()), removed }
     }
 
     // The second phase, the same for an op made here and one that came from another replica.
@@ -137,19 +137,83 @@ impl Fragments {
         }
     }
 
-    // A char boundary as `str::is_char_boundary` has it: the end of the text, or a byte that does
-    // not continue a char. A continuation byte is 10xxxxxx: https://www.rfc-editor.org/rfc/rfc3629#section-3
-    pub(crate) fn is_boundary(&self, insert: Insert, at: usize) -> bool {
-        let len = self.len_of(insert);
+    pub(crate) fn refresh(&mut self, runs: &[Run], out: &HashSet<u64>) -> Vec<Edit> {
+        let mut ids = Vec::new();
 
-        if at >= len {
-            return at == len;
+        for run in runs {
+            let (insert, at) = (run.from.insert, run.from.at);
+
+            for (_, &id) in self.by_char.range((insert, at)..(insert, at + run.len)) {
+                ids.push(id);
+            }
         }
 
-        let id = self.holder(Byte { insert, at }).expect("a named byte is in a fragment");
-        let byte = self.bytes(id).byte(at - self.seq.get(id).start);
+        ids.sort_by_cached_key(|&id| {
+            let before = self.seq.offset(id);
 
-        byte & 0xc0 != 0x80
+            before.visible + before.hidden
+        });
+        ids.dedup();
+
+        let mut edits: Vec<Edit> = Vec::new();
+        let mut shown = String::new();
+
+        // The slow part: every fragment that hides or shows is one edit of the hidden rope. The
+        // shown rope is edited once for each run of fragments that touch, when the run ends: until
+        // then the bytes the run still has to hide sit right after the ones it already took.
+        for id in ids {
+            let f = self.seq.get(id);
+            let (visible, len, shows) = (f.visible, f.len, shown_at(f, u64::MAX, out));
+
+            if visible == shows {
+                continue;
+            }
+
+            let at = self.seq.offset(id);
+
+            if edits.last().is_none_or(|edit| edit.new_to != at.visible) {
+                self.settle(edits.last(), &shown);
+                shown.clear();
+                edits.push(Edit { from: at.visible, removed: String::new(), new_to: at.visible });
+            }
+
+            let edit = edits.last_mut().expect("just pushed or touching");
+
+            if visible {
+                let taken = edit.removed.len();
+                let old = edit.from + taken;
+
+                edit.removed.extend(self.visible.slice(old..old + len).chunks());
+                self.hide(id, at.hidden, &edit.removed[taken..]);
+            } else {
+                self.show(id, at.hidden, &mut shown);
+                edit.new_to += len;
+            }
+        }
+
+        self.settle(edits.last(), &shown);
+
+        edits
+    }
+
+    pub(crate) fn pin(&self, pos: usize, gravity: Gravity) -> Pin {
+        self.hold(pos, gravity, |at| self.at(at))
+    }
+
+    pub(crate) fn map(&self, pos: usize, v: u64, gravity: Gravity, out: &HashSet<u64>) -> usize {
+        let pin = self.hold(pos, gravity, |at| self.find_then(at, |f| shown_at(f, v, out)));
+
+        self.place(pin)
+    }
+
+    pub(crate) fn order(&self, pin: Pin) -> (usize, bool) {
+        let before = self.before(pin);
+
+        (before.visible + before.hidden, pin.gravity() == Gravity::Right)
+    }
+
+    pub(crate) fn place(&self, pin: Pin) -> usize {
+        self.before(pin).visible
     }
 
     pub(crate) fn len_of(&self, insert: Insert) -> usize {
@@ -169,44 +233,19 @@ impl Fragments {
         out
     }
 
-    pub(crate) fn anchor(&self, pos: usize, gravity: Gravity) -> Anchor {
-        self.hold(pos, gravity, |at| self.at(at))
-    }
+    // A char boundary as `str::is_char_boundary` has it: the end of the text, or a byte that does
+    // not continue a char. A continuation byte is 10xxxxxx: https://www.rfc-editor.org/rfc/rfc3629#section-3
+    pub(crate) fn is_boundary(&self, insert: Insert, at: usize) -> bool {
+        let len = self.len_of(insert);
 
-    pub(crate) fn map(&self, pos: usize, v: u64, gravity: Gravity, out: &HashSet<u64>) -> usize {
-        let anchor = self.hold(pos, gravity, |at| self.find_then(at, |f| shown_at(f, v, out)));
-
-        self.place(anchor)
-    }
-
-    pub(crate) fn key(&self, anchor: Anchor) -> (usize, bool) {
-        let before = self.before(anchor);
-
-        (before.visible + before.hidden, anchor.gravity() == Gravity::Right)
-    }
-
-    pub(crate) fn place(&self, anchor: Anchor) -> usize {
-        self.before(anchor).visible
-    }
-
-    fn before(&self, anchor: Anchor) -> Bytes {
-        let (c, past) = match anchor {
-            Anchor::Start => return Bytes::default(),
-            Anchor::End => return self.seq.width(),
-            Anchor::After(c) => (c, 1),
-            Anchor::Before(c) => (c, 0),
-        };
-        let id = self.holder(c).expect("a named byte is in a fragment");
-        let f = self.seq.get(id);
-        let mut before = self.seq.offset(id);
-
-        if f.visible {
-            before.visible += c.at - f.start + past;
-        } else {
-            before.hidden += c.at - f.start + past;
+        if at >= len {
+            return at == len;
         }
 
-        before
+        let id = self.holder(Byte { insert, at }).expect("a named byte is in a fragment");
+        let byte = self.bytes(id).byte(at - self.seq.get(id).start);
+
+        byte & 0xc0 != 0x80
     }
 
     fn at(&self, pos: usize) -> Option<(ItemId, usize)> {
@@ -217,12 +256,6 @@ impl Fragments {
         let f = self.seq.get(id);
 
         Byte { insert: f.insert, at: f.start + k }
-    }
-
-    fn holder(&self, c: Byte) -> Option<ItemId> {
-        let (_, &id) = self.by_char.range(..=(c.insert, c.at)).next_back()?;
-
-        self.seq.get(id).holds(c).then_some(id)
     }
 
     fn origin(&self, pos: usize) -> Option<Byte> {
@@ -327,87 +360,10 @@ impl Fragments {
         right
     }
 
-    fn bytes(&self, id: ItemId) -> RopeSlice<'_> {
-        let f = self.seq.get(id);
-        let at = self.seq.offset(id);
+    fn holder(&self, c: Byte) -> Option<ItemId> {
+        let (_, &id) = self.by_char.range(..=(c.insert, c.at)).next_back()?;
 
-        if f.visible {
-            return self.visible.slice(at.visible..at.visible + f.len);
-        }
-
-        self.hidden.slice(at.hidden..at.hidden + f.len)
-    }
-
-    fn hide(&mut self, id: ItemId, at: usize, text: &str) {
-        self.hidden.insert(at, text);
-        self.seq.update(id, |f| f.visible = false);
-    }
-
-    fn show(&mut self, id: ItemId, at: usize, shown: &mut String) {
-        let len = self.seq.get(id).len;
-
-        shown.extend(self.hidden.slice(at..at + len).chunks());
-        self.hidden.remove(at..at + len);
-        self.seq.update(id, |f| f.visible = true);
-    }
-
-    pub(crate) fn refresh(&mut self, runs: &[Run], out: &HashSet<u64>) -> Vec<Edit> {
-        let mut ids = Vec::new();
-
-        for run in runs {
-            let (insert, at) = (run.from.insert, run.from.at);
-
-            for (_, &id) in self.by_char.range((insert, at)..(insert, at + run.len)) {
-                ids.push(id);
-            }
-        }
-
-        ids.sort_by_cached_key(|&id| {
-            let before = self.seq.offset(id);
-
-            before.visible + before.hidden
-        });
-        ids.dedup();
-
-        let mut edits: Vec<Edit> = Vec::new();
-        let mut shown = String::new();
-
-        // The slow part: every fragment that hides or shows is one edit of the hidden rope. The
-        // shown rope is edited once for each run of fragments that touch, when the run ends: until
-        // then the bytes the run still has to hide sit right after the ones it already took.
-        for id in ids {
-            let f = self.seq.get(id);
-            let (visible, len, shows) = (f.visible, f.len, shown_at(f, u64::MAX, out));
-
-            if visible == shows {
-                continue;
-            }
-
-            let at = self.seq.offset(id);
-
-            if edits.last().is_none_or(|edit| edit.new_to != at.visible) {
-                self.settle(edits.last(), &shown);
-                shown.clear();
-                edits.push(Edit { from: at.visible, removed: String::new(), new_to: at.visible });
-            }
-
-            let edit = edits.last_mut().expect("just pushed or touching");
-
-            if visible {
-                let taken = edit.removed.len();
-                let old = edit.from + taken;
-
-                edit.removed.extend(self.visible.slice(old..old + len).chunks());
-                self.hide(id, at.hidden, &edit.removed[taken..]);
-            } else {
-                self.show(id, at.hidden, &mut shown);
-                edit.new_to += len;
-            }
-        }
-
-        self.settle(edits.last(), &shown);
-
-        edits
+        self.seq.get(id).holds(c).then_some(id)
     }
 
     fn settle(&mut self, edit: Option<&Edit>, shown: &str) {
@@ -423,24 +379,37 @@ impl Fragments {
         }
     }
 
+    fn hide(&mut self, id: ItemId, at: usize, text: &str) {
+        self.hidden.insert(at, text);
+        self.seq.update(id, |f| f.visible = false);
+    }
+
+    fn show(&mut self, id: ItemId, at: usize, shown: &mut String) {
+        let len = self.seq.get(id).len;
+
+        shown.extend(self.hidden.slice(at..at + len).chunks());
+        self.hidden.remove(at..at + len);
+        self.seq.update(id, |f| f.visible = true);
+    }
+
     // Where a position holds on: a right one to the byte at it, a left one to the byte before it,
     // and the two ends of the text to nothing. `find` says which fragment has a byte of the text,
     // as it is now or as it was at some version.
-    fn hold(&self, pos: usize, gravity: Gravity, find: impl Fn(usize) -> Option<(ItemId, usize)>) -> Anchor {
+    fn hold(&self, pos: usize, gravity: Gravity, find: impl Fn(usize) -> Option<(ItemId, usize)>) -> Pin {
         if gravity == Gravity::Right {
             return match find(pos) {
-                Some((id, k)) => Anchor::Before(self.byte(id, k)),
-                None => Anchor::End,
+                Some((id, k)) => Pin::Before(self.byte(id, k)),
+                None => Pin::End,
             };
         }
 
         if pos == 0 {
-            return Anchor::Start;
+            return Pin::Start;
         }
 
         match find(pos - 1) {
-            Some((id, k)) => Anchor::After(self.byte(id, k)),
-            None => Anchor::End,
+            Some((id, k)) => Pin::After(self.byte(id, k)),
+            None => Pin::End,
         }
     }
 
@@ -464,6 +433,37 @@ impl Fragments {
         }
 
         None
+    }
+
+    fn before(&self, pin: Pin) -> Bytes {
+        let (c, past) = match pin {
+            Pin::Start => return Bytes::default(),
+            Pin::End => return self.seq.width(),
+            Pin::After(c) => (c, 1),
+            Pin::Before(c) => (c, 0),
+        };
+        let id = self.holder(c).expect("a named byte is in a fragment");
+        let f = self.seq.get(id);
+        let mut before = self.seq.offset(id);
+
+        if f.visible {
+            before.visible += c.at - f.start + past;
+        } else {
+            before.hidden += c.at - f.start + past;
+        }
+
+        before
+    }
+
+    fn bytes(&self, id: ItemId) -> RopeSlice<'_> {
+        let f = self.seq.get(id);
+        let at = self.seq.offset(id);
+
+        if f.visible {
+            return self.visible.slice(at.visible..at.visible + f.len);
+        }
+
+        self.hidden.slice(at.hidden..at.hidden + f.len)
     }
 }
 

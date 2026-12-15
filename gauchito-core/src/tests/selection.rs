@@ -1,22 +1,22 @@
 use ropey::Rope;
 
 use crate::buffer::Buffer;
-use crate::selection::{Selection, Span};
+use crate::selection::{Range, Selection};
 use crate::splice::{Gravity, Splice};
 
 const LEFT: (Gravity, Gravity) = (Gravity::Left, Gravity::Left);
 const RIGHT: (Gravity, Gravity) = (Gravity::Right, Gravity::Right);
 
-fn span(anchor: usize, head: usize) -> Span {
-    Span { anchor, head, gravity: LEFT }
+fn span(anchor: usize, head: usize) -> Range {
+    Range { anchor, head, gravity: LEFT }
 }
 
 fn buffer(text: &str) -> Buffer {
     Buffer::from_rope(Rope::from_str(text))
 }
 
-fn read(sel: &Selection, buf: &Buffer) -> (Vec<Span>, usize) {
-    sel.spans(buf)
+fn read(sel: &Selection, buf: &Buffer) -> (Vec<Range>, usize) {
+    sel.ranges(buf)
 }
 
 #[test]
@@ -121,14 +121,14 @@ fn an_end_with_right_gravity_goes_after_text_typed_at_it() {
     let mut sel = Selection::new(&buf, 0);
     let grows = (Gravity::Left, Gravity::Right);
 
-    sel.set(&buf, &[Span { anchor: 2, head: 2, gravity: RIGHT }, Span { anchor: 5, head: 7, gravity: grows }], 0);
+    sel.set(&buf, &[Range { anchor: 2, head: 2, gravity: RIGHT }, Range { anchor: 5, head: 7, gravity: grows }], 0);
 
     buf.apply(&[Splice::new(2, 2, "X".into()), Splice::new(5, 5, "Y".into()), Splice::new(7, 7, "Z".into())]);
 
     assert_eq!(buf.text().to_string(), "hoXla YmuZndo");
     assert_eq!(
         read(&sel, &buf).0,
-        vec![Span { anchor: 3, head: 3, gravity: RIGHT }, Span { anchor: 6, head: 10, gravity: grows }]
+        vec![Range { anchor: 3, head: 3, gravity: RIGHT }, Range { anchor: 6, head: 10, gravity: grows }]
     );
 }
 
@@ -138,9 +138,9 @@ fn ranges_that_merge_keep_at_each_end_the_gravity_it_had() {
     let mut sel = Selection::new(&buf, 0);
     let grows = (Gravity::Left, Gravity::Right);
 
-    sel.set(&buf, &[Span { anchor: 1, head: 4, gravity: RIGHT }, Span { anchor: 3, head: 8, gravity: grows }], 0);
+    sel.set(&buf, &[Range { anchor: 1, head: 4, gravity: RIGHT }, Range { anchor: 3, head: 8, gravity: grows }], 0);
 
-    assert_eq!(read(&sel, &buf).0, vec![Span { anchor: 1, head: 8, gravity: (Gravity::Right, Gravity::Right) }]);
+    assert_eq!(read(&sel, &buf).0, vec![Range { anchor: 1, head: 8, gravity: (Gravity::Right, Gravity::Right) }]);
 }
 
 #[test]

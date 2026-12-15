@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 
 use crate::buffer::Buffer;
-use crate::fragments::Anchor;
+use crate::fragments::Pin;
 use crate::splice::Gravity;
 use crate::stab::Stab;
 
@@ -15,7 +15,7 @@ impl Namespace {
         Self::default()
     }
 
-    fn key(&self) -> usize {
+    fn address(&self) -> usize {
         Rc::as_ptr(&self.0) as usize
     }
 }
@@ -38,8 +38,8 @@ pub struct Read<D> {
 }
 
 struct Mark<D> {
-    from: Anchor,
-    to: Anchor,
+    from: Pin,
+    to: Pin,
     data: Option<Rc<D>>,
 }
 
@@ -49,9 +49,9 @@ struct Lane<D> {
     stab: Option<Stab<MarkId>>,
 }
 
-// The marks of one buffer: ranges that hold on to its text, each two anchors and whatever data its
+// The marks of one buffer: ranges that hold on to its text, each two pins and whatever data its
 // owner keeps on it. They sit beside the buffer and read it, and no edit, undo or merge runs any
-// code here: an anchor is turned into a position when it is read.
+// code here: a pin is turned into a position when it is read.
 //
 // It is a weak table keyed by the address of a namespace. The Weak a lane keeps says when its
 // namespace died, and holds the allocation meanwhile, so a new namespace cannot be given a dead
@@ -71,17 +71,17 @@ impl<D> Marks<D> {
     pub fn mark(&mut self, buf: &Buffer, ns: &Namespace, specs: Vec<Spec<D>>) -> Vec<MarkId> {
         self.lanes.retain(|_, lane| lane.ns.strong_count() > 0);
 
-        let text = buf.fragments();
+        let fragments = buf.fragments();
         let weak = Rc::downgrade(&ns.0);
-        let lane = self.lanes.entry(ns.key()).or_insert(Lane { ns: weak, marks: HashMap::new(), stab: None });
+        let lane = self.lanes.entry(ns.address()).or_insert(Lane { ns: weak, marks: HashMap::new(), stab: None });
         let mut made = Vec::new();
 
         for spec in specs {
             assert!(spec.from <= spec.to, "a mark ends at or after its start");
 
             let id = MarkId(self.next);
-            let to = text.anchor(spec.to, spec.gravity.1);
-            let from = min_by_key(text.anchor(spec.from, spec.gravity.0), to, |&end| text.key(end));
+            let to = fragments.pin(spec.to, spec.gravity.1);
+            let from = min_by_key(fragments.pin(spec.from, spec.gravity.0), to, |&end| fragments.order(end));
 
             self.next += 1;
             lane.marks.insert(id, Mark { from, to, data: spec.data.map(Rc::new) });
@@ -96,7 +96,7 @@ impl<D> Marks<D> {
     pub fn unmark(&mut self, ns: &Namespace, ids: &[MarkId]) -> Result<(), MarkId> {
         self.lookup(ns, ids)?;
 
-        let Some(lane) = self.lanes.get_mut(&ns.key()) else { return Ok(()) };
+        let Some(lane) = self.lanes.get_mut(&ns.address()) else { return Ok(()) };
 
         for id in ids {
             lane.marks.remove(id);
@@ -118,24 +118,24 @@ impl<D> Marks<D> {
     }
 
     pub fn clear(&mut self, ns: &Namespace) {
-        self.lanes.remove(&ns.key());
+        self.lanes.remove(&ns.address());
     }
 
     pub fn marks_in(&mut self, buf: &Buffer, ns: &Namespace, from: usize, to: usize) -> Vec<Read<D>> {
         assert!(from <= to, "a window ends at or after its start");
 
-        let Some(lane) = self.lanes.get_mut(&ns.key()) else { return Vec::new() };
-        let text = buf.fragments();
+        let Some(lane) = self.lanes.get_mut(&ns.address()) else { return Vec::new() };
+        let fragments = buf.fragments();
         let marks = &lane.marks;
         // The slow part: the index is built whole, a sort of every mark of the namespace, the first
         // time a window is asked after a mark was made or removed. An edit never throws it away.
         let stab = lane.stab.get_or_insert_with(|| {
             let ids: Vec<MarkId> = marks.keys().copied().collect();
 
-            Stab::new(ids, |id| text.key(marks[&id].from), |id| text.key(marks[&id].to))
+            Stab::new(ids, |id| fragments.order(marks[&id].from), |id| fragments.order(marks[&id].to))
         });
-        let start = |id| text.place(marks[&id].from);
-        let end = |id| text.place(marks[&id].to);
+        let start = |id| fragments.place(marks[&id].from);
+        let end = |id| fragments.place(marks[&id].to);
         let ids = stab.find(|id| start(id) < from, |id| start(id) <= to, |id| end(id) > from);
         let mut found = Vec::new();
 
@@ -149,7 +149,7 @@ impl<D> Marks<D> {
     }
 
     fn lookup(&self, ns: &Namespace, ids: &[MarkId]) -> Result<Vec<&Mark<D>>, MarkId> {
-        let lane = self.lanes.get(&ns.key());
+        let lane = self.lanes.get(&ns.address());
         let mut marks = Vec::new();
 
         for &id in ids {
@@ -161,9 +161,9 @@ impl<D> Marks<D> {
 }
 
 fn read<D>(buf: &Buffer, id: MarkId, mark: &Mark<D>) -> Read<D> {
-    let text = buf.fragments();
+    let fragments = buf.fragments();
 
-    Read { id, from: text.place(mark.from), to: text.place(mark.to), data: mark.data.clone() }
+    Read { id, from: fragments.place(mark.from), to: fragments.place(mark.to), data: mark.data.clone() }
 }
 
 #[cfg(test)]

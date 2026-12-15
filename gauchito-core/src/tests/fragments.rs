@@ -154,8 +154,10 @@ fn undoing_all_of_mine_keeps_every_insert_of_theirs() {
         for _ in 0..60 {
             if rng.next(2) == 0 {
                 let len = buf.text().len();
-                let batch: Vec<Splice> =
-                    batch(&mut rng, len, 'o').into_iter().map(|s| Splice::new(s.p(), s.p(), s.text().into())).collect();
+                let batch: Vec<Splice> = batch(&mut rng, len, 'o')
+                    .into_iter()
+                    .map(|s| Splice::new(s.from(), s.from(), s.text().into()))
+                    .collect();
 
                 typed += batch.iter().map(|s| s.text().len()).sum::<usize>();
                 buf.apply(&batch);

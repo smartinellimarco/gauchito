@@ -41,7 +41,7 @@ pub(crate) enum Did<O> {
 // Where a position holds on: to the byte before it, to the byte after it, or to an end of the
 // text, which has no byte on that side.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Anchor<O> {
+pub(crate) enum Pin<O> {
     Start,
     End,
     After(Byte<O>),
@@ -75,20 +75,20 @@ impl<O: Copy> Did<O> {
     }
 }
 
-impl<O: Copy> Anchor<O> {
-    pub(crate) fn map<P>(self, name: impl Fn(O) -> P) -> Anchor<P> {
+impl<O: Copy> Pin<O> {
+    pub(crate) fn map<P>(self, name: impl Fn(O) -> P) -> Pin<P> {
         match self {
-            Anchor::Start => Anchor::Start,
-            Anchor::End => Anchor::End,
-            Anchor::After(byte) => Anchor::After(byte.map(name)),
-            Anchor::Before(byte) => Anchor::Before(byte.map(name)),
+            Pin::Start => Pin::Start,
+            Pin::End => Pin::End,
+            Pin::After(byte) => Pin::After(byte.map(name)),
+            Pin::Before(byte) => Pin::Before(byte.map(name)),
         }
     }
 
     pub(crate) fn gravity(self) -> Gravity {
         match self {
-            Anchor::Start | Anchor::After(_) => Gravity::Left,
-            Anchor::End | Anchor::Before(_) => Gravity::Right,
+            Pin::Start | Pin::After(_) => Gravity::Left,
+            Pin::End | Pin::Before(_) => Gravity::Right,
         }
     }
 }

@@ -4,7 +4,7 @@ use ropey::Rope;
 
 use crate::buffer::Buffer;
 use crate::marks::{Marks, Namespace, Spec};
-use crate::selection::{Selection, Span};
+use crate::selection::{Range, Selection};
 use crate::splice::{Gravity, Splice};
 
 fn file(lines: usize) -> Buffer {
@@ -97,12 +97,12 @@ fn a_thousand_cursors_type_together() {
     let mut buf = file(10_000);
     let mut sel = Selection::new(&buf, 0);
     let gravity = (Gravity::Left, Gravity::Left);
-    let spans: Vec<Span> = (0..1_000).map(|i| Span { anchor: i * 250, head: i * 250, gravity }).collect();
+    let spans: Vec<Range> = (0..1_000).map(|i| Range { anchor: i * 250, head: i * 250, gravity }).collect();
 
     sel.set(&buf, &spans, 0);
 
     let took = each(100, |_| {
-        let (spans, _) = sel.spans(&buf);
+        let (spans, _) = sel.ranges(&buf);
         let batch: Vec<Splice> = spans.iter().map(|s| Splice::new(s.head, s.head, "x".into())).collect();
 
         buf.apply(&batch);

@@ -15,14 +15,14 @@ pub(crate) struct OpId {
 pub(crate) type Byte = names::Byte<OpId>;
 pub(crate) type Cut = names::Cut<OpId>;
 pub(crate) type Did = names::Did<OpId>;
-pub(crate) type Anchor = names::Anchor<OpId>;
+pub(crate) type Pin = names::Pin<OpId>;
 
 // An op as it travels: who made it and where it falls in their own count, what it did, and the text
 // of each of its cuts, in their order.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Op {
     pub(crate) id: OpId,
-    pub(crate) seq: u64,
+    pub(crate) nth: u64,
     pub(crate) did: Did,
     pub(crate) texts: Vec<String>,
 }
@@ -45,7 +45,7 @@ pub(crate) fn encode(ops: &[Op]) -> Vec<u8> {
 
         put(&mut out, kind);
         put_id(&mut out, &op.id);
-        put(&mut out, op.seq);
+        put(&mut out, op.nth);
 
         match &op.did {
             Did::Edit(cuts) => put_all(&mut out, cuts.iter().zip(&op.texts), put_cut),
@@ -63,7 +63,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Option<Vec<Op>> {
     while !reader.is_empty() {
         let kind = reader.number()?;
         let id = read_id(&mut reader)?;
-        let seq = reader.number()?;
+        let nth = reader.number()?;
         let (did, texts) = match kind {
             EDIT => {
                 let (cuts, texts) = reader.list(read_cut)?.into_iter().unzip();
@@ -74,7 +74,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Option<Vec<Op>> {
             _ => return None,
         };
 
-        ops.push(Op { id, seq, did, texts });
+        ops.push(Op { id, nth, did, texts });
     }
 
     Some(ops)
@@ -113,25 +113,25 @@ impl Byte {
     }
 }
 
-impl fmt::Display for Anchor {
+impl fmt::Display for Pin {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
-            Anchor::Start => write!(f, "start"),
-            Anchor::End => write!(f, "end"),
-            Anchor::After(byte) => write!(f, "after {byte}"),
-            Anchor::Before(byte) => write!(f, "before {byte}"),
+            Pin::Start => write!(f, "start"),
+            Pin::End => write!(f, "end"),
+            Pin::After(byte) => write!(f, "after {byte}"),
+            Pin::Before(byte) => write!(f, "before {byte}"),
         }
     }
 }
 
-impl Anchor {
-    pub(crate) fn parse(text: &str) -> Option<Anchor> {
+impl Pin {
+    pub(crate) fn parse(text: &str) -> Option<Pin> {
         let pin = match text.split_once(' ') {
-            Some(("after", byte)) => Anchor::After(Byte::parse(byte)?),
-            Some(("before", byte)) => Anchor::Before(Byte::parse(byte)?),
+            Some(("after", byte)) => Pin::After(Byte::parse(byte)?),
+            Some(("before", byte)) => Pin::Before(Byte::parse(byte)?),
             Some(_) => return None,
-            None if text == "start" => Anchor::Start,
-            None if text == "end" => Anchor::End,
+            None if text == "start" => Pin::Start,
+            None if text == "end" => Pin::End,
             None => return None,
         };
 

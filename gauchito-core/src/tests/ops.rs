@@ -1,4 +1,4 @@
-use super::{Anchor, Byte, Cut, Did, Op, OpId, decode, encode, replica};
+use super::{Byte, Cut, Did, Op, OpId, Pin, decode, encode, replica};
 use crate::names::{Insert, Run};
 
 fn byte(op: OpId, cut: usize, at: usize) -> Byte {
@@ -13,8 +13,8 @@ fn sample() -> Vec<Op> {
     let texts = vec!["año".to_string(), String::new()];
 
     vec![
-        Op { id: typed, seq: 300, did: Did::Edit(vec![cut, start]), texts },
-        Op { id: OpId { lamport: 4, replica: 7 }, seq: 1, did: Did::Undo(vec![typed]), texts: Vec::new() },
+        Op { id: typed, nth: 300, did: Did::Edit(vec![cut, start]), texts },
+        Op { id: OpId { lamport: 4, replica: 7 }, nth: 1, did: Did::Undo(vec![typed]), texts: Vec::new() },
     ]
 }
 
@@ -67,16 +67,16 @@ fn two_replicas_get_two_ids() {
 fn pins_read_back_from_their_text() {
     let name = byte(OpId { lamport: 3, replica: u64::MAX }, 1, 200);
 
-    for pin in [Anchor::Start, Anchor::End, Anchor::After(name), Anchor::Before(name)] {
-        assert_eq!(Anchor::parse(&pin.to_string()), Some(pin));
+    for pin in [Pin::Start, Pin::End, Pin::After(name), Pin::Before(name)] {
+        assert_eq!(Pin::parse(&pin.to_string()), Some(pin));
     }
 
-    assert_eq!(Anchor::After(name).to_string(), "after ffffffffffffffff:3:1:200");
+    assert_eq!(Pin::After(name).to_string(), "after ffffffffffffffff:3:1:200");
 
     for text in
         ["", "start ", "after", "after 1:2:3", "after 1:2:3:4:5", "after g:2:3:4", "over 1:2:3:4", "before 1:-2:3:4"]
     {
-        assert_eq!(Anchor::parse(text), None, "{text}");
+        assert_eq!(Pin::parse(text), None, "{text}");
     }
 }
 
@@ -89,6 +89,6 @@ fn a_name_is_text_only_as_its_value_prints_it() {
     }
 
     for text in ["after FF:2:3:4", "after 01:2:3:4", "after 1:2:03:4", "after 1:2:3:+4", "after  1:2:3:4", "Start"] {
-        assert_eq!(Anchor::parse(text), None, "{text}");
+        assert_eq!(Pin::parse(text), None, "{text}");
     }
 }

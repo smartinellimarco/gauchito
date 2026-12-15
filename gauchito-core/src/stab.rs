@@ -1,10 +1,10 @@
 // A static interval tree. The items sit sorted by where they start, under a tournament tree that
-// keeps, for each stretch of them, the one that ends last, so a search leaves out every stretch
+// keeps, for each stretch of them, the one that ends ends_last, so a search leaves out every stretch
 // that ends too soon (CLRS 14.3, https://en.wikipedia.org/wiki/Interval_tree#Augmented_tree).
 // It keeps the order and no keys: whoever asks says where an item starts and ends today.
 pub(crate) struct Stab<T> {
     items: Vec<T>,
-    last: Vec<Option<usize>>,
+    ends_last: Vec<Option<usize>>,
     size: usize,
 }
 
@@ -17,20 +17,20 @@ impl<T: Copy> Stab<T> {
         let items: Vec<T> = keyed.into_iter().map(|(_, item)| item).collect();
         let ends: Vec<K> = items.iter().map(|&item| end(item)).collect();
         let size = items.len().next_power_of_two();
-        let mut last = vec![None; 2 * size];
+        let mut ends_last = vec![None; 2 * size];
 
         for i in 0..items.len() {
-            last[size + i] = Some(i);
+            ends_last[size + i] = Some(i);
         }
 
         for node in (1..size).rev() {
-            last[node] = match (last[2 * node], last[2 * node + 1]) {
+            ends_last[node] = match (ends_last[2 * node], ends_last[2 * node + 1]) {
                 (Some(a), Some(b)) => Some(if ends[b] > ends[a] { b } else { a }),
                 (a, b) => a.or(b),
             };
         }
 
-        Stab { items, last, size }
+        Stab { items, ends_last, size }
     }
 
     pub(crate) fn find(
@@ -50,9 +50,9 @@ impl<T: Copy> Stab<T> {
     }
 
     fn walk(&self, node: usize, from: usize, to: usize, count: usize, reaches: &impl Fn(T) -> bool, out: &mut Vec<T>) {
-        let Some(last) = self.last[node] else { return };
+        let Some(ends_last) = self.ends_last[node] else { return };
 
-        if from >= count || !reaches(self.items[last]) {
+        if from >= count || !reaches(self.items[ends_last]) {
             return;
         }
 

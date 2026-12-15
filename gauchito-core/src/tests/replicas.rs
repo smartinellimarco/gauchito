@@ -206,8 +206,10 @@ fn an_undo_of_mine_after_a_merge_takes_out_only_mine() {
             }
 
             let len = replicas[1].buf.text().len();
-            let theirs: Vec<Splice> =
-                batch(&mut rng, len, 'o').into_iter().map(|s| Splice::new(s.p(), s.p(), s.text().into())).collect();
+            let theirs: Vec<Splice> = batch(&mut rng, len, 'o')
+                .into_iter()
+                .map(|s| Splice::new(s.from(), s.from(), s.text().into()))
+                .collect();
 
             typed += theirs.iter().map(|s| s.text().len()).sum::<usize>();
             replicas[1].buf.apply(&theirs);

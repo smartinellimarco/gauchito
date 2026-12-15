@@ -13,24 +13,24 @@ pub struct Edit {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Splice {
-    p: usize,
-    q: usize,
+    from: usize,
+    to: usize,
     text: String,
 }
 
 impl Splice {
-    pub fn new(p: usize, q: usize, text: String) -> Self {
-        assert!(p <= q, "Splice::new: p ({p}) must be <= q ({q})");
+    pub fn new(from: usize, to: usize, text: String) -> Self {
+        assert!(from <= to, "a splice ends at or after its start");
 
-        Self { p, q, text }
+        Self { from, to, text }
     }
 
-    pub fn p(&self) -> usize {
-        self.p
+    pub fn from(&self) -> usize {
+        self.from
     }
 
-    pub fn q(&self) -> usize {
-        self.q
+    pub fn to(&self) -> usize {
+        self.to
     }
 
     pub fn text(&self) -> &str {
@@ -38,7 +38,7 @@ impl Splice {
     }
 
     pub fn is_identity(&self) -> bool {
-        self.p == self.q && self.text.is_empty()
+        self.from == self.to && self.text.is_empty()
     }
 }
 

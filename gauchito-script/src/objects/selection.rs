@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 use mlua::prelude::*;
 
-use gauchito_core::{Gravity, Selection, Span};
+use gauchito_core::{Gravity, Range, Selection};
 
 use super::buffer::Marked;
 use super::{LuaBuffer, known};
@@ -14,13 +14,13 @@ pub(crate) struct LuaSelection {
 }
 
 impl LuaSelection {
-    fn spans(&self) -> (Vec<Span>, usize) {
+    fn spans(&self) -> (Vec<Range>, usize) {
         let buf = self.buf.borrow();
 
-        self.selection.borrow().spans(&buf)
+        self.selection.borrow().ranges(&buf)
     }
 
-    fn range_table(lua: &Lua, span: &Span) -> LuaResult<LuaTable> {
+    fn range_table(lua: &Lua, span: &Range) -> LuaResult<LuaTable> {
         let t = lua.create_table()?;
 
         t.set("anchor", span.anchor)?;
@@ -86,7 +86,7 @@ impl LuaUserData for LuaSelection {
                 let head: usize = range.get("head")?;
                 let gravity = LuaSelection::read_gravity(range.get("gravity")?)?;
 
-                spans.push(Span { anchor, head, gravity });
+                spans.push(Range { anchor, head, gravity });
             }
 
             let buf = this.buf.borrow();
