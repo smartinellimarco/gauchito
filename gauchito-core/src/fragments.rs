@@ -151,6 +151,14 @@ impl Fragments {
         self.hidden.byte(offset[1] + at - f.start)
     }
 
+    // A char boundary as `str::is_char_boundary` has it: the end of the text, or a byte that does
+    // not continue a char. A continuation byte is 10xxxxxx: https://www.rfc-editor.org/rfc/rfc3629#section-3
+    pub(crate) fn is_boundary(&self, insert: Insert, at: usize, text: &Rope) -> bool {
+        let len = self.len_of(insert);
+
+        at == len || (at < len && self.byte(insert, at, text) & 0xc0 != 0x80)
+    }
+
     pub(crate) fn pieces(&self, text: &Rope) -> Vec<Piece> {
         let mut pieces = Vec::new();
         let mut at = self.seq.first();

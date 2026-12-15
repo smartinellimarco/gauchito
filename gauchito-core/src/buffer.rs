@@ -369,7 +369,6 @@ impl Buffer {
             }
             Pin::Before(name) => {
                 self.boundary(name, 0, &nothing)?;
-                self.boundary(name, 1, &nothing)?;
 
                 Anchor::Before(self.char(name))
             }
@@ -531,30 +530,22 @@ impl Buffer {
     }
 
     fn boundary(&self, name: Name, past: usize, coming: &HashMap<OpId, &[ops::Cut]>) -> Result<(), Refused> {
-        let version = self.known.get(&name.op);
-        let cuts = coming.get(&name.op);
-        let whole = match (version, cuts) {
-            (Some(&v), _) => self.fragments.len_of((v, name.cut)),
-            (None, Some(cuts)) => cuts.get(name.cut).map_or(0, |cut| cut.text.len()),
+        let at = name.at.saturating_add(past);
+        let fits = match (self.known.get(&name.op), coming.get(&name.op)) {
+            (Some(&v), _) => {
+                let insert = (v, name.cut);
+
+                name.at < self.fragments.len_of(insert) && self.fragments.is_boundary(insert, at, &self.text)
+            }
+            (None, Some(cuts)) => {
+                let text = cuts.get(name.cut).map_or("", |cut| cut.text.as_str());
+
+                name.at < text.len() && text.is_char_boundary(at)
+            }
             (None, None) => return Err(Refused::OutOfOrder),
         };
-        let at = name.at.checked_add(past).ok_or(Refused::Malformed)?;
 
-        if at > whole || (past == 0 && at == whole) {
-            return Err(Refused::Malformed);
-        }
-
-        if at == whole {
-            return Ok(());
-        }
-
-        let byte = match (version, cuts) {
-            (Some(&v), _) => self.fragments.byte((v, name.cut), at, &self.text),
-            (None, Some(cuts)) => cuts[name.cut].text.as_bytes()[at],
-            (None, None) => unreachable!("an unknown op was refused above"),
-        };
-
-        if byte & 0xc0 == 0x80 {
+        if !fits {
             return Err(Refused::Malformed);
         }
 

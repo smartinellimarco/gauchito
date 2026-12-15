@@ -553,3 +553,15 @@ fn a_batch_has_the_same_name_in_every_replica() {
     assert_eq!(source.batch_of(&source.op_of(0).unwrap()), Ok(0));
     assert_eq!(Buffer::new().op_of(0), None);
 }
+
+#[test]
+fn a_pin_before_or_after_a_char_of_several_bytes_lands_on_it() {
+    let source = Buffer::from_rope("año €!".into());
+    let copy = copy_of(&source);
+
+    for at in [0, 1, 3, 4, 5, 8, 9] {
+        for gravity in [Gravity::Left, Gravity::Right] {
+            assert_eq!(copy.place(&source.pin(at, gravity)), Ok(at), "{at} {gravity:?}");
+        }
+    }
+}
