@@ -26,6 +26,15 @@ pub(crate) enum Anchor {
     Before(Char),
 }
 
+impl Anchor {
+    pub(crate) fn gravity(self) -> Gravity {
+        match self {
+            Anchor::Start | Anchor::After(_) => Gravity::Left,
+            Anchor::End | Anchor::Before(_) => Gravity::Right,
+        }
+    }
+}
+
 struct Fragment {
     insert: Insert,
     start: usize,
@@ -210,7 +219,7 @@ impl Fragments {
     pub(crate) fn key(&self, anchor: Anchor) -> (usize, bool) {
         let before = self.before(anchor);
 
-        (before[0] + before[1], matches!(anchor, Anchor::Before(_) | Anchor::End))
+        (before[0] + before[1], anchor.gravity() == Gravity::Right)
     }
 
     pub(crate) fn place(&self, anchor: Anchor) -> usize {

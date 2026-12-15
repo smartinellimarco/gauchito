@@ -24,6 +24,10 @@ struct Replica {
     at: u64,
 }
 
+fn place_of(buf: &Buffer, ns: &Namespace, pin: MarkId) -> usize {
+    buf.marks(ns, &[pin]).unwrap()[0].from
+}
+
 fn text(buf: &Buffer) -> String {
     buf.text().to_string()
 }
@@ -112,7 +116,7 @@ fn deliver(replicas: &mut [Replica], to: usize, from: usize) -> bool {
 }
 
 fn places(r: &Replica) -> Vec<usize> {
-    r.pins.iter().map(|&pin| r.buf.ends(&r.ns, pin).0).collect()
+    r.pins.iter().map(|&pin| place_of(&r.buf, &r.ns, pin)).collect()
 }
 
 #[test]

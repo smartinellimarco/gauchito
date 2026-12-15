@@ -164,12 +164,6 @@ impl Marks {
         all
     }
 
-    pub(crate) fn ends(&self, text: &Fragments, ns: &Namespace, id: MarkId) -> (usize, usize) {
-        let mark = &self.lanes[&ns.key()].marks[&id];
-
-        (text.place(mark.from), text.place(mark.to))
-    }
-
     fn lookup(&self, ns: &Namespace, ids: &[MarkId]) -> Result<Vec<&Mark>, MarkId> {
         let lane = self.lanes.get(&ns.key());
         let mut marks = Vec::new();

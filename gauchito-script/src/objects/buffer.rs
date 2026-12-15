@@ -89,7 +89,7 @@ impl LuaBuffer {
         Ok(t)
     }
 
-    fn gravity(name: &str, who: &str) -> LuaResult<Gravity> {
+    pub(crate) fn gravity(name: &str, who: &str) -> LuaResult<Gravity> {
         match name {
             "left" => Ok(Gravity::Left),
             "right" => Ok(Gravity::Right),

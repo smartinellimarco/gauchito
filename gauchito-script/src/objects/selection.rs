@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 use mlua::prelude::*;
 
-use gauchito_core::{Buffer, Selection, Span};
+use gauchito_core::{Buffer, Gravity, Selection, Span};
 
 use super::{LuaBuffer, known};
 
@@ -24,8 +24,27 @@ impl LuaSelection {
 
         t.set("anchor", span.anchor)?;
         t.set("head", span.head)?;
+        t.set("gravity", [LuaSelection::side(span.gravity.0), LuaSelection::side(span.gravity.1)])?;
 
         Ok(t)
+    }
+
+    fn side(gravity: Gravity) -> &'static str {
+        match gravity {
+            Gravity::Left => "left",
+            Gravity::Right => "right",
+        }
+    }
+
+    fn read_gravity(ends: Option<Vec<String>>) -> LuaResult<(Gravity, Gravity)> {
+        let Some(ends) = ends else {
+            return Ok((Gravity::Left, Gravity::Left));
+        };
+        let [anchor, head] = ends.as_slice() else {
+            return Err(LuaError::runtime("sel:set: gravity is the anchor's and the head's"));
+        };
+
+        Ok((LuaBuffer::gravity(anchor, "sel:set")?, LuaBuffer::gravity(head, "sel:set")?))
     }
 }
 
@@ -60,15 +79,16 @@ impl LuaUserData for LuaSelection {
             let mut spans = Vec::new();
 
             for range in &ranges {
-                known(range, "sel:set", &["anchor", "head"])?;
+                known(range, "sel:set", &["anchor", "head", "gravity"])?;
 
                 let anchor: usize = range.get("anchor")?;
                 let head: usize = range.get("head")?;
+                let gravity = LuaSelection::read_gravity(range.get("gravity")?)?;
 
-                spans.push(Span { anchor, head });
+                spans.push(Span { anchor, head, gravity });
             }
 
-            let mut buf = this.buf.borrow_mut();
+            let buf = this.buf.borrow();
 
             for span in &spans {
                 LuaBuffer::boundary(&buf, span.anchor)?;
@@ -86,9 +106,24 @@ impl LuaUserData for LuaSelection {
 
             let primary = primary - 1;
 
-            this.selection.borrow_mut().set(&mut buf, &spans, primary);
+            this.selection.borrow_mut().set(&buf, &spans, primary);
 
             Ok(())
+        });
+
+        methods.add_method("dump", |lua, this, ()| {
+            let buf = this.buf.borrow();
+            let mut ranges = Vec::new();
+
+            for (anchor, head) in this.selection.borrow().pins(&buf) {
+                let t = lua.create_table()?;
+
+                t.set("anchor", anchor)?;
+                t.set("head", head)?;
+                ranges.push(t);
+            }
+
+            Ok(ranges)
         });
     }
 }

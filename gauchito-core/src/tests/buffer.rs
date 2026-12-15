@@ -13,6 +13,10 @@ impl Buffer {
     }
 }
 
+fn place_of(buf: &Buffer, ns: &Namespace, pin: MarkId) -> usize {
+    buf.marks(ns, &[pin]).unwrap()[0].from
+}
+
 fn pin(buf: &mut Buffer, ns: &Namespace, at: usize, gravity: Gravity) -> MarkId {
     buf.mark(ns, vec![Spec { from: at, to: at, gravity: (gravity, gravity), data: None }])[0]
 }
@@ -26,7 +30,7 @@ fn apply_edits_the_text_moves_the_pins_and_the_version() {
     buf.apply(&[Splice::new(1, 1, "XY".into())]);
 
     assert_eq!(buf.text().to_string(), "hXYello");
-    assert_eq!(buf.ends(&ns, pin).0, 6);
+    assert_eq!(place_of(&buf, &ns, pin), 6);
     assert_eq!(buf.version(), 2);
 }
 
@@ -96,8 +100,8 @@ fn replace_moves_the_pins_with_the_edits_and_leaves_the_rest() {
     buf.replace(b"cero\nuno\ndos\ntres\n").unwrap();
 
     assert_eq!(buf.text().to_string(), "cero\nuno\ndos\ntres\n");
-    assert_eq!(buf.ends(&ns, on_uno).0, 6);
-    assert_eq!(buf.ends(&ns, on_tres).0, 13);
+    assert_eq!(place_of(&buf, &ns, on_uno), 6);
+    assert_eq!(place_of(&buf, &ns, on_tres), 13);
     assert_eq!(buf.version(), 2);
 }
 
@@ -171,7 +175,7 @@ fn a_position_on_a_removed_byte_sits_at_the_start_of_what_replaced_it() {
     buf.apply(&[Splice::new(0, 2, "X".into()), Splice::new(2, 4, "Y".into())]);
 
     assert_eq!(buf.text().to_string(), "XY");
-    assert_eq!((buf.ends(&ns, left).0, buf.ends(&ns, right).0), (1, 1));
+    assert_eq!((place_of(&buf, &ns, left), place_of(&buf, &ns, right)), (1, 1));
 }
 
 #[test]
@@ -184,7 +188,7 @@ fn a_position_on_a_removed_byte_stays_after_a_text_put_in_where_the_cut_starts()
     buf.apply(&[Splice::new(2, 2, "X".into()), Splice::new(2, 4, String::new())]);
 
     assert_eq!(buf.text().to_string(), "hoX");
-    assert_eq!((buf.ends(&ns, left).0, buf.ends(&ns, right).0), (3, 3));
+    assert_eq!((place_of(&buf, &ns, left), place_of(&buf, &ns, right)), (3, 3));
 }
 
 #[test]

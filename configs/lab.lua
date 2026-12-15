@@ -211,18 +211,18 @@ local function anchors_of(r, dump)
     local held = {}
     local sels = 0
 
+    for _, range in ipairs(r.sel:dump()) do
+        sels = sels + 1
+
+        local label = 'sel' .. (sels > 1 and sels or '')
+
+        table.insert(held, { kind = 'sel', label = label .. ' anchor', anchor = range.anchor, pos = r.buf:place(range.anchor) })
+        table.insert(held, { kind = 'sel', label = label .. ' head', anchor = range.head, pos = r.buf:place(range.head) })
+    end
+
     for _, m in ipairs(dump.marks) do
-        local label = m.data
-
-        if not label then
-            sels = sels + 1
-            label = 'sel' .. (sels > 1 and sels or '')
-        end
-
-        local kind = m.data and 'mark' or 'sel'
-
-        table.insert(held, { kind = kind, label = label .. ' from', anchor = m.from, pos = r.buf:place(m.from) })
-        table.insert(held, { kind = kind, label = label .. ' to', anchor = m.to, pos = r.buf:place(m.to) })
+        table.insert(held, { kind = 'mark', label = m.data .. ' from', anchor = m.from, pos = r.buf:place(m.from) })
+        table.insert(held, { kind = 'mark', label = m.data .. ' to', anchor = m.to, pos = r.buf:place(m.to) })
     end
 
     for _, p in ipairs(pins) do

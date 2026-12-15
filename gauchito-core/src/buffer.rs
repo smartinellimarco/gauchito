@@ -141,6 +141,10 @@ impl Buffer {
         self.fragments.text()
     }
 
+    pub(crate) fn fragments(&self) -> &Fragments {
+        &self.fragments
+    }
+
     pub fn version(&self) -> u64 {
         self.log.version()
     }
@@ -299,7 +303,7 @@ impl Buffer {
         ops::id_text(self.log.id(v))
     }
 
-    fn anchor_text(&self, anchor: Anchor) -> String {
+    pub(crate) fn anchor_text(&self, anchor: Anchor) -> String {
         let pin = match anchor {
             Anchor::Start => Pin::Start,
             Anchor::End => Pin::End,
@@ -351,10 +355,6 @@ impl Buffer {
 
     pub fn marks_in(&mut self, ns: &Namespace, from: usize, to: usize) -> Vec<Read> {
         self.marks.marks_in(&self.fragments, ns, from, to)
-    }
-
-    pub fn ends(&self, ns: &Namespace, id: MarkId) -> (usize, usize) {
-        self.marks.ends(&self.fragments, ns, id)
     }
 
     fn encode(&self, versions: impl IntoIterator<Item = u64>) -> Vec<u8> {

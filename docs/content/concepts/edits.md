@@ -123,11 +123,11 @@ Gravity comes from three places:
 
 | What | Where gravity comes from | Default |
 |---|---|---|
-| selection ranges | always `'left'` | text typed at a cursor leaves it before the new text |
+| selection ranges | `gravity = { anchor, head }` of each range in `sel:set` | `{ 'left', 'left' }`: text typed at a cursor leaves it before the new text |
 | marks | `gravity = { start, end }` when the mark is made | `{ 'right', 'left' }`: text typed at either edge stays out |
 | a stored number | the third argument of `buf:map(pos, v, gravity)` | none, it is required |
 
-So inserting at a cursor leaves every cursor at that spot before the inserted text. The config
+So inserting at a cursor leaves every `'left'` cursor at that spot before the inserted text. The config
 moves the one that typed with `sel:set`, to where its text ended, and another window's cursor at
 the same spot stays before it. See [Selections](@/concepts/selections.md),
 [Marks](@/concepts/marks.md) and [Stale results](@/concepts/background.md#stale-results).

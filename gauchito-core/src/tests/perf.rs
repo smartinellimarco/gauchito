@@ -92,10 +92,11 @@ fn a_merged_key_stays_cheap_with_a_long_history() {
 #[ignore]
 fn a_thousand_cursors_type_together() {
     let mut buf = file(10_000);
-    let mut sel = Selection::new(&mut buf, 0);
-    let spans: Vec<Span> = (0..1_000).map(|i| Span { anchor: i * 250, head: i * 250 }).collect();
+    let mut sel = Selection::new(&buf, 0);
+    let gravity = (Gravity::Left, Gravity::Left);
+    let spans: Vec<Span> = (0..1_000).map(|i| Span { anchor: i * 250, head: i * 250, gravity }).collect();
 
-    sel.set(&mut buf, &spans, 0);
+    sel.set(&buf, &spans, 0);
 
     let took = each(100, |_| {
         let (spans, _) = sel.spans(&buf);

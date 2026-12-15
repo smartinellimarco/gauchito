@@ -429,7 +429,7 @@
             ]
           }
         ],
-        "prose": "Applies `splices` as one batch. It is the only way the text changes. Every position in them\nspeaks about the text before the batch, so the order of the list doesn't matter and no splice\nneeds adjusting for the ones before it. Splices that overlap are an error.\n\nEvery position on the buffer holds on to a byte: a left one to the byte before it, a right one\nto the byte after it, and a cursor as a left one. Text put in exactly at a position goes after a\nleft one and before a right one, so a cursor stays before what was typed at it until [`sel:set`](../selections/#sel-set)\nmoves it. A position whose byte is deleted sits where that byte was, until an undo brings it\nback.\n\nThe version moves once, unless nothing changes: `splices` is empty, or no splice in it takes\nanything out or puts anything in. `undo` and `map` take versions.\n\nErrors: `buf:apply: the splices of a batch overlap`.\n\n```lua\nlocal head = sel.ranges[sel.primary].head\nlocal _, edits = buf:apply({ gauchito.splice(head, head, 'x') })\nsel:set({ { anchor = edits[1].new_to, head = edits[1].new_to } })\n```\n",
+        "prose": "Applies `splices` as one batch. It is the only way the text changes. Every position in them\nspeaks about the text before the batch, so the order of the list doesn't matter and no splice\nneeds adjusting for the ones before it. Splices that overlap are an error.\n\nEvery position on the buffer holds on to a byte: a left one to the byte before it, a right one\nto the byte after it, and an end of a selection range as a left one unless [`sel:set`](../selections/#sel-set) said\notherwise. Text put in exactly at a position goes after a left one and before a right one, so\nsuch a cursor stays before what was typed at it until [`sel:set`](../selections/#sel-set) moves it. A position whose byte\nis deleted sits where that byte was, until an undo brings it back.\n\nThe version moves once, unless nothing changes: `splices` is empty, or no splice in it takes\nanything out or puts anything in. `undo` and `map` take versions.\n\nErrors: `buf:apply: the splices of a batch overlap`.\n\n```lua\nlocal head = sel.ranges[sel.primary].head\nlocal _, edits = buf:apply({ gauchito.splice(head, head, 'x') })\nsel:set({ { anchor = edits[1].new_to, head = edits[1].new_to } })\n```\n",
         "returns": [
           {
             "desc": "nil when nothing changed",
@@ -910,7 +910,7 @@
         "kind": "function",
         "name": "buf:dump",
         "params": [],
-        "prose": "Answers what the buffer is made of, to look at: nothing here is needed to edit, and a config\nthat draws it shows why a position stays on its text.\n\n`fragments` are the runs of bytes the text was put in with, in the order of the text, the ones\ntaken out too: each with the `op` of the batch that put it in, which `part` of that batch it\nis, the bytes of that part it covers from `start` for `len`, whether it is `visible`, the ops of\nthe batches that deleted it in `deletes`, and its `text`. `batches` are the batches in the\norder this buffer took them: each with its `version`, its `op`, the ops it `undoes` when it is\nan undo, and whether it is `out`, taken out by an undo that stands. An edit also has its\n`cuts`, which is all its op says and what another buffer merges: for each, the pin of the byte\nits `text` went `after`, nil at the start of the text, and the runs it `removed`, each `from`\nthe pin of its first byte for `len` bytes. `marks` are both ends of\nevery mark, a selection's ranges among them, as the pins [`buf:pin`](../buffers/#buf-pin) would answer, with the\nmark's `data`.\n\n\nThe rest is how the fragments are kept. Each has an `id`, its slot in an array, which it never\nleaves. `nodes` are the tree that keeps them in the order of the text, from `root`: each with\nits `id`, its `parent`, whether it is a `leaf`, the ids it `holds`, fragments in a leaf and\nnodes otherwise, and the sums of what is under it, the `visible` bytes, the `hidden` ones and\nthe `count` of fragments. `index` is what finds a byte by its name: an entry for each\nfragment, sorted, with its `op`, its `part`, the first byte it covers in `start` and its `id`.\n`hidden` is the text of the fragments taken out, in the order of the text.\n\n```lua\nfor _, fragment in ipairs(buf:dump().fragments) do\n    print(fragment.op, fragment.visible, fragment.text)\nend\n```\n",
+        "prose": "Answers what the buffer is made of, to look at: nothing here is needed to edit, and a config\nthat draws it shows why a position stays on its text.\n\n`fragments` are the runs of bytes the text was put in with, in the order of the text, the ones\ntaken out too: each with the `op` of the batch that put it in, which `part` of that batch it\nis, the bytes of that part it covers from `start` for `len`, whether it is `visible`, the ops of\nthe batches that deleted it in `deletes`, and its `text`. `batches` are the batches in the\norder this buffer took them: each with its `version`, its `op`, the ops it `undoes` when it is\nan undo, and whether it is `out`, taken out by an undo that stands. An edit also has its\n`cuts`, which is all its op says and what another buffer merges: for each, the pin of the byte\nits `text` went `after`, nil at the start of the text, and the runs it `removed`, each `from`\nthe pin of its first byte for `len` bytes. `marks` are both ends of every mark, as the pins\n[`buf:pin`](../buffers/#buf-pin) would answer, with the mark's `data`. What a selection holds on to is in [`sel:dump`](../selections/#sel-dump).\n\nThe rest is how the fragments are kept. Each has an `id`, its slot in an array, which it never\nleaves. `nodes` are the tree that keeps them in the order of the text, from `root`: each with\nits `id`, its `parent`, whether it is a `leaf`, the ids it `holds`, fragments in a leaf and\nnodes otherwise, and the sums of what is under it, the `visible` bytes, the `hidden` ones and\nthe `count` of fragments. `index` is what finds a byte by its name: an entry for each\nfragment, sorted, with its `op`, its `part`, the first byte it covers in `start` and its `id`.\n`hidden` is the text of the fragments taken out, in the order of the text.\n\n```lua\nfor _, fragment in ipairs(buf:dump().fragments) do\n    print(fragment.op, fragment.visible, fragment.text)\nend\n```\n",
         "returns": [
           {
             "desc": "",
@@ -5226,7 +5226,7 @@
         "kind": "type",
         "name": "Selection",
         "params": [],
-        "prose": "The ranges of one window or user over one buffer. The ranges are live: every edit moves them, by\nthe rule in [`buf:apply`](../buffers/#buf-apply).\n\nReading `ranges` gives them as they are now, as plain numbers: whole graphemes, sorted, with\nranges that overlap merged into one, as Helix does. Two that only touch stay apart, and two that\nstart at the same place are one. A cursor inside a grapheme reads as the start of it, and a\nrange grows to cover every grapheme it touches.\n\n```lua\nlocal sel = gauchito.selection(buf)\nsel:set({ { anchor = 0, head = 0 }, { anchor = 6, head = 6 } })\nbuf:apply({ gauchito.splice(0, 0, 'x'), gauchito.splice(6, 6, 'x') })\n-- both cursors stay before their x: 0 and 7\nsel:set({ { anchor = 1, head = 1 }, { anchor = 8, head = 8 } })\n-- now after it: 1 and 8\n```\n",
+        "prose": "The ranges of one window or user over one buffer. The ranges are live: every edit moves them, by\nthe rule in [`buf:apply`](../buffers/#buf-apply).\n\nReading `ranges` gives them as they are now, as plain numbers: whole graphemes, sorted, with\nranges that overlap merged into one, as Helix does. Two that only touch stay apart, and two that\nstart at the same place are one. A merged range points backwards only when both did, and each\nof its ends keeps the gravity it had. A cursor inside a grapheme reads as the start of it, and\na range grows to cover every grapheme it touches.\n\n```lua\nlocal sel = gauchito.selection(buf)\nsel:set({ { anchor = 0, head = 0 }, { anchor = 6, head = 6 } })\nbuf:apply({ gauchito.splice(0, 0, 'x'), gauchito.splice(6, 6, 'x') })\n-- both cursors stay before their x: 0 and 7\nsel:set({ { anchor = 1, head = 1 }, { anchor = 8, head = 8 } })\n-- now after it: 1 and 8\n```\n",
         "returns": [],
         "type": null
       },
@@ -5249,13 +5249,22 @@
                 "text": "integer"
               }
             ]
+          },
+          {
+            "desc": "",
+            "name": "gravity?",
+            "type": [
+              {
+                "text": "('left'|'right')[]"
+              }
+            ]
           }
         ],
         "id": "range",
         "kind": "type",
         "name": "Range",
         "params": [],
-        "prose": "One range of a selection, in bytes. `anchor` is the end that stays and `head` the one that\nmoves, so a range can point backwards. With both equal it is a cursor.\n",
+        "prose": "One range of a selection, in bytes. `anchor` is the end that stays and `head` the one that\nmoves, so a range can point backwards. With both equal it is a cursor. `gravity` says where\neach end goes when text is put in exactly at it, the anchor's and then the head's: `'left'`\nbefore the text, `'right'` after it. [`sel:set`](../selections/#sel-set) takes it as `{ 'left', 'left' }` when left out,\nand `ranges` always answers it.\n",
         "returns": [],
         "type": null
       },
@@ -5291,8 +5300,28 @@
             ]
           }
         ],
-        "prose": "Replaces every range. The ranges are normalized like `ranges` reads them, and `primary` follows\nthe range that holds it.\n\nErrors: `sel:set: at least one range required`; `sel:set: primary N is not one of M ranges`.\n",
+        "prose": "Replaces every range. The ranges are normalized like `ranges` reads them, and `primary` follows\nthe range that holds it.\n\nErrors: `sel:set: at least one range required`; `sel:set: primary N is not one of M ranges`;\n`sel:set: gravity is 'left' or 'right', not '...'`; `sel:set: gravity is the anchor's and the\nhead's`.\n",
         "returns": [],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "sel-dump",
+        "kind": "function",
+        "name": "sel:dump",
+        "params": [],
+        "prose": "Answers what the ranges hold on to, to look at, as [`buf:dump`](../buffers/#buf-dump) does for a buffer: for each range\nas it was set, the pins of its `anchor` and of its `head`, which [`buf:place`](../buffers/#buf-place) turns back into\npositions. Nothing here is needed to edit.\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "",
+            "type": [
+              {
+                "text": "{ anchor: string, head: string }[]"
+              }
+            ]
+          }
+        ],
         "type": null
       }
     ]

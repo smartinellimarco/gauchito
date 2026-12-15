@@ -10,6 +10,9 @@ A **range** is a piece of text between two positions, `anchor` and `head`.
 - `head` is the end that moves: where the cursor is drawn, the one arrow keys move.
 - `anchor` is the end that stays put while you extend a selection.
 - When `anchor == head`, the range is empty: a plain cursor with nothing selected.
+- `gravity` says where each end goes when text is put in exactly at it: `{ 'left', 'right' }` is
+  the anchor's and the head's, `'left'` before the text and `'right'` after it. Left out, both
+  are `'left'`.
 
 ```text
 text       | h | o | l | a |   | m | u | n | d | o |
@@ -35,7 +38,7 @@ assert(r.anchor == 0 and r.head == 0)
 
 | Field or call | What |
 |---|---|
-| `sel.ranges` | the list of ranges, each `{ anchor, head }` |
+| `sel.ranges` | the list of ranges, each `{ anchor, head, gravity }` |
 | `sel.primary` | the index of the primary range in that list |
 | `sel:set(ranges, primary)` | replaces every range; `primary` is an index, 1 if left out |
 | `sel.buf` | the buffer the selection is on |
@@ -53,7 +56,8 @@ Reading `sel.ranges` gives a normalized list:
 
 - It is sorted by position.
 - Ranges that overlap are merged into one. Ranges that only touch, like 0 to 3 and 3 to 5, stay
-  apart.
+  apart. A merged range points backwards only when both did, and each of its ends keeps the
+  gravity it had.
 - Every range covers whole graphemes. An end that ended up inside one reads as the edge of that
   grapheme on the outside of the range, and an empty range as its start.
 - `sel.primary` still points at the same range, or at the one it was merged into.
@@ -74,9 +78,10 @@ time you read `sel.ranges`.
 ## Edits
 
 Every range follows the text through each edit, by the rule in
-[How positions move](@/concepts/edits.md#how-positions-move). Text typed exactly at a cursor goes after it, so
-every cursor there stays before the new text. Where the cursor that typed it goes is the config's
-choice: it reads where the text went in from the edits and sets its selection.
+[How positions move](@/concepts/edits.md#how-positions-move). Unless its gravity says otherwise,
+text typed exactly at a cursor goes after it, so every cursor there stays before the new text.
+Where the cursor that typed it goes is the config's choice: it reads where the text went in from
+the edits and sets its selection.
 
 ```lua,check
 local buf = gauchito.buffer('hola mundo')
@@ -91,6 +96,19 @@ mine:set({ { anchor = edits[1].new_to, head = edits[1].new_to } })
 assert(mine.ranges[1].head == 7)     -- my cursor is past what I typed
 assert(theirs.ranges[1].head == 5)   -- their cursor didn't move
 ```
+
+A cursor set with `'right'` gravity goes after what is typed at it, with nothing to set:
+
+```lua,check
+local buf = gauchito.buffer('hola mundo')
+local sel = gauchito.selection(buf)
+sel:set({ { anchor = 5, head = 5, gravity = { 'right', 'right' } } })
+
+buf:apply({ gauchito.splice(5, 5, 'XY') })
+assert(sel.ranges[1].head == 7)
+```
+
+Then every cursor at that spot moves, whoever typed.
 
 ## Storing positions
 

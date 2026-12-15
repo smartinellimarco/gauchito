@@ -83,3 +83,68 @@ fn a_range_whose_table_edits_the_buffer_is_read_before_the_buffer_is_taken() {
     );
     assert_eq!(seen, "abhola 0-2");
 }
+
+#[test]
+fn an_end_goes_before_or_after_what_is_typed_at_it_by_the_gravity_it_was_set_with() {
+    let (rt, _keys) = runtime(vec![]);
+    let seen = eval::<String>(
+        &rt,
+        r#"
+            local buf = gauchito.buffer('hola mundo')
+            local sel = gauchito.selection(buf)
+            local out = { table.concat(sel.ranges[1].gravity, ',') }
+
+            sel:set({
+                { anchor = 2, head = 2, gravity = { 'right', 'right' } },
+                { anchor = 5, head = 7, gravity = { 'left', 'right' } },
+                { anchor = 9, head = 9 },
+            })
+            buf:apply({ gauchito.splice(2, 2, 'X'), gauchito.splice(5, 5, 'Y'), gauchito.splice(7, 7, 'Z'), gauchito.splice(9, 9, 'W') })
+
+            for _, r in ipairs(sel.ranges) do
+                out[#out + 1] = r.anchor .. '-' .. r.head .. ' ' .. table.concat(r.gravity, ',')
+            end
+
+            sel:set(sel.ranges)
+            out[#out + 1] = table.concat(sel.ranges[1].gravity, ',')
+            local function refused(gravity)
+                local _, err = pcall(sel.set, sel, { { anchor = 0, head = 0, gravity = gravity } })
+
+                return tostring(err):match('sel:set: [^\n]*')
+            end
+
+            out[#out + 1] = refused({ 'up', 'left' })
+            out[#out + 1] = refused({ 'left' })
+            return table.concat(out, '|')
+            "#,
+    );
+
+    assert_eq!(
+        seen,
+        "left,left|3-3 right,right|6-10 left,right|12-12 left,left|right,right|\
+         sel:set: gravity is 'left' or 'right', not 'up'|sel:set: gravity is the anchor's and the head's"
+    );
+}
+
+#[test]
+fn a_selection_dumps_the_pins_its_ranges_hold_on_to() {
+    let (rt, _keys) = runtime(vec![]);
+    let seen = eval::<String>(
+        &rt,
+        r#"
+            local buf = gauchito.buffer('hola mundo')
+            local sel = gauchito.selection(buf)
+
+            sel:set({ { anchor = 7, head = 2 } })
+
+            local cut = buf:apply({ gauchito.splice(0, 5, '') })
+            local held = sel:dump()[1]
+            local gone = buf:place(held.anchor) .. ' ' .. buf:place(held.head)
+
+            buf:undo({ cut })
+            return gone .. ' ' .. buf:place(held.anchor) .. ' ' .. buf:place(held.head)
+            "#,
+    );
+
+    assert_eq!(seen, "2 0 7 2");
+}

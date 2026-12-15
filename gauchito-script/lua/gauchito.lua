@@ -277,10 +277,10 @@ function gauchito.splice(from, to, text) end
 --- needs adjusting for the ones before it. Splices that overlap are an error.
 ---
 --- Every position on the buffer holds on to a byte: a left one to the byte before it, a right one
---- to the byte after it, and a cursor as a left one. Text put in exactly at a position goes after a
---- left one and before a right one, so a cursor stays before what was typed at it until `sel:set`
---- moves it. A position whose byte is deleted sits where that byte was, until an undo brings it
---- back.
+--- to the byte after it, and an end of a selection range as a left one unless `sel:set` said
+--- otherwise. Text put in exactly at a position goes after a left one and before a right one, so
+--- such a cursor stays before what was typed at it until `sel:set` moves it. A position whose byte
+--- is deleted sits where that byte was, until an undo brings it back.
 ---
 --- The version moves once, unless nothing changes: `splices` is empty, or no splice in it takes
 --- anything out or puts anything in. `undo` and `map` take versions.
@@ -469,10 +469,8 @@ function buf:place(pin) end
 --- an undo, and whether it is `out`, taken out by an undo that stands. An edit also has its
 --- `cuts`, which is all its op says and what another buffer merges: for each, the pin of the byte
 --- its `text` went `after`, nil at the start of the text, and the runs it `removed`, each `from`
---- the pin of its first byte for `len` bytes. `marks` are both ends of
---- every mark, a selection's ranges among them, as the pins `buf:pin` would answer, with the
---- mark's `data`.
----
+--- the pin of its first byte for `len` bytes. `marks` are both ends of every mark, as the pins
+--- `buf:pin` would answer, with the mark's `data`. What a selection holds on to is in `sel:dump`.
 ---
 --- The rest is how the fragments are kept. Each has an `id`, its slot in an array, which it never
 --- leaves. `nodes` are the tree that keeps them in the order of the text, from `root`: each with
@@ -671,8 +669,9 @@ function gauchito.selection(buf) end
 ---
 --- Reading `ranges` gives them as they are now, as plain numbers: whole graphemes, sorted, with
 --- ranges that overlap merged into one, as Helix does. Two that only touch stay apart, and two that
---- start at the same place are one. A cursor inside a grapheme reads as the start of it, and a
---- range grows to cover every grapheme it touches.
+--- start at the same place are one. A merged range points backwards only when both did, and each
+--- of its ends keeps the gravity it had. A cursor inside a grapheme reads as the start of it, and
+--- a range grows to cover every grapheme it touches.
 ---
 --- ```lua
 --- local sel = gauchito.selection(buf)
@@ -689,18 +688,30 @@ function gauchito.selection(buf) end
 local sel = {}
 
 --- One range of a selection, in bytes. `anchor` is the end that stays and `head` the one that
---- moves, so a range can point backwards. With both equal it is a cursor.
+--- moves, so a range can point backwards. With both equal it is a cursor. `gravity` says where
+--- each end goes when text is put in exactly at it, the anchor's and then the head's: `'left'`
+--- before the text, `'right'` after it. `sel:set` takes it as `{ 'left', 'left' }` when left out,
+--- and `ranges` always answers it.
 ---@class gauchito.Range
 ---@field anchor integer
 ---@field head integer
+---@field gravity? ('left'|'right')[]
 
 --- Replaces every range. The ranges are normalized like `ranges` reads them, and `primary` follows
 --- the range that holds it.
 ---
---- Errors: `sel:set: at least one range required`; `sel:set: primary N is not one of M ranges`.
+--- Errors: `sel:set: at least one range required`; `sel:set: primary N is not one of M ranges`;
+--- `sel:set: gravity is 'left' or 'right', not '...'`; `sel:set: gravity is the anchor's and the
+--- head's`.
 ---@param ranges gauchito.Range[] # at least one
 ---@param primary? integer # index into `ranges`, 1 when left out
 function sel:set(ranges, primary) end
+
+--- Answers what the ranges hold on to, to look at, as `buf:dump` does for a buffer: for each range
+--- as it was set, the pins of its `anchor` and of its `head`, which `buf:place` turns back into
+--- positions. Nothing here is needed to edit.
+---@return { anchor: string, head: string }[]
+function sel:dump() end
 
 -- # Marks
 --

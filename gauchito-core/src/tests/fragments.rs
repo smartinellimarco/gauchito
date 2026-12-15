@@ -73,6 +73,10 @@ impl Fragments {
     }
 }
 
+fn place_of(buf: &Buffer, ns: &Namespace, pin: MarkId) -> usize {
+    buf.marks(ns, &[pin]).unwrap()[0].from
+}
+
 fn pin(buf: &mut Buffer, ns: &Namespace, at: usize, gravity: Gravity) -> MarkId {
     buf.mark(ns, vec![Spec { from: at, to: at, gravity: (gravity, gravity), data: None }])[0]
 }
@@ -89,7 +93,7 @@ fn alone_an_undo_of_the_last_batches_is_exact() {
     let mut pins: Vec<(MarkId, Gravity)> = Vec::new();
     let gravities = [Gravity::Left, Gravity::Right];
     let snapshot = |buf: &Buffer, pins: &[(MarkId, Gravity)]| -> (String, HashMap<usize, usize>) {
-        let at = pins.iter().enumerate().map(|(i, &(p, _))| (i, buf.ends(&ns, p).0)).collect();
+        let at = pins.iter().enumerate().map(|(i, &(p, _))| (i, place_of(buf, &ns, p))).collect();
         (buf.text().to_string(), at)
     };
     let start = buf.version();
@@ -115,7 +119,7 @@ fn alone_an_undo_of_the_last_batches_is_exact() {
             let v = undo(&mut buf, &versions);
             assert_eq!(&buf.text().to_string(), text, "undo of {versions:?}");
             for (i, &(pin, _)) in pins.iter().take(had).enumerate() {
-                assert_eq!(buf.ends(&ns, pin).0, at[&i], "pin {i} after undo of {versions:?}");
+                assert_eq!(place_of(&buf, &ns, pin), at[&i], "pin {i} after undo of {versions:?}");
             }
             checked += 1;
             v
@@ -200,7 +204,7 @@ fn a_pin_let_go_stays_out() {
     buf.unmark(&ns, &[gone]).unwrap();
     buf.undo(&[v]);
     assert_eq!(buf.text().to_string(), "hola mundo");
-    assert_eq!(buf.ends(&ns, kept).0, 7);
+    assert_eq!(place_of(&buf, &ns, kept), 7);
     assert!(buf.marks(&ns, &[gone]).is_err());
 }
 
@@ -214,7 +218,7 @@ fn an_undo_of_another_buffer_s_edit_through_a_reload_holds() {
     buf.replace(b"cero\nuno\n").unwrap();
     buf.undo(&[v]);
     assert_eq!(buf.text().to_string(), "cero\nuno\ndos\n");
-    assert_eq!(buf.ends(&ns, mark).0, 10);
+    assert_eq!(place_of(&buf, &ns, mark), 10);
 }
 
 #[test]
@@ -480,7 +484,7 @@ fn a_position_mapped_from_a_version_lands_where_a_mark_made_then_is_now() {
             buf.check();
 
             for &(v, pos, gravity, id) in &held {
-                let now = buf.ends(&ns, id).0;
+                let now = place_of(&buf, &ns, id);
 
                 assert_eq!(buf.map(pos, v, gravity), now, "seed {seed} round {round}: {pos} of {v} {gravity:?}");
                 checked += 1;
