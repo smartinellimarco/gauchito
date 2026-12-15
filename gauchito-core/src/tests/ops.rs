@@ -1,4 +1,4 @@
-use super::{Anchor, Byte, Cut, Did, Op, OpId, decode, encode, pin_from, pin_text, replica};
+use super::{Anchor, Byte, Cut, Did, Op, OpId, decode, encode, replica};
 use crate::names::{Insert, Run};
 
 fn byte(op: OpId, cut: usize, at: usize) -> Byte {
@@ -68,14 +68,27 @@ fn pins_read_back_from_their_text() {
     let name = byte(OpId { lamport: 3, replica: u64::MAX }, 1, 200);
 
     for pin in [Anchor::Start, Anchor::End, Anchor::After(name), Anchor::Before(name)] {
-        assert_eq!(pin_from(&pin_text(pin)), Some(pin));
+        assert_eq!(Anchor::parse(&pin.to_string()), Some(pin));
     }
 
-    assert_eq!(pin_text(Anchor::After(name)), "after ffffffffffffffff:3:1:200");
+    assert_eq!(Anchor::After(name).to_string(), "after ffffffffffffffff:3:1:200");
 
     for text in
         ["", "start ", "after", "after 1:2:3", "after 1:2:3:4:5", "after g:2:3:4", "over 1:2:3:4", "before 1:-2:3:4"]
     {
-        assert_eq!(pin_from(text), None, "{text}");
+        assert_eq!(Anchor::parse(text), None, "{text}");
+    }
+}
+
+#[test]
+fn a_name_is_text_only_as_its_value_prints_it() {
+    assert_eq!(OpId::parse("ff:3"), Some(OpId { lamport: 3, replica: 0xff }));
+
+    for text in ["FF:3", "0ff:3", "+ff:3", "ff:03", "ff:+3", "ff: 3"] {
+        assert_eq!(OpId::parse(text), None, "{text}");
+    }
+
+    for text in ["after FF:2:3:4", "after 01:2:3:4", "after 1:2:03:4", "after 1:2:3:+4", "after  1:2:3:4", "Start"] {
+        assert_eq!(Anchor::parse(text), None, "{text}");
     }
 }

@@ -1,8 +1,9 @@
 use std::collections::hash_map::RandomState;
+use std::fmt;
 use std::hash::{BuildHasher, Hasher};
 
 use crate::names::{self, Insert, Run};
-use crate::wire::{Reader, put};
+use crate::wire::{Reader, put, put_all, put_text};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) struct OpId {
@@ -37,27 +38,18 @@ pub(crate) fn encode(ops: &[Op]) -> Vec<u8> {
     let mut out = Vec::new();
 
     for op in ops {
+        let kind = match op.did {
+            Did::Edit(_) => EDIT,
+            Did::Undo(_) => UNDO,
+        };
+
+        put(&mut out, kind);
+        put_id(&mut out, &op.id);
+        put(&mut out, op.seq);
+
         match &op.did {
-            Did::Edit(cuts) => {
-                put(&mut out, EDIT);
-                put_id(&mut out, op.id);
-                put(&mut out, op.seq);
-                put(&mut out, cuts.len() as u64);
-
-                for (cut, text) in cuts.iter().zip(&op.texts) {
-                    put_cut(&mut out, cut, text);
-                }
-            }
-            Did::Undo(ids) => {
-                put(&mut out, UNDO);
-                put_id(&mut out, op.id);
-                put(&mut out, op.seq);
-                put(&mut out, ids.len() as u64);
-
-                for &id in ids {
-                    put_id(&mut out, id);
-                }
-            }
+            Did::Edit(cuts) => put_all(&mut out, cuts.iter().zip(&op.texts), put_cut),
+            Did::Undo(ids) => put_all(&mut out, ids.iter(), put_id),
         }
     }
 
@@ -70,16 +62,15 @@ pub(crate) fn decode(bytes: &[u8]) -> Option<Vec<Op>> {
 
     while !reader.is_empty() {
         let kind = reader.number()?;
-        let id = id(&mut reader)?;
+        let id = read_id(&mut reader)?;
         let seq = reader.number()?;
-        let count = reader.number()?;
         let (did, texts) = match kind {
             EDIT => {
-                let (cuts, texts) = cuts(&mut reader, count)?;
+                let (cuts, texts) = reader.list(read_cut)?.into_iter().unzip();
 
                 (Did::Edit(cuts), texts)
             }
-            UNDO => (Did::Undo(ids(&mut reader, count)?), Vec::new()),
+            UNDO => (Did::Undo(reader.list(read_id)?), Vec::new()),
             _ => return None,
         };
 
@@ -89,69 +80,83 @@ pub(crate) fn decode(bytes: &[u8]) -> Option<Vec<Op>> {
     Some(ops)
 }
 
-pub(crate) fn pin_text(pin: Anchor) -> String {
-    match pin {
-        Anchor::Start => "start".to_string(),
-        Anchor::End => "end".to_string(),
-        Anchor::After(byte) => format!("after {}", byte_text(byte)),
-        Anchor::Before(byte) => format!("before {}", byte_text(byte)),
+// What names an op, a byte or a place outside a buffer is text, and a text is a name only when it
+// is exactly what its value prints: `07:1` and `7:+1` name nothing, so equal names are equal text.
+
+impl fmt::Display for OpId {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "{:x}:{}", self.replica, self.lamport)
     }
 }
 
-pub(crate) fn pin_from(text: &str) -> Option<Anchor> {
-    match text {
-        "start" => return Some(Anchor::Start),
-        "end" => return Some(Anchor::End),
-        _ => {}
-    }
+impl OpId {
+    pub(crate) fn parse(text: &str) -> Option<OpId> {
+        let (replica, lamport) = text.split_once(':')?;
+        let id = OpId { lamport: lamport.parse().ok()?, replica: u64::from_str_radix(replica, 16).ok()? };
 
-    let (side, byte) = text.split_once(' ')?;
-    let byte = byte_from(byte)?;
-
-    match side {
-        "after" => Some(Anchor::After(byte)),
-        "before" => Some(Anchor::Before(byte)),
-        _ => None,
+        (id.to_string() == text).then_some(id)
     }
 }
 
-pub(crate) fn id_text(id: OpId) -> String {
-    format!("{:x}:{}", id.replica, id.lamport)
+impl fmt::Display for Byte {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "{}:{}:{}", self.insert.op, self.insert.cut, self.at)
+    }
 }
 
-pub(crate) fn id_from(text: &str) -> Option<OpId> {
-    let (replica, lamport) = text.split_once(':')?;
+impl Byte {
+    fn parse(text: &str) -> Option<Byte> {
+        let (rest, at) = text.rsplit_once(':')?;
+        let (op, cut) = rest.rsplit_once(':')?;
 
-    Some(OpId { lamport: lamport.parse().ok()?, replica: u64::from_str_radix(replica, 16).ok()? })
+        Some(Byte { insert: Insert { op: OpId::parse(op)?, cut: cut.parse().ok()? }, at: at.parse().ok()? })
+    }
 }
 
-fn byte_text(byte: Byte) -> String {
-    format!("{}:{}:{}", id_text(byte.insert.op), byte.insert.cut, byte.at)
+impl fmt::Display for Anchor {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Anchor::Start => write!(f, "start"),
+            Anchor::End => write!(f, "end"),
+            Anchor::After(byte) => write!(f, "after {byte}"),
+            Anchor::Before(byte) => write!(f, "before {byte}"),
+        }
+    }
 }
 
-fn byte_from(text: &str) -> Option<Byte> {
-    let parts: Vec<&str> = text.split(':').collect();
-    let [replica, lamport, cut, at] = parts.as_slice() else {
-        return None;
-    };
-    let op = OpId { lamport: lamport.parse().ok()?, replica: u64::from_str_radix(replica, 16).ok()? };
+impl Anchor {
+    pub(crate) fn parse(text: &str) -> Option<Anchor> {
+        let pin = match text.split_once(' ') {
+            Some(("after", byte)) => Anchor::After(Byte::parse(byte)?),
+            Some(("before", byte)) => Anchor::Before(Byte::parse(byte)?),
+            Some(_) => return None,
+            None if text == "start" => Anchor::Start,
+            None if text == "end" => Anchor::End,
+            None => return None,
+        };
 
-    Some(Byte { insert: Insert { op, cut: cut.parse().ok()? }, at: at.parse().ok()? })
+        (pin.to_string() == text).then_some(pin)
+    }
 }
 
-fn put_id(out: &mut Vec<u8>, id: OpId) {
+fn put_id(out: &mut Vec<u8>, id: &OpId) {
     put(out, id.lamport);
     put(out, id.replica);
 }
 
-fn put_byte(out: &mut Vec<u8>, byte: Byte) {
-    put_id(out, byte.insert.op);
+fn put_byte(out: &mut Vec<u8>, byte: &Byte) {
+    put_id(out, &byte.insert.op);
     put(out, byte.insert.cut as u64);
     put(out, byte.at as u64);
 }
 
-fn put_cut(out: &mut Vec<u8>, cut: &Cut, text: &str) {
-    match cut.after {
+fn put_run(out: &mut Vec<u8>, run: &Run<OpId>) {
+    put_byte(out, &run.from);
+    put(out, run.len as u64);
+}
+
+fn put_cut(out: &mut Vec<u8>, (cut, text): (&Cut, &String)) {
+    match &cut.after {
         Some(byte) => {
             put(out, 1);
             put_byte(out, byte);
@@ -159,77 +164,44 @@ fn put_cut(out: &mut Vec<u8>, cut: &Cut, text: &str) {
         None => put(out, 0),
     }
 
-    put(out, cut.removed.len() as u64);
-
-    for run in &cut.removed {
-        put_byte(out, run.from);
-        put(out, run.len as u64);
-    }
-
-    put(out, text.len() as u64);
-    out.extend(text.as_bytes());
+    put_all(out, cut.removed.iter(), put_run);
+    put_text(out, text);
 }
 
-fn size(reader: &mut Reader) -> Option<usize> {
+fn read_size(reader: &mut Reader) -> Option<usize> {
     usize::try_from(reader.number()?).ok()
 }
 
-fn id(reader: &mut Reader) -> Option<OpId> {
+fn read_id(reader: &mut Reader) -> Option<OpId> {
     let lamport = reader.number()?;
     let replica = reader.number()?;
 
     Some(OpId { lamport, replica })
 }
 
-fn byte(reader: &mut Reader) -> Option<Byte> {
-    let op = id(reader)?;
-    let cut = size(reader)?;
-    let at = size(reader)?;
+fn read_byte(reader: &mut Reader) -> Option<Byte> {
+    let op = read_id(reader)?;
+    let cut = read_size(reader)?;
+    let at = read_size(reader)?;
 
     Some(Byte { insert: Insert { op, cut }, at })
 }
 
-fn ids(reader: &mut Reader, count: u64) -> Option<Vec<OpId>> {
-    let mut ids = Vec::new();
+fn read_run(reader: &mut Reader) -> Option<Run<OpId>> {
+    let from = read_byte(reader)?;
+    let len = read_size(reader)?;
 
-    for _ in 0..count {
-        ids.push(id(reader)?);
-    }
-
-    Some(ids)
+    Some(Run { from, len })
 }
 
-fn cuts(reader: &mut Reader, count: u64) -> Option<(Vec<Cut>, Vec<String>)> {
-    let mut cuts = Vec::new();
-    let mut texts = Vec::new();
-
-    for _ in 0..count {
-        let (cut, text) = cut(reader)?;
-
-        cuts.push(cut);
-        texts.push(text);
-    }
-
-    Some((cuts, texts))
-}
-
-fn cut(reader: &mut Reader) -> Option<(Cut, String)> {
+fn read_cut(reader: &mut Reader) -> Option<(Cut, String)> {
     let after = match reader.number()? {
         0 => None,
-        1 => Some(byte(reader)?),
+        1 => Some(read_byte(reader)?),
         _ => return None,
     };
-    let mut removed = Vec::new();
-
-    for _ in 0..reader.number()? {
-        let from = byte(reader)?;
-        let len = size(reader)?;
-
-        removed.push(Run { from, len });
-    }
-
-    let len = size(reader)?;
-    let text = String::from_utf8(reader.take(len)?.to_vec()).ok()?;
+    let removed = reader.list(read_run)?;
+    let text = reader.text()?;
 
     Some((Cut { after, removed }, text))
 }

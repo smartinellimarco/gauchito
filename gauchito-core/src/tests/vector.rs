@@ -25,13 +25,20 @@ fn a_vector_reads_back_from_its_text_which_two_equal_ones_share() {
 
     assert_eq!(one.to_string(), "7:1 ff:1");
     assert_eq!(one.to_string(), other.to_string());
-    assert_eq!(one.to_string().parse::<Vector>().ok(), Some(one));
-    assert_eq!("".parse::<Vector>().ok(), Some(Vector::default()));
+    assert_eq!(Vector::parse(&one.to_string()), Some(one));
+    assert_eq!(Vector::parse(""), Some(Vector::default()));
 }
 
 #[test]
 fn text_that_is_not_a_vector_is_refused() {
     for text in ["7", "7:", ":1", "g:1", "7:x", "7:0", "7:1 7:2", "7:-1"] {
-        assert!(text.parse::<Vector>().is_err(), "{text}");
+        assert_eq!(Vector::parse(text), None, "{text}");
+    }
+}
+
+#[test]
+fn a_vector_is_text_only_as_it_prints() {
+    for text in ["FF:1", "07:1", "+7:1", "7:01", "7:+1", "ff:1 7:1", "7:1  ff:1", " 7:1", "7:1 "] {
+        assert_eq!(Vector::parse(text), None, "{text}");
     }
 }

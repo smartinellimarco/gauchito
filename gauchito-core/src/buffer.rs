@@ -180,7 +180,7 @@ impl Buffer {
     }
 
     pub fn ops_past(&self, vector: &str) -> Result<Vec<u8>, Refused> {
-        let theirs: Vector = vector.parse().map_err(|_| Refused::Malformed)?;
+        let theirs = Vector::parse(vector).ok_or(Refused::Malformed)?;
 
         Ok(self.encode(self.log.past(&theirs)))
     }
@@ -207,7 +207,7 @@ impl Buffer {
     }
 
     pub fn batch_of(&self, op: &str) -> Result<u64, Refused> {
-        let id = ops::id_from(op).ok_or(Refused::Malformed)?;
+        let id = OpId::parse(op).ok_or(Refused::Malformed)?;
 
         self.log.version_of(id).ok_or(Refused::OutOfOrder)
     }
@@ -291,16 +291,16 @@ impl Buffer {
     }
 
     fn op_text(&self, v: u64) -> String {
-        ops::id_text(self.log.id(v))
+        self.log.id(v).to_string()
     }
 
     pub(crate) fn anchor_text(&self, anchor: Anchor) -> String {
-        ops::pin_text(anchor.map(|v| self.log.id(v)))
+        anchor.map(|v| self.log.id(v)).to_string()
     }
 
     pub fn place(&self, pin: &str) -> Result<usize, Refused> {
         let nothing = HashMap::new();
-        let anchor = match ops::pin_from(pin).ok_or(Refused::Malformed)? {
+        let anchor = match ops::Anchor::parse(pin).ok_or(Refused::Malformed)? {
             ops::Anchor::Start => Anchor::Start,
             ops::Anchor::End => Anchor::End,
             ops::Anchor::After(name) => Anchor::After(self.byte(name, 1, &nothing)?),

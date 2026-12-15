@@ -1,11 +1,8 @@
 use std::collections::BTreeMap;
 use std::fmt;
-use std::str::FromStr;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Vector(BTreeMap<u64, u64>);
-
-pub(crate) struct NotAVector;
 
 impl Vector {
     pub(crate) fn count(&self, replica: u64) -> u64 {
@@ -17,6 +14,8 @@ impl Vector {
     }
 }
 
+// The text of a vector is canonical, sorted by replica with no empty entry, so two equal vectors
+// are two equal strings and a text that reads back as another is not a vector.
 impl fmt::Display for Vector {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         let mut first = true;
@@ -34,23 +33,24 @@ impl fmt::Display for Vector {
     }
 }
 
-impl FromStr for Vector {
-    type Err = NotAVector;
-
-    fn from_str(text: &str) -> Result<Vector, NotAVector> {
+impl Vector {
+    pub(crate) fn parse(text: &str) -> Option<Vector> {
         let mut counts = BTreeMap::new();
 
         for part in text.split_whitespace() {
-            let (replica, count) = part.split_once(':').ok_or(NotAVector)?;
-            let replica = u64::from_str_radix(replica, 16).map_err(|_| NotAVector)?;
-            let count: u64 = count.parse().map_err(|_| NotAVector)?;
+            let (replica, count) = part.split_once(':')?;
+            let count: u64 = count.parse().ok()?;
 
-            if count == 0 || counts.insert(replica, count).is_some() {
-                return Err(NotAVector);
+            if count == 0 {
+                return None;
             }
+
+            counts.insert(u64::from_str_radix(replica, 16).ok()?, count);
         }
 
-        Ok(Vector(counts))
+        let vector = Vector(counts);
+
+        (vector.to_string() == text).then_some(vector)
     }
 }
 
