@@ -36,7 +36,7 @@ assert(#ids == 2)   -- a number for each mark, in the same order
 | Call | What |
 |---|---|
 | `buf:mark(ns, list)` | makes the marks and answers their ids |
-| `buf:marks_in(ns, from, to)` | every mark of `ns` that starts from `from` to `to`, both included, or starts before and ends after `from`, sorted by position |
+| `buf:marks_in(ns, from, to)` | every mark of `ns` in the window from `from` to `to`, `to` included: a mark that shares a byte with it, and an empty mark that sits in it, sorted by position |
 | `buf:marks(ns, ids)` | the marks with those ids, in that order |
 | `buf:unmark(ns, ids)` | removes those marks |
 | `buf:clear(ns)` | removes every mark of `ns` from the buffer |

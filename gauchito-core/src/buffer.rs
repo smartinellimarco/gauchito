@@ -396,7 +396,7 @@ impl Buffer {
         self.marks.unmark(ns, ids)
     }
 
-    pub fn marks(&mut self, ns: &Namespace, ids: &[MarkId]) -> Result<Vec<Read>, MarkId> {
+    pub fn marks(&self, ns: &Namespace, ids: &[MarkId]) -> Result<Vec<Read>, MarkId> {
         self.marks.marks(&self.fragments, ns, ids)
     }
 
@@ -408,8 +408,8 @@ impl Buffer {
         self.marks.marks_in(&self.fragments, ns, from, to)
     }
 
-    pub fn ends(&self, id: MarkId) -> (usize, usize) {
-        self.marks.ends(&self.fragments, id)
+    pub fn ends(&self, ns: &Namespace, id: MarkId) -> (usize, usize) {
+        self.marks.ends(&self.fragments, ns, id)
     }
 
     fn stamp(&self) -> OpId {

@@ -691,7 +691,7 @@ impl LuaUserData for LuaBuffer {
             }
 
             let found = {
-                let mut buf = this.0.borrow_mut();
+                let buf = this.0.borrow();
 
                 buf.marks(&ns.0, &marks)
             };

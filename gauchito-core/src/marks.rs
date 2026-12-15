@@ -1,4 +1,5 @@
-use std::collections::{HashMap, HashSet};
+use std::cmp::min_by_key;
+use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 
 use crate::fragments::{Anchor, Fragments};
@@ -44,42 +45,44 @@ pub struct Read {
     pub data: Option<Rc<Data>>,
 }
 
-struct Lane {
-    ns: Weak<()>,
-    ids: HashSet<MarkId>,
-    stab: Option<Stab<MarkId>>,
-}
-
-pub(crate) struct Mark {
-    ns: usize,
+struct Mark {
     from: Anchor,
     to: Anchor,
     data: Option<Rc<Data>>,
 }
 
+struct Lane {
+    ns: Weak<()>,
+    marks: HashMap<MarkId, Mark>,
+    stab: Option<Stab<MarkId>>,
+}
+
+// A weak table keyed by the address of a namespace. The Weak a lane keeps says when its namespace
+// died, and holds the allocation meanwhile, so a new namespace cannot be given a dead one's address:
+// https://doc.rust-lang.org/std/rc/struct.Weak.html
 #[derive(Default)]
 pub struct Marks {
     next: usize,
-    pub(crate) marks: HashMap<MarkId, Mark>,
-    by_ns: HashMap<usize, Lane>,
+    lanes: HashMap<usize, Lane>,
 }
 
 impl Marks {
     pub(crate) fn mark(&mut self, text: &Fragments, ns: &Namespace, specs: Vec<Spec>) -> Vec<MarkId> {
-        self.prune();
+        self.lanes.retain(|_, lane| lane.ns.strong_count() > 0);
 
         let weak = Rc::downgrade(&ns.0);
-        let lane = self.by_ns.entry(ns.key()).or_insert(Lane { ns: weak, ids: HashSet::new(), stab: None });
+        let lane = self.lanes.entry(ns.key()).or_insert(Lane { ns: weak, marks: HashMap::new(), stab: None });
         let mut made = Vec::new();
 
         for spec in specs {
+            assert!(spec.from <= spec.to, "a mark ends at or after its start");
+
             let id = MarkId(self.next);
-            let from = text.anchor(spec.from, spec.gravity.0);
             let to = text.anchor(spec.to, spec.gravity.1);
+            let from = min_by_key(text.anchor(spec.from, spec.gravity.0), to, |&end| text.key(end));
 
             self.next += 1;
-            self.marks.insert(id, Mark { ns: ns.key(), from, to, data: spec.data.map(Rc::new) });
-            lane.ids.insert(id);
+            lane.marks.insert(id, Mark { from, to, data: spec.data.map(Rc::new) });
             made.push(id);
         }
 
@@ -89,53 +92,52 @@ impl Marks {
     }
 
     pub(crate) fn unmark(&mut self, ns: &Namespace, ids: &[MarkId]) -> Result<(), MarkId> {
-        self.prune();
-        self.check(ns, ids)?;
+        self.lookup(ns, ids)?;
 
-        for &id in ids {
-            self.remove(id);
+        let Some(lane) = self.lanes.get_mut(&ns.key()) else { return Ok(()) };
+
+        for id in ids {
+            lane.marks.remove(id);
         }
+
+        lane.stab = None;
 
         Ok(())
     }
 
-    pub(crate) fn marks(&mut self, text: &Fragments, ns: &Namespace, ids: &[MarkId]) -> Result<Vec<Read>, MarkId> {
-        self.prune();
-        self.check(ns, ids)?;
+    pub(crate) fn marks(&self, text: &Fragments, ns: &Namespace, ids: &[MarkId]) -> Result<Vec<Read>, MarkId> {
+        let mut reads = Vec::new();
 
-        Ok(self.read(text, ids))
+        for (&id, mark) in ids.iter().zip(self.lookup(ns, ids)?) {
+            reads.push(read(text, id, mark));
+        }
+
+        Ok(reads)
     }
 
     pub(crate) fn clear(&mut self, ns: &Namespace) {
-        self.prune();
-        self.drop_ns(ns.key());
+        self.lanes.remove(&ns.key());
     }
 
     pub(crate) fn marks_in(&mut self, text: &Fragments, ns: &Namespace, from: usize, to: usize) -> Vec<Read> {
-        self.prune();
+        assert!(from <= to, "a window ends at or after its start");
 
-        if from > to {
-            return Vec::new();
-        }
-
-        let Some(lane) = self.by_ns.get_mut(&ns.key()) else { return Vec::new() };
-        let marks = &self.marks;
+        let Some(lane) = self.lanes.get_mut(&ns.key()) else { return Vec::new() };
+        let marks = &lane.marks;
+        // The slow part: the index is built whole, a sort of every mark of the namespace, the first
+        // time a window is asked after a mark was made or removed. An edit never throws it away.
         let stab = lane.stab.get_or_insert_with(|| {
-            let ids: Vec<MarkId> = lane.ids.iter().copied().collect();
+            let ids: Vec<MarkId> = marks.keys().copied().collect();
 
-            Stab::new(ids, |id| text.key(marks[&id].from).min(text.key(marks[&id].to)), |id| text.key(marks[&id].to))
+            Stab::new(ids, |id| text.key(marks[&id].from), |id| text.key(marks[&id].to))
         });
-        let start = |id| text.place(marks[&id].from).min(text.place(marks[&id].to));
-        let ids = stab.find(|id| start(id) <= to, |id| text.place(marks[&id].to) >= from);
-        let mut found: Vec<Read> = Vec::new();
+        let start = |id| text.place(marks[&id].from);
+        let end = |id| text.place(marks[&id].to);
+        let ids = stab.find(|id| start(id) < from, |id| start(id) <= to, |id| end(id) > from);
+        let mut found = Vec::new();
 
-        for read in self.read(text, &ids) {
-            let starts_inside = from <= read.from && read.from <= to;
-            let reaches_inside = read.from < from && from < read.to;
-
-            if starts_inside || reaches_inside {
-                found.push(read);
-            }
+        for id in ids {
+            found.push(read(text, id, &marks[&id]));
         }
 
         found.sort_by_key(|r| (r.from, r.to, r.id));
@@ -144,70 +146,44 @@ impl Marks {
     }
 
     pub(crate) fn anchors(&self) -> Vec<(Anchor, Anchor, Option<Rc<Data>>)> {
-        let mut ids: Vec<&MarkId> = self.marks.keys().collect();
+        let mut held: Vec<(&MarkId, &Mark)> = Vec::new();
         let mut all = Vec::new();
 
-        ids.sort();
+        for lane in self.lanes.values() {
+            if lane.ns.strong_count() > 0 {
+                held.extend(&lane.marks);
+            }
+        }
 
-        for id in ids {
-            let mark = &self.marks[id];
+        held.sort_by_key(|&(id, _)| id);
 
+        for (_, mark) in held {
             all.push((mark.from, mark.to, mark.data.clone()));
         }
 
         all
     }
 
-    pub(crate) fn ends(&self, text: &Fragments, id: MarkId) -> (usize, usize) {
-        let mark = &self.marks[&id];
+    pub(crate) fn ends(&self, text: &Fragments, ns: &Namespace, id: MarkId) -> (usize, usize) {
+        let mark = &self.lanes[&ns.key()].marks[&id];
 
         (text.place(mark.from), text.place(mark.to))
     }
 
-    fn check(&self, ns: &Namespace, ids: &[MarkId]) -> Result<(), MarkId> {
-        match ids.iter().find(|id| self.marks.get(id).is_none_or(|mark| mark.ns != ns.key())) {
-            Some(&id) => Err(id),
-            None => Ok(()),
-        }
-    }
-
-    fn read(&self, text: &Fragments, ids: &[MarkId]) -> Vec<Read> {
-        let mut reads = Vec::new();
+    fn lookup(&self, ns: &Namespace, ids: &[MarkId]) -> Result<Vec<&Mark>, MarkId> {
+        let lane = self.lanes.get(&ns.key());
+        let mut marks = Vec::new();
 
         for &id in ids {
-            let (from, to) = self.ends(text, id);
-
-            reads.push(Read { id, from: from.min(to), to, data: self.marks[&id].data.clone() });
+            marks.push(lane.and_then(|lane| lane.marks.get(&id)).ok_or(id)?);
         }
 
-        reads
+        Ok(marks)
     }
+}
 
-    fn remove(&mut self, id: MarkId) {
-        let mark = self.marks.remove(&id).expect("a mark is kept until removed");
-
-        if let Some(lane) = self.by_ns.get_mut(&mark.ns) {
-            lane.ids.remove(&id);
-            lane.stab = None;
-        }
-    }
-
-    fn drop_ns(&mut self, ns: usize) {
-        let Some(lane) = self.by_ns.remove(&ns) else { return };
-
-        for id in lane.ids {
-            self.remove(id);
-        }
-    }
-
-    fn prune(&mut self) {
-        let dead: Vec<usize> =
-            self.by_ns.iter().filter(|(_, lane)| lane.ns.strong_count() == 0).map(|(&ns, _)| ns).collect();
-
-        for ns in dead {
-            self.drop_ns(ns);
-        }
-    }
+fn read(text: &Fragments, id: MarkId, mark: &Mark) -> Read {
+    Read { id, from: text.place(mark.from), to: text.place(mark.to), data: mark.data.clone() }
 }
 
 #[cfg(test)]

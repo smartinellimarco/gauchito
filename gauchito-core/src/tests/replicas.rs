@@ -16,7 +16,7 @@ impl Rng {
 
 struct Replica {
     buf: Buffer,
-    _ns: Namespace,
+    ns: Namespace,
     pins: Vec<MarkId>,
     mine: Vec<u64>,
     sent: Vec<Vec<u8>>,
@@ -49,7 +49,7 @@ fn replica(source: &Buffer, peers: usize) -> Replica {
     let pins = buf.mark(&ns, specs);
     let at = buf.version();
 
-    Replica { buf, _ns: ns, pins, mine: Vec::new(), sent: Vec::new(), got: vec![0; peers], at }
+    Replica { buf, ns, pins, mine: Vec::new(), sent: Vec::new(), got: vec![0; peers], at }
 }
 
 fn batch(rng: &mut Rng, len: usize, ch: char) -> Vec<Splice> {
@@ -112,7 +112,7 @@ fn deliver(replicas: &mut [Replica], to: usize, from: usize) -> bool {
 }
 
 fn places(r: &Replica) -> Vec<usize> {
-    r.pins.iter().map(|&pin| r.buf.ends(pin).0).collect()
+    r.pins.iter().map(|&pin| r.buf.ends(&r.ns, pin).0).collect()
 }
 
 #[test]

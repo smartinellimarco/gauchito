@@ -60,13 +60,23 @@ fn marks_in_takes_what_starts_in_the_window_or_reaches_into_it() {
 }
 
 #[test]
-fn a_window_whose_start_is_past_its_end_finds_nothing() {
+fn an_empty_mark_at_the_start_of_a_window_is_found_behind_one_that_ends_there() {
     let mut buf = buffer("0123456789");
     let ns = Namespace::new();
 
-    mark(&mut buf, &ns, vec![spec(2, 8, KEEP)]);
+    mark(&mut buf, &ns, vec![spec(1, 3, KEEP), spec(3, 3, KEEP)]);
 
-    assert_eq!(ranges(&mut buf, &ns, 5, 3), []);
+    assert_eq!(ranges(&mut buf, &ns, 3, 6), [(3, 3)]);
+}
+
+#[test]
+fn a_mark_named_twice_is_removed_once() {
+    let mut buf = buffer("0123456789");
+    let ns = Namespace::new();
+    let ids = mark(&mut buf, &ns, vec![spec(1, 2, KEEP), spec(4, 5, KEEP)]);
+
+    assert_eq!(buf.unmark(&ns, &[ids[0], ids[0]]), Ok(()));
+    assert_eq!(ranges(&mut buf, &ns, 0, 10), [(4, 5)]);
 }
 
 #[test]
@@ -150,9 +160,10 @@ fn a_namespace_nobody_holds_takes_its_marks_and_pins_with_it() {
     mark(&mut buf, &gone, vec![spec(3, 4, KEEP), spec(5, 6, KEEP)]);
 
     drop(gone);
+    mark(&mut buf, &kept, vec![spec(7, 8, KEEP)]);
 
-    assert_eq!(ranges(&mut buf, &kept, 0, 10), [(1, 2)]);
-    assert_eq!(buf.marks.marks.len(), 1);
+    assert_eq!(ranges(&mut buf, &kept, 0, 10), [(1, 2), (7, 8)]);
+    assert_eq!(buf.marks.lanes.len(), 1);
 }
 
 #[test]
@@ -177,4 +188,65 @@ fn an_empty_mark_is_found_where_it_reads_after_text_is_typed_at_it() {
 
     assert_eq!(ranges(&mut buf, &ns, 0, 7), [(2, 2)]);
     assert_eq!(ranges(&mut buf, &ns, 0, 3), [(2, 2)]);
+}
+
+#[test]
+fn a_window_agrees_with_a_plain_filter_whatever_was_edited() {
+    let mut seed = 0x9e3779b97f4a7c15_u64;
+    let mut next = |n: usize| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+
+        (seed % n as u64) as usize
+    };
+
+    for round in 0..40 {
+        let mut buf = buffer(&"x".repeat(60));
+        let ns = Namespace::new();
+        let mut ids = Vec::new();
+
+        for _ in 0..1 + next(120) {
+            let from = next(61);
+            let to = from + next(61 - from).min(next(8));
+            let gravity = match next(4) {
+                0 => (Gravity::Left, Gravity::Left),
+                1 => (Gravity::Right, Gravity::Right),
+                2 => KEEP,
+                _ => GROW,
+            };
+
+            ids.extend(mark(&mut buf, &ns, vec![spec(from, to, gravity)]));
+        }
+
+        for step in 0..30 {
+            let len = buf.text().len();
+            let p = next(len + 1);
+            let q = p + next(len + 1 - p).min(next(6));
+
+            if next(3) > 0 {
+                buf.apply(&[Splice::new(p, q, "ab".repeat(next(3)))]);
+            }
+
+            let len = buf.text().len();
+            let from = next(len + 1);
+            let to = from + next(len + 1 - from);
+            let mut plain = Vec::new();
+
+            for read in buf.marks(&ns, &ids).unwrap() {
+                let starts_in_it = from <= read.from && read.from <= to;
+                let reaches_into_it = read.from < from && from < read.to;
+
+                if starts_in_it || reaches_into_it {
+                    plain.push((read.from, read.to, read.id));
+                }
+            }
+
+            plain.sort();
+
+            let found: Vec<_> = buf.marks_in(&ns, from, to).iter().map(|r| (r.from, r.to, r.id)).collect();
+
+            assert_eq!(found, plain, "round {round} step {step} window {from}..{to}");
+        }
+    }
 }

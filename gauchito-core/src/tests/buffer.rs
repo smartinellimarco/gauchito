@@ -17,7 +17,7 @@ fn apply_edits_the_text_moves_the_pins_and_the_version() {
     buf.apply(&[Splice::new(1, 1, "XY".into())]);
 
     assert_eq!(buf.text().to_string(), "hXYello");
-    assert_eq!(buf.ends(pin).0, 6);
+    assert_eq!(buf.ends(&ns, pin).0, 6);
     assert_eq!(buf.version(), 1);
 }
 
@@ -78,8 +78,8 @@ fn replace_moves_the_pins_with_the_edits_and_leaves_the_rest() {
     buf.replace(b"cero\nuno\ndos\ntres\n").unwrap();
 
     assert_eq!(buf.text().to_string(), "cero\nuno\ndos\ntres\n");
-    assert_eq!(buf.ends(on_uno).0, 6);
-    assert_eq!(buf.ends(on_tres).0, 13);
+    assert_eq!(buf.ends(&ns, on_uno).0, 6);
+    assert_eq!(buf.ends(&ns, on_tres).0, 13);
     assert_eq!(buf.version(), 1);
 }
 

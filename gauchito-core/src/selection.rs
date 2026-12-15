@@ -42,7 +42,7 @@ impl Selection {
             .ranges
             .iter()
             .map(|&(id, backward)| {
-                let (lo, hi) = buf.ends(id);
+                let (lo, hi) = buf.ends(&self.ns, id);
                 let span = if backward { Span { anchor: hi, head: lo } } else { Span { anchor: lo, head: hi } };
 
                 align(&text, span)

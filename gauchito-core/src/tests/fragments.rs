@@ -51,7 +51,7 @@ fn alone_an_undo_of_the_last_batches_is_exact() {
     let mut pins: Vec<(MarkId, Gravity)> = Vec::new();
     let gravities = [Gravity::Left, Gravity::Right];
     let snapshot = |buf: &Buffer, pins: &[(MarkId, Gravity)]| -> (String, HashMap<usize, usize>) {
-        let at = pins.iter().enumerate().map(|(i, &(p, _))| (i, buf.ends(p).0)).collect();
+        let at = pins.iter().enumerate().map(|(i, &(p, _))| (i, buf.ends(&ns, p).0)).collect();
         (buf.text().to_string(), at)
     };
     let mut seen = HashMap::from([(0u64, snapshot(&buf, &pins))]);
@@ -76,7 +76,7 @@ fn alone_an_undo_of_the_last_batches_is_exact() {
             let v = undo(&mut buf, &versions);
             assert_eq!(&buf.text().to_string(), text, "undo of {versions:?}");
             for (i, &(pin, _)) in pins.iter().take(had).enumerate() {
-                assert_eq!(buf.ends(pin).0, at[&i], "pin {i} after undo of {versions:?}");
+                assert_eq!(buf.ends(&ns, pin).0, at[&i], "pin {i} after undo of {versions:?}");
             }
             checked += 1;
             v
@@ -157,7 +157,7 @@ fn a_pin_let_go_stays_out() {
     buf.unmark(&ns, &[gone]).unwrap();
     buf.undo(&[v]);
     assert_eq!(buf.text().to_string(), "hola mundo");
-    assert_eq!(buf.ends(kept).0, 7);
+    assert_eq!(buf.ends(&ns, kept).0, 7);
     assert!(buf.marks(&ns, &[gone]).is_err());
 }
 
@@ -171,7 +171,7 @@ fn an_undo_of_another_buffer_s_edit_through_a_reload_holds() {
     buf.replace(b"cero\nuno\n").unwrap();
     buf.undo(&[v]);
     assert_eq!(buf.text().to_string(), "cero\nuno\ndos\n");
-    assert_eq!(buf.ends(mark).0, 10);
+    assert_eq!(buf.ends(&ns, mark).0, 10);
 }
 
 #[test]

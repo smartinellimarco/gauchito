@@ -1,7 +1,6 @@
 use ropey::Rope;
 
 use crate::buffer::Buffer;
-use crate::marks::Namespace;
 use crate::selection::{Selection, Span};
 use crate::splice::Splice;
 
@@ -14,7 +13,7 @@ fn buffer(text: &str) -> Buffer {
 }
 
 fn ranges(buf: &Buffer) -> usize {
-    buf.marks.marks.len()
+    buf.marks.anchors().len()
 }
 
 fn read(sel: &Selection, buf: &Buffer) -> (Vec<Span>, usize) {
@@ -156,6 +155,5 @@ fn a_dropped_selection_gives_its_pins_back_even_while_the_buffer_is_borrowed() {
 
     drop(sel);
     assert_eq!(borrowed.len(), 4);
-    buf.clear(&Namespace::new());
     assert_eq!(ranges(&buf), 0);
 }
