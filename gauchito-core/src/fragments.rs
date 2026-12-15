@@ -84,7 +84,12 @@ impl Fragments {
             out: HashSet::new(),
         };
 
-        fragments.insert(0, (0, 0), len);
+        if len > 0 {
+            let base = Fragment { insert: (0, 0), start: 0, len, deletes: Vec::new(), visible: true };
+            let id = fragments.seq.insert_before(None, base);
+
+            fragments.by_char.insert(((0, 0), 0), id);
+        }
 
         fragments
     }
@@ -93,34 +98,49 @@ impl Fragments {
         &self.visible
     }
 
-    pub(crate) fn edit(&mut self, version: u64, batch: &[Splice]) -> (Vec<Cut>, Vec<Edit>) {
-        let mut made = Vec::new();
-        let mut edits = Vec::new();
+    // An op has two phases: it is prepared at its source, which reads and changes nothing, and it
+    // takes effect at every replica, the source included (Shapiro, Preguiça, Baquero and Zawirski,
+    // "A comprehensive study of Convergent and Commutative Replicated Data Types", 2011:
+    // https://inria.hal.science/inria-00555588). This is the first: a splice says positions of the
+    // text as it is, and its cut names the bytes it removes and the byte its text goes after, which
+    // are the same bytes in every replica.
+    pub(crate) fn name(&self, splice: &Splice) -> Cut {
+        let mut removed = Vec::new();
+        let mut left = splice.q() - splice.p();
+        let mut at = match left {
+            0 => None,
+            _ => self.seq.find(splice.p()),
+        };
 
-        for (i, k) in ordered(batch).into_iter().enumerate() {
-            let splice = &batch[k];
-            let (p, text) = (splice.p(), splice.text());
-            let (removed, cut) = self.delete(p, splice.q(), version);
-            let after = self.insert(p, (version, i), text.len());
+        while left > 0 {
+            let (id, k) = at.expect("a cut ends inside the text");
+            let f = self.seq.get(id);
 
-            self.visible.insert(p, text);
-            made.push(Cut { after, removed });
+            if f.visible {
+                let len = (f.len - k).min(left);
 
-            if !splice.is_identity() {
-                edits.push(Edit { from: p, removed: cut, new_to: p + text.len() });
+                removed.push((self.char(id, k), len));
+                left -= len;
             }
+
+            at = self.seq.next(id).map(|next| (next, 0));
         }
 
-        (made, left_to_right(edits))
+        if splice.text().is_empty() {
+            return Cut { after: None, removed };
+        }
+
+        Cut { after: self.before(splice.q()), removed }
     }
 
-    pub(crate) fn receive(&mut self, version: u64, cuts: &[Cut], texts: &[String], ids: &[OpId]) {
+    // The second phase, the same for an op made here and one that came from another replica.
+    pub(crate) fn receive(&mut self, version: u64, cuts: &[Cut], texts: &[&str], ids: &[OpId]) {
         for (i, cut) in cuts.iter().enumerate() {
             for &(from, len) in &cut.removed {
                 self.strike(from, len, version);
             }
 
-            self.integrate((version, i), cut.after, &texts[i], ids);
+            self.integrate((version, i), cut.after, texts[i], ids);
         }
     }
 
@@ -316,53 +336,15 @@ impl Fragments {
         self.seq.get(id).holds(c).then_some(id)
     }
 
-    fn delete(&mut self, p: usize, q: usize, version: u64) -> (Vec<(Char, usize)>, String) {
-        let mut runs = Vec::new();
-
-        if p == q {
-            return (runs, String::new());
-        }
-
-        let removed = self.visible.slice(p..q).to_string();
-        let mut done = 0;
-        let mut at = self.seek(p);
-        let end = self.seek(q);
-
-        while at != end {
-            let id = at.expect("a cut ends inside the text");
-
-            if self.seq.get(id).visible {
-                let len = self.seq.get(id).len;
-
-                self.hide(id, &removed[done..done + len]);
-                self.seq.update(id, |f| f.deletes.push(version));
-                runs.push((self.char(id, 0), len));
-                done += len;
-            }
-
-            at = self.seq.next(id);
-        }
-
-        self.visible.remove(p..q);
-
-        (runs, removed)
-    }
-
-    fn insert(&mut self, p: usize, insert: Insert, len: usize) -> Option<Char> {
-        if len == 0 {
-            return None;
-        }
-
-        let at = self.seek(p);
-        let after = match self.seq.before(at) {
-            Some(id) => Some(self.char(id, self.seq.get(id).len - 1)),
+    fn before(&self, pos: usize) -> Option<Char> {
+        let at = match self.seq.find(pos) {
+            Some((id, k)) if k > 0 => return Some(self.char(id, k - 1)),
+            Some((id, _)) => Some(id),
             None => None,
         };
-        let id = self.seq.insert_before(at, Fragment { insert, start: 0, len, deletes: Vec::new(), visible: true });
+        let id = self.seq.before(at)?;
 
-        self.by_char.insert((insert, 0), id);
-
-        after
+        Some(self.char(id, self.seq.get(id).len - 1))
     }
 
     fn strike(&mut self, from: Char, len: usize, version: u64) {
@@ -381,6 +363,12 @@ impl Fragments {
         }
     }
 
+    // Where a text goes among others put in after the same byte: past every one of a higher rank,
+    // so every replica lands on the same order whatever order the ops came in. It is the rule of RGA
+    // (Roh, Jeon, Kim and Lee, "Replicated abstract data types: Building blocks for collaborative
+    // applications", 2011: https://doi.org/10.1016/j.jpdc.2010.12.006).
+    // The slow part of a key: the text is born hidden, like any text an op brings, and `refresh`
+    // moves it to the shown rope. A key so crosses the hidden rope, where once it went straight in.
     fn integrate(&mut self, insert: Insert, after: Option<Char>, text: &str, ids: &[OpId]) {
         if text.is_empty() {
             return;
@@ -430,14 +418,6 @@ impl Fragments {
         self.seq.next(id)
     }
 
-    fn seek(&mut self, pos: usize) -> Option<ItemId> {
-        match self.seq.find(pos) {
-            Some((id, 0)) => Some(id),
-            Some((id, k)) => Some(self.split(id, k)),
-            None => None,
-        }
-    }
-
     fn split(&mut self, id: ItemId, k: usize) -> ItemId {
         let f = self.seq.get(id);
         let right = Fragment {
@@ -469,22 +449,17 @@ impl Fragments {
         self.hidden.slice(at[1]..at[1] + f.len)
     }
 
-    fn hide(&mut self, id: ItemId, text: &str) {
-        let at = self.seq.offset(id)[1];
-
+    fn hide(&mut self, id: ItemId, at: usize, text: &str) {
         self.hidden.insert(at, text);
         self.seq.update(id, |f| f.visible = false);
     }
 
-    fn show(&mut self, id: ItemId) -> String {
-        let at = self.seq.offset(id)[1];
+    fn show(&mut self, id: ItemId, at: usize, shown: &mut String) {
         let len = self.seq.get(id).len;
-        let text = self.hidden.slice(at..at + len).to_string();
 
+        shown.extend(self.hidden.slice(at..at + len).chunks());
         self.hidden.remove(at..at + len);
         self.seq.update(id, |f| f.visible = true);
-
-        text
     }
 
     pub(crate) fn refresh(&mut self, runs: &[(Char, usize)]) -> Vec<Edit> {
@@ -513,24 +488,24 @@ impl Fragments {
                 continue;
             }
 
-            let at = self.seq.offset(id)[0];
+            let at = self.seq.offset(id);
 
-            if edits.last().is_none_or(|edit| edit.new_to != at) {
+            if edits.last().is_none_or(|edit| edit.new_to != at[0]) {
                 self.settle(edits.last(), &shown);
                 shown.clear();
-                edits.push(Edit { from: at, removed: String::new(), new_to: at });
+                edits.push(Edit { from: at[0], removed: String::new(), new_to: at[0] });
             }
 
             let edit = edits.last_mut().expect("just pushed or touching");
 
             if visible {
-                let old = edit.from + edit.removed.len();
-                let text = self.visible.slice(old..old + len).to_string();
+                let taken = edit.removed.len();
+                let old = edit.from + taken;
 
-                self.hide(id, &text);
-                edit.removed.push_str(&text);
+                edit.removed.extend(self.visible.slice(old..old + len).chunks());
+                self.hide(id, at[1], &edit.removed[taken..]);
             } else {
-                shown.push_str(&self.show(id));
+                self.show(id, at[1], &mut shown);
                 edit.new_to += len;
             }
         }
@@ -581,29 +556,6 @@ impl Fragments {
 
         Anchor::End
     }
-}
-
-fn ordered(batch: &[Splice]) -> Vec<usize> {
-    let mut order: Vec<usize> = (0..batch.len()).rev().collect();
-
-    order.sort_by_key(|&i| std::cmp::Reverse((batch[i].p(), batch[i].q())));
-
-    order
-}
-
-fn left_to_right(right_to_left: Vec<Edit>) -> Vec<Edit> {
-    let mut edits = Vec::new();
-    let mut shift: isize = 0;
-
-    for edit in right_to_left.into_iter().rev() {
-        let inserted = edit.new_to - edit.from;
-        let from = edit.from.strict_add_signed(shift);
-
-        shift += inserted as isize - edit.removed.len() as isize;
-        edits.push(Edit { from, removed: edit.removed, new_to: from + inserted });
-    }
-
-    edits
 }
 
 fn shown_at(f: &Fragment, v: u64, out: &HashSet<u64>) -> bool {

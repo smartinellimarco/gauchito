@@ -46,15 +46,15 @@ assert(buf.version ~= saved)   -- the text changed since
 ```
 
 That is how a config knows whether there are unsaved changes, or whether the text changed while it
-was waiting for something. `buf:apply` returns the new version too, or `nil` when the list was
-empty and nothing changed.
+was waiting for something. `buf:apply` returns the new version too, or `nil` when nothing changed:
+the list was empty, or no splice in it took anything out or put anything in.
 
 A version is opaque: you can compare it with `==` and hand it back to its buffer, nothing else. It
 knows its buffer, so passing it to another one is an error.
 
 ## What changed
 
-`buf:apply`, `buf:undo` and `buf:replace` answer the version and a list of **edits**, what the batch
+`buf:apply`, `buf:undo`, `buf:replace` and `buf:merge` answer a list of **edits**, what the batch
 changed. For a language server or anything else that keeps its own copy of the text, they say how
 to bring that copy up to date, even when `gau` computed the change, as in an undo or a reload:
 
@@ -73,6 +73,20 @@ The splices speak about the text before the batch, in any order. The edits go le
 each speaks about the text the one before it left, as a log does. In that order nothing after an
 edit moves it, so `from` and the text it put in, `buf:slice(e.from, e.new_to)`, are where they are
 now. Where the removed text ended in the copy is `from` plus the length of `removed`.
+
+An edit is a stretch of the text that changed, as long as it goes. Splices that touch come back as
+one edit, with all they took out and all they put in:
+
+```lua,check
+local buf = gauchito.buffer('abcdef')
+local v, edits = buf:apply({ gauchito.splice(3, 3, 'X'), gauchito.splice(3, 5, 'Y') })
+assert(buf:slice(0, buf:len()) == 'abcXYf')
+assert(#edits == 1)
+assert(edits[1].from == 3 and edits[1].removed == 'de' and edits[1].new_to == 5)
+```
+
+So the edits are the same list wherever the batch is seen: where it was applied, where it is
+undone, and in another buffer that merges it.
 
 When nothing changed, the version is `nil` and the list is empty.
 
@@ -114,6 +128,6 @@ Gravity comes from three places:
 | a stored number | the third argument of `buf:map(pos, v, gravity)` | none, it is required |
 
 So inserting at a cursor leaves every cursor at that spot before the inserted text. The config
-moves the one that typed with `sel:set`, to where the edits say the text ended, and another
-window's cursor at the same spot stays before it. See [Selections](@/concepts/selections.md),
+moves the one that typed with `sel:set`, to where its text ended, and another window's cursor at
+the same spot stays before it. See [Selections](@/concepts/selections.md),
 [Marks](@/concepts/marks.md) and [Stale results](@/concepts/background.md#stale-results).

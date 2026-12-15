@@ -9,16 +9,14 @@ With several ranges in the selection, an edit is one splice per range, all in on
 
 ```lua,check
 local function insert(text)
-    local splices = {}
-    for _, r in ipairs(sel.ranges) do
-        splices[#splices + 1] = gauchito.splice(r.head, r.head, text)
+    local splices, ranges = {}, {}
+    for i, r in ipairs(sel.ranges) do
+        local at = r.head + i * #text
+        splices[i] = gauchito.splice(r.head, r.head, text)
+        ranges[i] = { anchor = at, head = at }
     end
-    local _, edits = buf:apply(splices)
-    local ranges = {}
-    for i, e in ipairs(edits) do
-        ranges[i] = { anchor = e.new_to, head = e.new_to }
-    end
-    if #ranges > 0 then sel:set(ranges, sel.primary) end
+    buf:apply(splices)
+    sel:set(ranges, sel.primary)
 end
 
 local function backspace()
@@ -36,8 +34,9 @@ local function backspace()
 end
 ```
 
-Text typed at a cursor goes after it, so `insert` moves each cursor to where its text ended: the
-edits come left to right, one per splice, in the order `sel.ranges` lists the cursors. A delete
+Text typed at a cursor goes after it, so `insert` moves each cursor to where its text ended.
+`sel.ranges` lists the cursors left to right, so cursor `i` is pushed by its own text and by the
+text of every cursor before it. Two cursors on one spot each get their text, in that order. A delete
 needs nothing, since a cursor on deleted text stays where the text was. A cursor right after a
 selection would delete a char the selection already deletes, and two splices that overlap make
 `apply` fail, so `last` keeps each delete from reaching into the one before. If deleting the text between

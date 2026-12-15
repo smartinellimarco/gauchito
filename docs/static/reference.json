@@ -429,10 +429,10 @@
             ]
           }
         ],
-        "prose": "Applies `splices` as one batch. It is the only way the text changes. Every position in them\nspeaks about the text before the batch, so the order of the list doesn't matter and no splice\nneeds adjusting for the ones before it. Splices that overlap are an error.\n\nEvery position on the buffer holds on to a byte: a left one to the byte before it, a right one\nto the byte after it, and a cursor as a left one. Text put in exactly at a position goes after a\nleft one and before a right one, so a cursor stays before what was typed at it until [`sel:set`](../selections/#sel-set)\nmoves it. A position whose byte is deleted sits where that byte was, until an undo brings it\nback.\n\nThe version moves once, unless `splices` is empty. `undo` and `map` take versions.\n\nErrors: `buf:apply: the splices of a batch overlap`.\n\n```lua\nlocal head = sel.ranges[sel.primary].head\nlocal _, edits = buf:apply({ gauchito.splice(head, head, 'x') })\nsel:set({ { anchor = edits[1].new_to, head = edits[1].new_to } })\n```\n",
+        "prose": "Applies `splices` as one batch. It is the only way the text changes. Every position in them\nspeaks about the text before the batch, so the order of the list doesn't matter and no splice\nneeds adjusting for the ones before it. Splices that overlap are an error.\n\nEvery position on the buffer holds on to a byte: a left one to the byte before it, a right one\nto the byte after it, and a cursor as a left one. Text put in exactly at a position goes after a\nleft one and before a right one, so a cursor stays before what was typed at it until [`sel:set`](../selections/#sel-set)\nmoves it. A position whose byte is deleted sits where that byte was, until an undo brings it\nback.\n\nThe version moves once, unless nothing changes: `splices` is empty, or no splice in it takes\nanything out or puts anything in. `undo` and `map` take versions.\n\nErrors: `buf:apply: the splices of a batch overlap`.\n\n```lua\nlocal head = sel.ranges[sel.primary].head\nlocal _, edits = buf:apply({ gauchito.splice(head, head, 'x') })\nsel:set({ { anchor = edits[1].new_to, head = edits[1].new_to } })\n```\n",
         "returns": [
           {
-            "desc": "nil when `splices` is empty",
+            "desc": "nil when nothing changed",
             "name": "version",
             "type": [
               {
@@ -500,7 +500,7 @@
         "kind": "type",
         "name": "Edit",
         "params": [],
-        "prose": "One change a batch made, as `apply`, `undo` and `replace` answer them: left to right, each\nspeaking about the text the one before it left. So `from` and the text it put in,\n`buf:slice(from, new_to)`, are where they are now, and `removed` is the text it took out. That\nis the order a language server's `didChange` and a parser's incremental edit take them in.\n",
+        "prose": "One stretch of the text a batch changed, as `apply`, `undo`, `replace` and `merge` answer them:\nleft to right, each speaking about the text the one before it left. So `from` and the text it\nput in, `buf:slice(from, new_to)`, are where they are now, and `removed` is the text it took\nout. That is the order a language server's `didChange` and a parser's incremental edit take\nthem in. A stretch is as long as it goes: splices that touch come back as one edit, so the\nlist is the same where a batch is applied, where it is undone and where it is merged.\n",
         "returns": [],
         "type": null
       },
@@ -5226,7 +5226,7 @@
         "kind": "type",
         "name": "Selection",
         "params": [],
-        "prose": "The ranges of one window or user over one buffer. The ranges are live: every edit moves them, by\nthe rule in [`buf:apply`](../buffers/#buf-apply).\n\nReading `ranges` gives them as they are now, as plain numbers: whole graphemes, sorted, with\nranges that overlap merged into one, as Helix does. Two that only touch stay apart, and two that\nstart at the same place are one. A cursor inside a grapheme reads as the start of it, and a\nrange grows to cover every grapheme it touches.\n\n```lua\nlocal sel = gauchito.selection(buf)\nsel:set({ { anchor = 0, head = 0 }, { anchor = 6, head = 6 } })\nlocal _, edits = buf:apply({ gauchito.splice(0, 0, 'x'), gauchito.splice(6, 6, 'x') })\n-- both cursors stay before their x: 0 and 7\nsel:set({ { anchor = edits[1].new_to, head = edits[1].new_to }, { anchor = edits[2].new_to, head = edits[2].new_to } })\n-- now after it: 1 and 8\n```\n",
+        "prose": "The ranges of one window or user over one buffer. The ranges are live: every edit moves them, by\nthe rule in [`buf:apply`](../buffers/#buf-apply).\n\nReading `ranges` gives them as they are now, as plain numbers: whole graphemes, sorted, with\nranges that overlap merged into one, as Helix does. Two that only touch stay apart, and two that\nstart at the same place are one. A cursor inside a grapheme reads as the start of it, and a\nrange grows to cover every grapheme it touches.\n\n```lua\nlocal sel = gauchito.selection(buf)\nsel:set({ { anchor = 0, head = 0 }, { anchor = 6, head = 6 } })\nbuf:apply({ gauchito.splice(0, 0, 'x'), gauchito.splice(6, 6, 'x') })\n-- both cursors stay before their x: 0 and 7\nsel:set({ { anchor = 1, head = 1 }, { anchor = 8, head = 8 } })\n-- now after it: 1 and 8\n```\n",
         "returns": [],
         "type": null
       },

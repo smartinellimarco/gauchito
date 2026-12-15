@@ -161,16 +161,21 @@ impl Buffer {
     pub fn apply(&mut self, batch: &[Splice]) -> Option<(u64, Vec<Edit>)> {
         assert!(is_batch(batch), "the splices of a batch don't overlap");
 
-        if batch.is_empty() {
+        let mut cuts = Vec::new();
+        let mut texts = Vec::new();
+
+        for splice in from_the_right(batch) {
+            cuts.push(self.fragments.name(splice));
+            texts.push(splice.text());
+        }
+
+        if cuts.is_empty() {
             return None;
         }
 
-        let version = self.admit(self.stamp());
-        let (made, edits) = self.fragments.edit(version, batch);
+        let touched = self.take(self.stamp(), Entry::Edit(cuts), &texts);
 
-        self.log.push(Entry::Edit(made));
-
-        Some((version, edits))
+        Some((self.version, self.fragments.refresh(&self.runs(&touched))))
     }
 
     pub fn undo(&mut self, versions: &[u64]) -> Option<(u64, Vec<Edit>)> {
@@ -182,13 +187,9 @@ impl Buffer {
             return None;
         }
 
-        let version = self.admit(self.stamp());
-        let flipped = self.fragments.undone(version, versions.clone());
-        let edits = self.fragments.refresh(&self.runs(&flipped));
+        let touched = self.take(self.stamp(), Entry::Undo(versions), &[]);
 
-        self.log.push(Entry::Undo(versions));
-
-        Some((version, edits))
+        Some((self.version, self.fragments.refresh(&self.runs(&touched))))
     }
 
     pub fn ops(&self, since: Option<u64>) -> Vec<u8> {
@@ -230,8 +231,10 @@ impl Buffer {
         let mut versions = Vec::new();
         let mut touched = Vec::new();
 
-        for op in new {
-            touched.extend(self.take(op));
+        for op in &new {
+            let (entry, texts) = self.local(&op.did);
+
+            touched.extend(self.take(op.id, entry, &texts));
             versions.push(self.version);
         }
 
@@ -554,10 +557,8 @@ impl Buffer {
         runs
     }
 
-    fn take(&mut self, op: Op) -> Vec<u64> {
-        let version = self.admit(op.id);
-
-        match op.did {
+    fn local<'a>(&self, did: &'a Did) -> (Entry, Vec<&'a str>) {
+        match did {
             Did::Edit(cuts) => {
                 let mut made = Vec::new();
                 let mut texts = Vec::new();
@@ -565,32 +566,54 @@ impl Buffer {
                 for cut in cuts {
                     let mut removed = Vec::new();
 
-                    for (from, len) in cut.removed {
+                    for &(from, len) in &cut.removed {
                         removed.push((self.char(from), len));
                     }
 
                     made.push(Cut { after: cut.after.map(|name| self.char(name)), removed });
-                    texts.push(cut.text);
+                    texts.push(cut.text.as_str());
                 }
 
-                self.fragments.receive(version, &made, &texts, &self.ids);
-                self.log.push(Entry::Edit(made));
-
-                vec![version]
+                (Entry::Edit(made), texts)
             }
             Did::Undo(ids) => {
                 let mut versions = Vec::new();
 
                 for id in ids {
-                    versions.push(self.known[&id]);
+                    versions.push(self.known[id]);
                 }
 
-                self.log.push(Entry::Undo(versions.clone()));
-
-                self.fragments.undone(version, versions)
+                (Entry::Undo(versions), Vec::new())
             }
         }
     }
+
+    fn take(&mut self, id: OpId, entry: Entry, texts: &[&str]) -> Vec<u64> {
+        let version = self.admit(id);
+        let touched = match &entry {
+            Entry::Edit(cuts) => {
+                self.fragments.receive(version, cuts, texts, &self.ids);
+
+                vec![version]
+            }
+            Entry::Undo(versions) => self.fragments.undone(version, versions.clone()),
+        };
+
+        self.log.push(entry);
+
+        touched
+    }
+}
+
+// The cuts of a batch are numbered from the right, and of two at one place the later in the batch
+// comes first. A text goes to the left of one with a lower number put in after the same byte (see
+// `Fragments::integrate`), so texts put in at one place land in the order the batch lists them.
+fn from_the_right(batch: &[Splice]) -> Vec<&Splice> {
+    let mut order: Vec<&Splice> = batch.iter().rev().filter(|splice| !splice.is_identity()).collect();
+
+    order.sort_by_key(|splice| std::cmp::Reverse((splice.p(), splice.q())));
+
+    order
 }
 
 pub fn text_from_utf8(bytes: &[u8]) -> anyhow::Result<Rope> {

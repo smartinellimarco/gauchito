@@ -282,7 +282,8 @@ function gauchito.splice(from, to, text) end
 --- moves it. A position whose byte is deleted sits where that byte was, until an undo brings it
 --- back.
 ---
---- The version moves once, unless `splices` is empty. `undo` and `map` take versions.
+--- The version moves once, unless nothing changes: `splices` is empty, or no splice in it takes
+--- anything out or puts anything in. `undo` and `map` take versions.
 ---
 --- Errors: `buf:apply: the splices of a batch overlap`.
 ---
@@ -292,14 +293,16 @@ function gauchito.splice(from, to, text) end
 --- sel:set({ { anchor = edits[1].new_to, head = edits[1].new_to } })
 --- ```
 ---@param splices gauchito.Splice[]
----@return gauchito.Version? version # nil when `splices` is empty
+---@return gauchito.Version? version # nil when nothing changed
 ---@return gauchito.Edit[] edits # what changed, empty when nothing did
 function buf:apply(splices) end
 
---- One change a batch made, as `apply`, `undo` and `replace` answer them: left to right, each
---- speaking about the text the one before it left. So `from` and the text it put in,
---- `buf:slice(from, new_to)`, are where they are now, and `removed` is the text it took out. That
---- is the order a language server's `didChange` and a parser's incremental edit take them in.
+--- One stretch of the text a batch changed, as `apply`, `undo`, `replace` and `merge` answer them:
+--- left to right, each speaking about the text the one before it left. So `from` and the text it
+--- put in, `buf:slice(from, new_to)`, are where they are now, and `removed` is the text it took
+--- out. That is the order a language server's `didChange` and a parser's incremental edit take
+--- them in. A stretch is as long as it goes: splices that touch come back as one edit, so the
+--- list is the same where a batch is applied, where it is undone and where it is merged.
 ---@class gauchito.Edit
 ---@field from integer
 ---@field removed string
@@ -674,9 +677,9 @@ function gauchito.selection(buf) end
 --- ```lua
 --- local sel = gauchito.selection(buf)
 --- sel:set({ { anchor = 0, head = 0 }, { anchor = 6, head = 6 } })
---- local _, edits = buf:apply({ gauchito.splice(0, 0, 'x'), gauchito.splice(6, 6, 'x') })
+--- buf:apply({ gauchito.splice(0, 0, 'x'), gauchito.splice(6, 6, 'x') })
 --- -- both cursors stay before their x: 0 and 7
---- sel:set({ { anchor = edits[1].new_to, head = edits[1].new_to }, { anchor = edits[2].new_to, head = edits[2].new_to } })
+--- sel:set({ { anchor = 1, head = 1 }, { anchor = 8, head = 8 } })
 --- -- now after it: 1 and 8
 --- ```
 ---@class gauchito.Selection

@@ -1,6 +1,6 @@
 use crate::buffer::{Buffer, Refused};
 use crate::marks::{MarkId, Namespace, Spec};
-use crate::splice::{Gravity, Splice};
+use crate::splice::{Edit, Gravity, Splice};
 
 struct Rng(u64);
 
@@ -564,4 +564,36 @@ fn a_pin_before_or_after_a_char_of_several_bytes_lands_on_it() {
             assert_eq!(copy.place(&source.pin(at, gravity)), Ok(at), "{at} {gravity:?}");
         }
     }
+}
+
+#[test]
+fn a_batch_answers_the_same_edits_where_it_is_made_and_where_it_is_merged() {
+    let mut source = Buffer::from_rope("abcdef".into());
+    let mut copy = copy_of(&source);
+    let since = source.version();
+    let (_, made) = source.apply(&[Splice::new(3, 3, "X".into()), Splice::new(3, 5, "Y".into())]).unwrap();
+    let (_, merged) = copy.merge(&source.ops(Some(since))).unwrap();
+
+    assert_eq!(text(&source), "abcXYf");
+    assert_eq!(made, [Edit { from: 3, removed: "de".into(), new_to: 5 }]);
+    assert_eq!(merged, made);
+}
+
+#[test]
+fn a_text_typed_elsewhere_inside_a_cut_lands_after_the_text_put_in_before_that_cut() {
+    let source = Buffer::from_rope("abcd".into());
+    let mut here = copy_of(&source);
+    let mut there = copy_of(&source);
+    let (from_here, from_there) = (here.version(), there.version());
+
+    here.apply(&[Splice::new(0, 2, "J".into()), Splice::new(2, 4, String::new())]);
+    there.apply(&[Splice::new(3, 3, "Z".into())]);
+
+    let (ours, theirs) = (here.ops(Some(from_here)), there.ops(Some(from_there)));
+
+    here.merge(&theirs).unwrap();
+    there.merge(&ours).unwrap();
+
+    assert_eq!(text(&here), "JZ");
+    assert_eq!(text(&there), "JZ");
 }

@@ -243,6 +243,14 @@ fn the_multiple_cursors_recipe_edits_at_every_cursor() {
             assert(buf:slice(0, buf:len()) == 'ab\ncd\n')
 
             sel:set({ { anchor = 0, head = 2 }, { anchor = 2, head = 2 } })
+            insert('X')
+            assert(buf:slice(0, buf:len()) == 'abXX\ncd\n')
+            assert(#sel.ranges == 2 and sel.ranges[1].head == 3 and sel.ranges[2].head == 4)
+
+            backspace()
+            assert(buf:slice(0, buf:len()) == 'ab\ncd\n')
+
+            sel:set({ { anchor = 0, head = 2 }, { anchor = 2, head = 2 } })
             backspace()
             assert(buf:slice(0, buf:len()) == '\ncd\n')
 

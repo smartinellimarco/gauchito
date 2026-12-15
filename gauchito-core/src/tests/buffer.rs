@@ -126,3 +126,69 @@ fn a_nul_byte_and_a_byte_order_mark_are_text_like_any_other() {
 fn every_buffer_gets_its_own_id() {
     assert_ne!(Buffer::new().id, Buffer::new().id);
 }
+
+#[test]
+fn a_text_put_in_where_a_cut_starts_stays_before_what_the_cut_took() {
+    let mut buf = Buffer::from_rope(Rope::from_str("abcdef"));
+    let (both, _) = buf.apply(&[Splice::new(2, 2, "X".into()), Splice::new(2, 4, String::new())]).unwrap();
+
+    assert_eq!(buf.text().to_string(), "abXef");
+
+    buf.apply(&[Splice::new(2, 2, "Y".into())]);
+    buf.undo(&[both]);
+
+    assert_eq!(buf.text().to_string(), "abYcdef");
+}
+
+#[test]
+fn a_cut_that_comes_back_inside_a_later_one_lands_after_the_text_put_in_before_it() {
+    let mut buf = Buffer::from_rope(Rope::from_str("abcXd"));
+    let (cut, _) = buf.apply(&[Splice::new(3, 4, String::new())]).unwrap();
+
+    buf.apply(&[Splice::new(0, 2, "J".into()), Splice::new(2, 4, String::new())]);
+    assert_eq!(buf.text().to_string(), "J");
+
+    buf.undo(&[cut]);
+    assert_eq!(buf.text().to_string(), "JX");
+}
+
+#[test]
+fn a_position_on_a_removed_byte_sits_at_the_start_of_what_replaced_it() {
+    let mut buf = Buffer::from_rope(Rope::from_str("hola"));
+    let ns = Namespace::new();
+    let left = pin(&mut buf, &ns, 3, Gravity::Left);
+    let right = pin(&mut buf, &ns, 3, Gravity::Right);
+
+    buf.apply(&[Splice::new(0, 2, "X".into()), Splice::new(2, 4, "Y".into())]);
+
+    assert_eq!(buf.text().to_string(), "XY");
+    assert_eq!((buf.ends(&ns, left).0, buf.ends(&ns, right).0), (1, 1));
+}
+
+#[test]
+fn a_position_on_a_removed_byte_stays_after_a_text_put_in_where_the_cut_starts() {
+    let mut buf = Buffer::from_rope(Rope::from_str("hola"));
+    let ns = Namespace::new();
+    let left = pin(&mut buf, &ns, 3, Gravity::Left);
+    let right = pin(&mut buf, &ns, 3, Gravity::Right);
+
+    buf.apply(&[Splice::new(2, 2, "X".into()), Splice::new(2, 4, String::new())]);
+
+    assert_eq!(buf.text().to_string(), "hoX");
+    assert_eq!((buf.ends(&ns, left).0, buf.ends(&ns, right).0), (3, 3));
+}
+
+#[test]
+fn a_batch_that_changes_nothing_makes_no_version_and_no_op() {
+    let mut buf = Buffer::from_rope(Rope::from_str("abc"));
+    let ops = buf.ops(None);
+
+    assert_eq!(buf.apply(&[Splice::new(1, 1, String::new()), Splice::new(3, 3, String::new())]), None);
+    assert_eq!(buf.version(), 0);
+    assert_eq!(buf.ops(None), ops);
+
+    let (version, edits) = buf.apply(&[Splice::new(1, 1, String::new()), Splice::new(3, 3, "d".into())]).unwrap();
+
+    assert_eq!(version, 1);
+    assert_eq!(edits, vec![Edit { from: 3, removed: String::new(), new_to: 4 }]);
+}
