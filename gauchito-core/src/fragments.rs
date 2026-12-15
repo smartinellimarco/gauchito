@@ -1,10 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use ropey::Rope;
+use ropey::{Rope, RopeSlice};
 
 use crate::ops::OpId;
 use crate::seq::{ItemId, Seq, Shape, Width};
-use crate::splice::{Gravity, Splice};
+use crate::splice::{Edit, Gravity, Splice};
 
 type Insert = (u64, usize);
 
@@ -57,9 +57,14 @@ pub(crate) struct Piece {
     pub(crate) text: String,
 }
 
+// The text as a sequence CRDT keeps it: every byte ever put in stays, in document order, cut into
+// fragments of one insert each (https://zed.dev/blog/crdts). A fragment's bytes sit in `visible` or
+// in `hidden`, and the tree says where in either: the two ropes of Zed's `text` crate,
+// https://github.com/zed-industries/zed/blob/main/crates/text/src/text.rs
 pub(crate) struct Fragments {
     seq: Seq<Fragment>,
     by_char: BTreeMap<(Insert, usize), ItemId>,
+    visible: Rope,
     hidden: Rope,
     undos: BTreeMap<u64, Vec<u64>>,
     undoers: HashMap<u64, Vec<u64>>,
@@ -67,10 +72,12 @@ pub(crate) struct Fragments {
 }
 
 impl Fragments {
-    pub(crate) fn new(len: usize) -> Self {
+    pub(crate) fn new(text: Rope) -> Self {
+        let len = text.len();
         let mut fragments = Fragments {
             seq: Seq::new(),
             by_char: BTreeMap::new(),
+            visible: text,
             hidden: Rope::new(),
             undos: BTreeMap::new(),
             undoers: HashMap::new(),
@@ -82,17 +89,29 @@ impl Fragments {
         fragments
     }
 
-    pub(crate) fn edit(&mut self, version: u64, cuts: &[(Splice, String)]) -> Vec<Cut> {
+    pub(crate) fn text(&self) -> &Rope {
+        &self.visible
+    }
+
+    pub(crate) fn edit(&mut self, version: u64, batch: &[Splice]) -> (Vec<Cut>, Vec<Edit>) {
         let mut made = Vec::new();
+        let mut edits = Vec::new();
 
-        for (i, (splice, removed)) in cuts.iter().enumerate() {
-            let removed = self.delete(splice.p(), splice.q(), version, removed);
-            let after = self.insert(splice.p(), (version, i), splice.text().len());
+        for (i, k) in ordered(batch).into_iter().enumerate() {
+            let splice = &batch[k];
+            let (p, text) = (splice.p(), splice.text());
+            let (removed, cut) = self.delete(p, splice.q(), version);
+            let after = self.insert(p, (version, i), text.len());
 
+            self.visible.insert(p, text);
             made.push(Cut { after, removed });
+
+            if !splice.is_identity() {
+                edits.push(Edit { from: p, removed: cut, new_to: p + text.len() });
+            }
         }
 
-        made
+        (made, left_to_right(edits))
     }
 
     pub(crate) fn receive(&mut self, version: u64, cuts: &[Cut], texts: &[String], ids: &[OpId]) {
@@ -139,37 +158,26 @@ impl Fragments {
         flipped
     }
 
-    pub(crate) fn byte(&self, insert: Insert, at: usize, text: &Rope) -> u8 {
+    pub(crate) fn byte(&self, insert: Insert, at: usize) -> u8 {
         let id = self.holder(Char { insert, at }).expect("a named char is in a fragment");
-        let f = self.seq.get(id);
-        let offset = self.seq.offset(id);
 
-        if f.visible {
-            return text.byte(offset[0] + at - f.start);
-        }
-
-        self.hidden.byte(offset[1] + at - f.start)
+        self.bytes(id).byte(at - self.seq.get(id).start)
     }
 
     // A char boundary as `str::is_char_boundary` has it: the end of the text, or a byte that does
     // not continue a char. A continuation byte is 10xxxxxx: https://www.rfc-editor.org/rfc/rfc3629#section-3
-    pub(crate) fn is_boundary(&self, insert: Insert, at: usize, text: &Rope) -> bool {
+    pub(crate) fn is_boundary(&self, insert: Insert, at: usize) -> bool {
         let len = self.len_of(insert);
 
-        at == len || (at < len && self.byte(insert, at, text) & 0xc0 != 0x80)
+        at == len || (at < len && self.byte(insert, at) & 0xc0 != 0x80)
     }
 
-    pub(crate) fn pieces(&self, text: &Rope) -> Vec<Piece> {
+    pub(crate) fn pieces(&self) -> Vec<Piece> {
         let mut pieces = Vec::new();
         let mut at = self.seq.first();
 
         while let Some(id) = at {
             let f = self.seq.get(id);
-            let offset = self.seq.offset(id);
-            let shown = match f.visible {
-                true => text.slice(offset[0]..offset[0] + f.len).to_string(),
-                false => self.hidden.slice(offset[1]..offset[1] + f.len).to_string(),
-            };
 
             pieces.push(Piece {
                 id,
@@ -178,7 +186,7 @@ impl Fragments {
                 len: f.len,
                 deletes: f.deletes.clone(),
                 visible: f.visible,
-                text: shown,
+                text: self.bytes(id).to_string(),
             });
             at = self.seq.next(id);
         }
@@ -209,18 +217,11 @@ impl Fragments {
         }
     }
 
-    pub(crate) fn text_of(&self, insert: Insert, text: &Rope) -> String {
+    pub(crate) fn text_of(&self, insert: Insert) -> String {
         let mut out = String::new();
 
         for &id in self.by_char.range((insert, 0)..=(insert, usize::MAX)).map(|(_, id)| id) {
-            let f = self.seq.get(id);
-            let at = self.seq.offset(id);
-
-            if f.visible {
-                out.push_str(&text.slice(at[0]..at[0] + f.len).to_string());
-            } else {
-                out.push_str(&self.hidden.slice(at[1]..at[1] + f.len).to_string());
-            }
+            out.push_str(&self.bytes(id).to_string());
         }
 
         out
@@ -315,33 +316,36 @@ impl Fragments {
         self.seq.get(id).holds(c).then_some(id)
     }
 
-    fn delete(&mut self, p: usize, q: usize, version: u64, removed: &str) -> Vec<(Char, usize)> {
+    fn delete(&mut self, p: usize, q: usize, version: u64) -> (Vec<(Char, usize)>, String) {
         let mut runs = Vec::new();
 
         if p == q {
-            return runs;
+            return (runs, String::new());
         }
 
-        let mut at_id = self.seek(p);
+        let removed = self.visible.slice(p..q).to_string();
+        let mut done = 0;
+        let mut at = self.seek(p);
         let end = self.seek(q);
-        let mut at = 0;
 
-        while at_id != end {
-            let id = at_id.expect("a cut ends inside the text");
+        while at != end {
+            let id = at.expect("a cut ends inside the text");
 
             if self.seq.get(id).visible {
                 let len = self.seq.get(id).len;
 
-                self.hide(id, &removed[at..at + len]);
+                self.hide(id, &removed[done..done + len]);
                 self.seq.update(id, |f| f.deletes.push(version));
                 runs.push((self.char(id, 0), len));
-                at += len;
+                done += len;
             }
 
-            at_id = self.seq.next(id);
+            at = self.seq.next(id);
         }
 
-        runs
+        self.visible.remove(p..q);
+
+        (runs, removed)
     }
 
     fn insert(&mut self, p: usize, insert: Insert, len: usize) -> Option<Char> {
@@ -454,6 +458,17 @@ impl Fragments {
         right
     }
 
+    fn bytes(&self, id: ItemId) -> RopeSlice<'_> {
+        let f = self.seq.get(id);
+        let at = self.seq.offset(id);
+
+        if f.visible {
+            return self.visible.slice(at[0]..at[0] + f.len);
+        }
+
+        self.hidden.slice(at[1]..at[1] + f.len)
+    }
+
     fn hide(&mut self, id: ItemId, text: &str) {
         let at = self.seq.offset(id)[1];
 
@@ -472,7 +487,7 @@ impl Fragments {
         text
     }
 
-    pub(crate) fn refresh(&mut self, runs: &[(Char, usize)], text: &Rope) -> Vec<Splice> {
+    pub(crate) fn refresh(&mut self, runs: &[(Char, usize)]) -> Vec<Edit> {
         let mut ids = Vec::new();
 
         for &(from, len) in runs {
@@ -484,9 +499,12 @@ impl Fragments {
         ids.sort_by_cached_key(|&id| self.seq.offset(id)[2]);
         ids.dedup();
 
-        let mut changes: Vec<(usize, usize, String)> = Vec::new();
-        let mut grown: isize = 0;
+        let mut edits: Vec<Edit> = Vec::new();
+        let mut shown = String::new();
 
+        // The slow part: every fragment that hides or shows is one edit of the hidden rope. The
+        // shown rope is edited once for each run of fragments that touch, when the run ends: until
+        // then the bytes the run still has to hide sit right after the ones it already took.
         for id in ids {
             let f = self.seq.get(id);
             let (visible, len, shows) = (f.visible, f.len, self.shows(f));
@@ -495,31 +513,44 @@ impl Fragments {
                 continue;
             }
 
-            let old = self.seq.offset(id)[0].strict_sub_signed(grown);
+            let at = self.seq.offset(id)[0];
 
-            if changes.last().is_none_or(|c| c.1 != old) {
-                changes.push((old, old, String::new()));
+            if edits.last().is_none_or(|edit| edit.new_to != at) {
+                self.settle(edits.last(), &shown);
+                shown.clear();
+                edits.push(Edit { from: at, removed: String::new(), new_to: at });
             }
+
+            let edit = edits.last_mut().expect("just pushed or touching");
 
             if visible {
-                self.hide(id, &text.slice(old..old + len).to_string());
-                changes.last_mut().expect("just pushed or touching").1 += len;
-                grown -= len as isize;
-            } else {
-                let shown = self.show(id);
+                let old = edit.from + edit.removed.len();
+                let text = self.visible.slice(old..old + len).to_string();
 
-                changes.last_mut().expect("just pushed or touching").2.push_str(&shown);
-                grown += len as isize;
+                self.hide(id, &text);
+                edit.removed.push_str(&text);
+            } else {
+                shown.push_str(&self.show(id));
+                edit.new_to += len;
             }
         }
 
-        let mut splices = Vec::new();
+        self.settle(edits.last(), &shown);
 
-        for (p, q, text) in changes {
-            splices.push(Splice::new(p, q, text));
+        edits
+    }
+
+    fn settle(&mut self, edit: Option<&Edit>, shown: &str) {
+        let Some(edit) = edit else { return };
+
+        // An empty edit of a rope still walks down it.
+        if !edit.removed.is_empty() {
+            self.visible.remove(edit.from..edit.from + edit.removed.len());
         }
 
-        splices
+        if !shown.is_empty() {
+            self.visible.insert(edit.from, shown);
+        }
     }
 
     fn anchor_then(&self, pos: usize, gravity: Gravity, shown: impl Fn(&Fragment) -> bool) -> Anchor {
@@ -550,6 +581,29 @@ impl Fragments {
 
         Anchor::End
     }
+}
+
+fn ordered(batch: &[Splice]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..batch.len()).rev().collect();
+
+    order.sort_by_key(|&i| std::cmp::Reverse((batch[i].p(), batch[i].q())));
+
+    order
+}
+
+fn left_to_right(right_to_left: Vec<Edit>) -> Vec<Edit> {
+    let mut edits = Vec::new();
+    let mut shift: isize = 0;
+
+    for edit in right_to_left.into_iter().rev() {
+        let inserted = edit.new_to - edit.from;
+        let from = edit.from.strict_add_signed(shift);
+
+        shift += inserted as isize - edit.removed.len() as isize;
+        edits.push(Edit { from, removed: edit.removed, new_to: from + inserted });
+    }
+
+    edits
 }
 
 fn shown_at(f: &Fragment, v: u64, out: &HashSet<u64>) -> bool {

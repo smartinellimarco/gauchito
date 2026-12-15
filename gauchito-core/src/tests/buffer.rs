@@ -2,7 +2,7 @@ use ropey::Rope;
 
 use crate::buffer::{Buffer, is_batch};
 use crate::marks::{MarkId, Namespace, Spec};
-use crate::splice::{Gravity, Splice};
+use crate::splice::{Edit, Gravity, Splice};
 
 fn pin(buf: &mut Buffer, ns: &Namespace, at: usize, gravity: Gravity) -> MarkId {
     buf.mark(ns, vec![Spec { from: at, to: at, gravity: (gravity, gravity), data: None }])[0]
@@ -19,6 +19,15 @@ fn apply_edits_the_text_moves_the_pins_and_the_version() {
     assert_eq!(buf.text().to_string(), "hXYello");
     assert_eq!(buf.ends(&ns, pin).0, 6);
     assert_eq!(buf.version(), 1);
+}
+
+#[test]
+fn apply_counts_bytes_and_says_what_it_removed() {
+    let mut buf = Buffer::from_rope(Rope::from_str("añb"));
+    let (_, edits) = buf.apply(&[Splice::new(1, 3, "üé".into())]).unwrap();
+
+    assert_eq!(buf.text().to_string(), "aüéb");
+    assert_eq!(edits, vec![Edit { from: 1, removed: "ñ".into(), new_to: 5 }]);
 }
 
 #[test]

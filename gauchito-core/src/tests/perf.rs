@@ -164,3 +164,48 @@ fn undo_and_map_stay_cheap_with_a_long_history() {
 
     report("a map across 20k edits", took, Duration::from_millis(5));
 }
+
+#[test]
+#[ignore]
+fn a_cut_of_everything_and_its_undo_stay_cheap_with_a_long_history() {
+    let mut buf = file(10_000);
+
+    for i in 0..20_000 {
+        let at = (i * 7919) % buf.text().len();
+
+        buf.apply(&[Splice::new(at, at, "x".into())]);
+    }
+
+    let len = buf.text().len();
+    let start = Instant::now();
+    let (v, _) = buf.apply(&[Splice::new(0, len, String::new())]).unwrap();
+
+    report("cutting everything after 20k edits", start.elapsed(), Duration::from_millis(500));
+
+    let start = Instant::now();
+    let (u, _) = buf.undo(&[v]).unwrap();
+
+    report("undoing that cut", start.elapsed(), Duration::from_millis(500));
+
+    let start = Instant::now();
+
+    buf.undo(&[u]);
+    report("redoing that cut", start.elapsed(), Duration::from_millis(500));
+    assert_eq!(buf.text().len(), 0);
+
+    let mut small = file(10_000);
+
+    for i in 0..20_000 {
+        let at = (i * 7919) % small.text().len();
+
+        small.apply(&[Splice::new(at, at, "x".into())]);
+    }
+
+    let took = each(1_000, |i| {
+        let at = (i * 104_729) % (small.text().len() - 200);
+
+        small.apply(&[Splice::new(at, at + 100, "y".into())]);
+    });
+
+    report("replacing 100 bytes after 20k edits", took, Duration::from_millis(5));
+}

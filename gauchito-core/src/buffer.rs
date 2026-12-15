@@ -90,7 +90,6 @@ pub struct Dump {
 
 pub struct Buffer {
     pub id: BufferId,
-    text: Rope,
     version: u64,
     fragments: Fragments,
     pub(crate) marks: Marks,
@@ -110,14 +109,6 @@ pub fn is_batch(splices: &[Splice]) -> bool {
     sorted.sort_by_key(|s| (s.p(), s.q()));
 
     sorted.windows(2).all(|pair| pair[0].q() <= pair[1].p())
-}
-
-fn ordered(batch: &[Splice]) -> Vec<usize> {
-    let mut order: Vec<usize> = (0..batch.len()).rev().collect();
-
-    order.sort_by_key(|&i| std::cmp::Reverse((batch[i].p(), batch[i].q())));
-
-    order
 }
 
 impl Buffer {
@@ -145,8 +136,7 @@ impl Buffer {
 
         Buffer {
             id: BufferId::next(),
-            fragments: Fragments::new(text.len()),
-            text,
+            fragments: Fragments::new(text),
             version: 0,
             marks: Marks::default(),
             replica,
@@ -161,7 +151,7 @@ impl Buffer {
     }
 
     pub fn text(&self) -> &Rope {
-        &self.text
+        self.fragments.text()
     }
 
     pub fn version(&self) -> u64 {
@@ -175,13 +165,12 @@ impl Buffer {
             return None;
         }
 
-        let cuts = self.cut(batch);
         let version = self.admit(self.stamp());
-        let made = self.fragments.edit(version, &cuts);
+        let (made, edits) = self.fragments.edit(version, batch);
 
         self.log.push(Entry::Edit(made));
 
-        Some((version, edits(cuts)))
+        Some((version, edits))
     }
 
     pub fn undo(&mut self, versions: &[u64]) -> Option<(u64, Vec<Edit>)> {
@@ -195,12 +184,11 @@ impl Buffer {
 
         let version = self.admit(self.stamp());
         let flipped = self.fragments.undone(version, versions.clone());
-        let batch = self.fragments.refresh(&self.runs(&flipped), &self.text);
-        let cuts = self.cut(&batch);
+        let edits = self.fragments.refresh(&self.runs(&flipped));
 
         self.log.push(Entry::Undo(versions));
 
-        Some((version, edits(cuts)))
+        Some((version, edits))
     }
 
     pub fn ops(&self, since: Option<u64>) -> Vec<u8> {
@@ -247,10 +235,9 @@ impl Buffer {
             versions.push(self.version);
         }
 
-        let batch = self.fragments.refresh(&self.runs(&touched), &self.text);
-        let cuts = self.cut(&batch);
+        let edits = self.fragments.refresh(&self.runs(&touched));
 
-        Ok((versions, edits(cuts)))
+        Ok((versions, edits))
     }
 
     pub fn op_of(&self, v: u64) -> Option<String> {
@@ -276,7 +263,7 @@ impl Buffer {
         let mut batches = Vec::new();
         let mut marks = Vec::new();
 
-        for piece in self.fragments.pieces(&self.text) {
+        for piece in self.fragments.pieces() {
             pieces.push(Piece {
                 id: piece.id,
                 op: self.op_text(piece.insert.0),
@@ -338,7 +325,7 @@ impl Buffer {
         Said {
             after: cut.after.map(|c| self.anchor_text(Anchor::After(c))),
             removed,
-            text: self.fragments.text_of((v, i), &self.text),
+            text: self.fragments.text_of((v, i)),
         }
     }
 
@@ -383,7 +370,7 @@ impl Buffer {
 
     pub fn replace(&mut self, bytes: &[u8]) -> anyhow::Result<Option<(u64, Vec<Edit>)>> {
         let new = utf8(bytes)?;
-        let old = self.text.to_string();
+        let old = self.text().to_string();
 
         Ok(self.apply(&crate::diff::splices(&old, new)))
     }
@@ -440,7 +427,7 @@ impl Buffer {
                     }
 
                     let after = cut.after.map(|c| self.name(c));
-                    let text = self.fragments.text_of((v, i), &self.text);
+                    let text = self.fragments.text_of((v, i));
 
                     named.push(ops::Cut { after, removed, text });
                 }
@@ -535,7 +522,7 @@ impl Buffer {
             (Some(&v), _) => {
                 let insert = (v, name.cut);
 
-                name.at < self.fragments.len_of(insert) && self.fragments.is_boundary(insert, at, &self.text)
+                name.at < self.fragments.len_of(insert) && self.fragments.is_boundary(insert, at)
             }
             (None, Some(cuts)) => {
                 let text = cuts.get(name.cut).map_or("", |cut| cut.text.as_str());
@@ -604,38 +591,6 @@ impl Buffer {
             }
         }
     }
-
-    fn cut(&mut self, batch: &[Splice]) -> Vec<(Splice, String)> {
-        let mut cuts = Vec::new();
-
-        for i in ordered(batch) {
-            let splice = &batch[i];
-            let removed = splice.apply(&mut self.text).text().to_string();
-
-            cuts.push((splice.clone(), removed));
-        }
-
-        cuts
-    }
-}
-
-fn edits(cuts: Vec<(Splice, String)>) -> Vec<Edit> {
-    let mut edits = Vec::new();
-    let mut shift: isize = 0;
-
-    for (splice, removed) in cuts.into_iter().rev() {
-        if splice.is_identity() {
-            continue;
-        }
-
-        let from = splice.p().strict_add_signed(shift);
-        let new_to = from + splice.text().len();
-
-        shift += splice.text().len() as isize - removed.len() as isize;
-        edits.push(Edit { from, removed, new_to });
-    }
-
-    edits
 }
 
 pub fn text_from_utf8(bytes: &[u8]) -> anyhow::Result<Rope> {
