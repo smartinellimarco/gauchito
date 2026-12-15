@@ -458,36 +458,6 @@ function buf:pin(pos, gravity) end
 ---@return string? err # `not a pin` or `out of order`
 function buf:place(pin) end
 
---- Answers what the buffer is made of, to look at: nothing here is needed to edit, and a config
---- that draws it shows why a position stays on its text.
----
---- `fragments` are the runs of bytes the text was put in with, in the order of the text, the ones
---- taken out too: each with the `op` of the batch that put it in, which `part` of that batch it
---- is, the bytes of that part it covers from `start` for `len`, whether it is `visible`, the ops of
---- the batches that deleted it in `deletes`, and its `text`. `batches` are the batches in the
---- order this buffer took them: each with its `version`, its `op`, the ops it `undoes` when it is
---- an undo, and whether it is `out`, taken out by an undo that stands. An edit also has its
---- `cuts`, which is all its op says and what another buffer merges: for each, the pin of the byte
---- its `text` went `after`, nil at the start of the text, and the runs it `removed`, each `from`
---- the pin of its first byte for `len` bytes. `marks` are both ends of every mark, as the pins
---- `buf:pin` would answer, with the mark's `data`. What a selection holds on to is in `sel:dump`.
----
---- The rest is how the fragments are kept. Each has an `id`, its slot in an array, which it never
---- leaves. `nodes` are the tree that keeps them in the order of the text, from `root`: each with
---- its `id`, a slot of that same array, its `parent`, whether it is a `leaf`, the ids it `holds`,
---- fragments in a leaf and nodes otherwise, and the sums of what is under it, the `visible` bytes
---- and the `hidden` ones, with the `count` of fragments. `index` is what finds a byte by its name: an entry for each
---- fragment, sorted, with its `op`, its `part`, the first byte it covers in `start` and its `id`.
---- `hidden` is the text of the fragments taken out, in the order of the text.
----
---- ```lua
---- for _, fragment in ipairs(buf:dump().fragments) do
----     print(fragment.op, fragment.visible, fragment.text)
---- end
---- ```
----@return { fragments: table[], batches: table[], marks: table[], root: integer, nodes: table[], index: table[], hidden: string }
-function buf:dump() end
-
 --- Answers the name of the batch of `version`: text that means the same batch in every replica.
 --- It is how something that speaks of batches outlives a buffer or travels, as an undo history
 --- kept in a file: versions belong to one buffer, and `buf:batch` answers the version a name has
@@ -706,12 +676,6 @@ local sel = {}
 ---@param ranges gauchito.Range[] # at least one
 ---@param primary? integer # index into `ranges`, 1 when left out
 function sel:set(ranges, primary) end
-
---- Answers what the ranges hold on to, to look at, as `buf:dump` does for a buffer: for each range
---- as it was set, the pins of its `anchor` and of its `head`, which `buf:place` turns back into
---- positions. Nothing here is needed to edit.
----@return { anchor: string, head: string }[]
-function sel:dump() end
 
 -- # Marks
 --

@@ -27,15 +27,6 @@ struct Node<T: Measured> {
     kind: Kind<T>,
 }
 
-pub(crate) struct Shape<S> {
-    pub(crate) id: usize,
-    pub(crate) parent: Option<usize>,
-    pub(crate) sum: S,
-    pub(crate) count: usize,
-    pub(crate) leaf: bool,
-    pub(crate) holds: Vec<usize>,
-}
-
 // A sequence that finds the item at a position and says where an item is, both in O(log n): a B+
 // tree whose every node keeps the sum of what is under it, the order-statistic tree of CLRS 14.1.
 // An item is a node like any other, with a parent and a sum, so each walk is written once.
@@ -186,19 +177,6 @@ impl<T: Measured> Seq<T> {
         at
     }
 
-    pub(crate) fn shape(&self) -> (usize, Vec<Shape<T::Sum>>) {
-        let mut shapes = Vec::new();
-
-        for (id, node) in self.nodes.iter().enumerate() {
-            let Kind::Inner(children) = &node.kind else { continue };
-            let (count, leaf) = (self.count(id), self.holds_items(id));
-
-            shapes.push(Shape { id, parent: node.parent, sum: node.sum, count, leaf, holds: children.clone() });
-        }
-
-        (self.root, shapes)
-    }
-
     fn walk(&self, node: NodeId, out: &mut Vec<ItemId>) {
         let children = self.children(node);
 
@@ -215,13 +193,6 @@ impl<T: Measured> Seq<T> {
 
     fn holds_items(&self, node: NodeId) -> bool {
         self.children(node).first().is_none_or(|&child| matches!(self.nodes[child].kind, Kind::Item { .. }))
-    }
-
-    fn count(&self, node: NodeId) -> usize {
-        match &self.nodes[node].kind {
-            Kind::Item { .. } => 1,
-            Kind::Inner(children) => children.iter().map(|&child| self.count(child)).sum(),
-        }
     }
 
     fn chain(&mut self, left: Option<ItemId>, right: Option<ItemId>) {

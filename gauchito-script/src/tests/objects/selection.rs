@@ -125,26 +125,3 @@ fn an_end_goes_before_or_after_what_is_typed_at_it_by_the_gravity_it_was_set_wit
          sel:set: gravity is 'left' or 'right', not 'up'|sel:set: gravity is the anchor's and the head's"
     );
 }
-
-#[test]
-fn a_selection_dumps_the_pins_its_ranges_hold_on_to() {
-    let (rt, _keys) = runtime(vec![]);
-    let seen = eval::<String>(
-        &rt,
-        r#"
-            local buf = gauchito.buffer('hola mundo')
-            local sel = gauchito.selection(buf)
-
-            sel:set({ { anchor = 7, head = 2 } })
-
-            local cut = buf:apply({ gauchito.splice(0, 5, '') })
-            local held = sel:dump()[1]
-            local gone = buf:place(held.anchor) .. ' ' .. buf:place(held.head)
-
-            buf:undo({ cut })
-            return gone .. ' ' .. buf:place(held.anchor) .. ' ' .. buf:place(held.head)
-            "#,
-    );
-
-    assert_eq!(seen, "2 0 7 2");
-}

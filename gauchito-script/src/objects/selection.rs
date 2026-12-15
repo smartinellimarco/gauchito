@@ -111,20 +111,5 @@ impl LuaUserData for LuaSelection {
 
             Ok(())
         });
-
-        methods.add_method("dump", |lua, this, ()| {
-            let buf = this.buf.borrow();
-            let mut ranges = Vec::new();
-
-            for (anchor, head) in this.selection.borrow().pins(&buf) {
-                let t = lua.create_table()?;
-
-                t.set("anchor", anchor)?;
-                t.set("head", head)?;
-                ranges.push(t);
-            }
-
-            Ok(ranges)
-        });
     }
 }

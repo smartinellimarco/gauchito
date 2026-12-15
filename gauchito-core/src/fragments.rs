@@ -4,7 +4,7 @@ use std::ops::{Add, Sub};
 use ropey::{Rope, RopeSlice};
 
 use crate::names;
-use crate::seq::{ItemId, Measured, Seq, Shape};
+use crate::seq::{ItemId, Measured, Seq};
 use crate::splice::{Edit, Gravity, Splice};
 
 // The names as one replica says them, with an op named by its version.
@@ -58,16 +58,6 @@ impl Measured for Fragment {
     fn measure(&self) -> Bytes {
         if self.visible { Bytes { visible: self.len, hidden: 0 } } else { Bytes { visible: 0, hidden: self.len } }
     }
-}
-
-pub(crate) struct Piece {
-    pub(crate) id: ItemId,
-    pub(crate) insert: Insert,
-    pub(crate) start: usize,
-    pub(crate) len: usize,
-    pub(crate) deletes: Vec<u64>,
-    pub(crate) visible: bool,
-    pub(crate) text: String,
 }
 
 // The text as a sequence CRDT keeps it: every byte ever put in stays, in document order, cut into
@@ -160,40 +150,6 @@ impl Fragments {
         let byte = self.bytes(id).byte(at - self.seq.get(id).start);
 
         byte & 0xc0 != 0x80
-    }
-
-    pub(crate) fn pieces(&self) -> Vec<Piece> {
-        let mut pieces = Vec::new();
-        let mut at = self.seq.first();
-
-        while let Some(id) = at {
-            let f = self.seq.get(id);
-
-            pieces.push(Piece {
-                id,
-                insert: f.insert,
-                start: f.start,
-                len: f.len,
-                deletes: f.deletes.clone(),
-                visible: f.visible,
-                text: self.bytes(id).to_string(),
-            });
-            at = self.seq.next(id);
-        }
-
-        pieces
-    }
-
-    pub(crate) fn shape(&self) -> (usize, Vec<Shape<Bytes>>) {
-        self.seq.shape()
-    }
-
-    pub(crate) fn index(&self) -> Vec<(Insert, usize, ItemId)> {
-        self.by_char.iter().map(|(&(insert, start), &id)| (insert, start, id)).collect()
-    }
-
-    pub(crate) fn hidden(&self) -> String {
-        self.hidden.to_string()
     }
 
     pub(crate) fn len_of(&self, insert: Insert) -> usize {

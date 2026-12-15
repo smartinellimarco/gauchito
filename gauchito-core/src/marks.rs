@@ -148,25 +148,6 @@ impl<D> Marks<D> {
         found
     }
 
-    pub fn pins(&self, buf: &Buffer) -> Vec<(String, String, Option<Rc<D>>)> {
-        let mut held: Vec<(&MarkId, &Mark<D>)> = Vec::new();
-        let mut pins = Vec::new();
-
-        for lane in self.lanes.values() {
-            if lane.ns.strong_count() > 0 {
-                held.extend(&lane.marks);
-            }
-        }
-
-        held.sort_by_key(|&(id, _)| id);
-
-        for (_, mark) in held {
-            pins.push((buf.anchor_text(mark.from), buf.anchor_text(mark.to), mark.data.clone()));
-        }
-
-        pins
-    }
-
     fn lookup(&self, ns: &Namespace, ids: &[MarkId]) -> Result<Vec<&Mark<D>>, MarkId> {
         let lane = self.lanes.get(&ns.key());
         let mut marks = Vec::new();

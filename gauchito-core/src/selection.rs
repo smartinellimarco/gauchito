@@ -72,16 +72,6 @@ impl Selection {
 
         self.primary = primary;
     }
-
-    pub fn pins(&self, buf: &Buffer) -> Vec<(String, String)> {
-        let mut pins = Vec::new();
-
-        for &(anchor, head) in &self.ranges {
-            pins.push((buf.anchor_text(anchor), buf.anchor_text(head)));
-        }
-
-        pins
-    }
 }
 
 fn stretch(span: Span) -> Stretch {

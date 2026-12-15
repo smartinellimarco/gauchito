@@ -50,10 +50,6 @@ impl Undo {
         &self.out
     }
 
-    pub(crate) fn is_out(&self, version: u64) -> bool {
-        self.out.contains(&version)
-    }
-
     // The rule from scratch, for the text as it was at a version: `out` is this at the latest one.
     // The slow part it spares: `record` visits only the batches an undo flips, where this walks
     // every undo there ever was, so an undo costs the same however long the history is.

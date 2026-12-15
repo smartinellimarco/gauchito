@@ -37,57 +37,6 @@ struct Local<'a> {
     texts: Vec<&'a str>,
 }
 
-pub struct Piece {
-    pub id: usize,
-    pub op: String,
-    pub part: usize,
-    pub start: usize,
-    pub len: usize,
-    pub visible: bool,
-    pub deletes: Vec<String>,
-    pub text: String,
-}
-
-pub struct Said {
-    pub after: Option<String>,
-    pub removed: Vec<(String, usize)>,
-    pub text: String,
-}
-
-pub struct Batch {
-    pub version: u64,
-    pub op: String,
-    pub cuts: Vec<Said>,
-    pub undoes: Vec<String>,
-    pub out: bool,
-}
-
-pub struct Node {
-    pub id: usize,
-    pub parent: Option<usize>,
-    pub visible: usize,
-    pub hidden: usize,
-    pub count: usize,
-    pub leaf: bool,
-    pub holds: Vec<usize>,
-}
-
-pub struct Indexed {
-    pub op: String,
-    pub part: usize,
-    pub start: usize,
-    pub id: usize,
-}
-
-pub struct Dump {
-    pub pieces: Vec<Piece>,
-    pub batches: Vec<Batch>,
-    pub root: usize,
-    pub nodes: Vec<Node>,
-    pub index: Vec<Indexed>,
-    pub hidden: String,
-}
-
 pub struct Buffer {
     pub id: BufferId,
     fragments: Fragments,
@@ -203,7 +152,7 @@ impl Buffer {
             return None;
         }
 
-        Some(self.op_text(v))
+        Some(self.log.id(v).to_string())
     }
 
     pub fn batch_of(&self, op: &str) -> Result<u64, Refused> {
@@ -213,88 +162,10 @@ impl Buffer {
     }
 
     pub fn pin(&self, pos: usize, gravity: Gravity) -> String {
-        self.anchor_text(self.fragments.anchor(pos, gravity))
+        self.pin_text(self.fragments.anchor(pos, gravity))
     }
 
-    pub fn dump(&self) -> Dump {
-        let mut pieces = Vec::new();
-        let mut batches = Vec::new();
-
-        for piece in self.fragments.pieces() {
-            pieces.push(Piece {
-                id: piece.id,
-                op: self.op_text(piece.insert.op),
-                part: piece.insert.cut,
-                start: piece.start,
-                len: piece.len,
-                visible: piece.visible,
-                deletes: piece.deletes.iter().map(|&v| self.op_text(v)).collect(),
-                text: piece.text,
-            });
-        }
-
-        for v in self.log.since(0) {
-            let mut cuts = Vec::new();
-            let mut undoes = Vec::new();
-
-            match self.log.did(v) {
-                Did::Edit(made) => {
-                    for (i, cut) in made.iter().enumerate() {
-                        cuts.push(self.said(v, i, cut));
-                    }
-                }
-                Did::Undo(versions) => {
-                    for &undone in versions {
-                        undoes.push(self.op_text(undone));
-                    }
-                }
-            }
-
-            batches.push(Batch { version: v, op: self.op_text(v), cuts, undoes, out: self.undo.is_out(v) });
-        }
-
-        let (root, shapes) = self.fragments.shape();
-        let mut nodes = Vec::new();
-        let mut index = Vec::new();
-
-        for shape in shapes {
-            nodes.push(Node {
-                id: shape.id,
-                parent: shape.parent,
-                visible: shape.sum.visible,
-                hidden: shape.sum.hidden,
-                count: shape.count,
-                leaf: shape.leaf,
-                holds: shape.holds,
-            });
-        }
-
-        for (insert, start, id) in self.fragments.index() {
-            index.push(Indexed { op: self.op_text(insert.op), part: insert.cut, start, id });
-        }
-
-        Dump { pieces, batches, root, nodes, index, hidden: self.fragments.hidden() }
-    }
-
-    fn said(&self, v: u64, i: usize, cut: &Cut) -> Said {
-        let mut removed = Vec::new();
-
-        for run in &cut.removed {
-            removed.push((self.anchor_text(Anchor::Before(run.from)), run.len));
-        }
-
-        Said {
-            after: cut.after.map(|byte| self.anchor_text(Anchor::After(byte))),
-            removed,
-            text: self.fragments.text_of(Insert { op: v, cut: i }),
-        }
-    }
-
-    fn op_text(&self, v: u64) -> String {
-        self.log.id(v).to_string()
-    }
-
-    pub(crate) fn anchor_text(&self, anchor: Anchor) -> String {
+    fn pin_text(&self, anchor: Anchor) -> String {
         anchor.map(|v| self.log.id(v)).to_string()
     }
 
