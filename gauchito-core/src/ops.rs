@@ -1,6 +1,7 @@
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
 
+use crate::names::{self, Insert, Run};
 use crate::wire::{Reader, put};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -9,39 +10,20 @@ pub(crate) struct OpId {
     pub(crate) replica: u64,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Name {
-    pub(crate) op: OpId,
-    pub(crate) cut: usize,
-    pub(crate) at: usize,
-}
+// The names as every replica says them, with an op named by its id.
+pub(crate) type Byte = names::Byte<OpId>;
+pub(crate) type Cut = names::Cut<OpId>;
+pub(crate) type Did = names::Did<OpId>;
+pub(crate) type Anchor = names::Anchor<OpId>;
 
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) struct Cut {
-    pub(crate) after: Option<Name>,
-    pub(crate) removed: Vec<(Name, usize)>,
-    pub(crate) text: String,
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Did {
-    Edit(Vec<Cut>),
-    Undo(Vec<OpId>),
-}
-
+// An op as it travels: who made it and where it falls in their own count, what it did, and the text
+// of each of its cuts, in their order.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Op {
     pub(crate) id: OpId,
     pub(crate) seq: u64,
     pub(crate) did: Did,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Pin {
-    Start,
-    End,
-    After(Name),
-    Before(Name),
+    pub(crate) texts: Vec<String>,
 }
 
 const EDIT: u64 = 0;
@@ -62,8 +44,8 @@ pub(crate) fn encode(ops: &[Op]) -> Vec<u8> {
                 put(&mut out, op.seq);
                 put(&mut out, cuts.len() as u64);
 
-                for cut in cuts {
-                    put_cut(&mut out, cut);
+                for (cut, text) in cuts.iter().zip(&op.texts) {
+                    put_cut(&mut out, cut, text);
                 }
             }
             Did::Undo(ids) => {
@@ -91,40 +73,44 @@ pub(crate) fn decode(bytes: &[u8]) -> Option<Vec<Op>> {
         let id = id(&mut reader)?;
         let seq = reader.number()?;
         let count = reader.number()?;
-        let did = match kind {
-            EDIT => Did::Edit(cuts(&mut reader, count)?),
-            UNDO => Did::Undo(ids(&mut reader, count)?),
+        let (did, texts) = match kind {
+            EDIT => {
+                let (cuts, texts) = cuts(&mut reader, count)?;
+
+                (Did::Edit(cuts), texts)
+            }
+            UNDO => (Did::Undo(ids(&mut reader, count)?), Vec::new()),
             _ => return None,
         };
 
-        ops.push(Op { id, seq, did });
+        ops.push(Op { id, seq, did, texts });
     }
 
     Some(ops)
 }
 
-pub(crate) fn pin_text(pin: Pin) -> String {
+pub(crate) fn pin_text(pin: Anchor) -> String {
     match pin {
-        Pin::Start => "start".to_string(),
-        Pin::End => "end".to_string(),
-        Pin::After(name) => format!("after {}", name_text(name)),
-        Pin::Before(name) => format!("before {}", name_text(name)),
+        Anchor::Start => "start".to_string(),
+        Anchor::End => "end".to_string(),
+        Anchor::After(byte) => format!("after {}", byte_text(byte)),
+        Anchor::Before(byte) => format!("before {}", byte_text(byte)),
     }
 }
 
-pub(crate) fn pin_from(text: &str) -> Option<Pin> {
+pub(crate) fn pin_from(text: &str) -> Option<Anchor> {
     match text {
-        "start" => return Some(Pin::Start),
-        "end" => return Some(Pin::End),
+        "start" => return Some(Anchor::Start),
+        "end" => return Some(Anchor::End),
         _ => {}
     }
 
-    let (side, name) = text.split_once(' ')?;
-    let name = name_from(name)?;
+    let (side, byte) = text.split_once(' ')?;
+    let byte = byte_from(byte)?;
 
     match side {
-        "after" => Some(Pin::After(name)),
-        "before" => Some(Pin::Before(name)),
+        "after" => Some(Anchor::After(byte)),
+        "before" => Some(Anchor::Before(byte)),
         _ => None,
     }
 }
@@ -139,18 +125,18 @@ pub(crate) fn id_from(text: &str) -> Option<OpId> {
     Some(OpId { lamport: lamport.parse().ok()?, replica: u64::from_str_radix(replica, 16).ok()? })
 }
 
-fn name_text(name: Name) -> String {
-    format!("{}:{}:{}", id_text(name.op), name.cut, name.at)
+fn byte_text(byte: Byte) -> String {
+    format!("{}:{}:{}", id_text(byte.insert.op), byte.insert.cut, byte.at)
 }
 
-fn name_from(text: &str) -> Option<Name> {
+fn byte_from(text: &str) -> Option<Byte> {
     let parts: Vec<&str> = text.split(':').collect();
     let [replica, lamport, cut, at] = parts.as_slice() else {
         return None;
     };
     let op = OpId { lamport: lamport.parse().ok()?, replica: u64::from_str_radix(replica, 16).ok()? };
 
-    Some(Name { op, cut: cut.parse().ok()?, at: at.parse().ok()? })
+    Some(Byte { insert: Insert { op, cut: cut.parse().ok()? }, at: at.parse().ok()? })
 }
 
 fn put_id(out: &mut Vec<u8>, id: OpId) {
@@ -158,30 +144,30 @@ fn put_id(out: &mut Vec<u8>, id: OpId) {
     put(out, id.replica);
 }
 
-fn put_name(out: &mut Vec<u8>, name: Name) {
-    put_id(out, name.op);
-    put(out, name.cut as u64);
-    put(out, name.at as u64);
+fn put_byte(out: &mut Vec<u8>, byte: Byte) {
+    put_id(out, byte.insert.op);
+    put(out, byte.insert.cut as u64);
+    put(out, byte.at as u64);
 }
 
-fn put_cut(out: &mut Vec<u8>, cut: &Cut) {
+fn put_cut(out: &mut Vec<u8>, cut: &Cut, text: &str) {
     match cut.after {
-        Some(name) => {
+        Some(byte) => {
             put(out, 1);
-            put_name(out, name);
+            put_byte(out, byte);
         }
         None => put(out, 0),
     }
 
     put(out, cut.removed.len() as u64);
 
-    for &(name, len) in &cut.removed {
-        put_name(out, name);
-        put(out, len as u64);
+    for run in &cut.removed {
+        put_byte(out, run.from);
+        put(out, run.len as u64);
     }
 
-    put(out, cut.text.len() as u64);
-    out.extend(cut.text.as_bytes());
+    put(out, text.len() as u64);
+    out.extend(text.as_bytes());
 }
 
 fn size(reader: &mut Reader) -> Option<usize> {
@@ -195,12 +181,12 @@ fn id(reader: &mut Reader) -> Option<OpId> {
     Some(OpId { lamport, replica })
 }
 
-fn name(reader: &mut Reader) -> Option<Name> {
+fn byte(reader: &mut Reader) -> Option<Byte> {
     let op = id(reader)?;
     let cut = size(reader)?;
     let at = size(reader)?;
 
-    Some(Name { op, cut, at })
+    Some(Byte { insert: Insert { op, cut }, at })
 }
 
 fn ids(reader: &mut Reader, count: u64) -> Option<Vec<OpId>> {
@@ -213,35 +199,39 @@ fn ids(reader: &mut Reader, count: u64) -> Option<Vec<OpId>> {
     Some(ids)
 }
 
-fn cuts(reader: &mut Reader, count: u64) -> Option<Vec<Cut>> {
+fn cuts(reader: &mut Reader, count: u64) -> Option<(Vec<Cut>, Vec<String>)> {
     let mut cuts = Vec::new();
+    let mut texts = Vec::new();
 
     for _ in 0..count {
-        cuts.push(cut(reader)?);
+        let (cut, text) = cut(reader)?;
+
+        cuts.push(cut);
+        texts.push(text);
     }
 
-    Some(cuts)
+    Some((cuts, texts))
 }
 
-fn cut(reader: &mut Reader) -> Option<Cut> {
+fn cut(reader: &mut Reader) -> Option<(Cut, String)> {
     let after = match reader.number()? {
         0 => None,
-        1 => Some(name(reader)?),
+        1 => Some(byte(reader)?),
         _ => return None,
     };
     let mut removed = Vec::new();
 
     for _ in 0..reader.number()? {
-        let from = name(reader)?;
+        let from = byte(reader)?;
         let len = size(reader)?;
 
-        removed.push((from, len));
+        removed.push(Run { from, len });
     }
 
     let len = size(reader)?;
     let text = String::from_utf8(reader.take(len)?.to_vec()).ok()?;
 
-    Some(Cut { after, removed, text })
+    Some((Cut { after, removed }, text))
 }
 
 #[cfg(test)]

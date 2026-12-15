@@ -4,9 +4,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use anyhow::anyhow;
 use ropey::Rope;
 
-use crate::fragments::{Anchor, Char, Cut, Fragments};
-use crate::log::{Entry, Log};
-use crate::ops::{self, Did, Name, Op, OpId, Pin};
+use crate::fragments::{Anchor, Byte, Cut, Fragments, Insert, Run};
+use crate::log::{Did, Log};
+use crate::ops::{self, Op, OpId};
 use crate::splice::{Edit, Gravity, Splice};
 use crate::undo::Undo;
 use crate::vector::Vector;
@@ -28,11 +28,12 @@ pub enum Refused {
     OutOfOrder,
 }
 
-type Coming<'a> = HashMap<OpId, (u64, &'a [ops::Cut])>;
+type Coming<'a> = HashMap<OpId, (u64, &'a [String])>;
 
+// An op as this replica takes it: what it did, in this replica's names, and the texts it brings.
 struct Local<'a> {
     id: OpId,
-    entry: Entry,
+    did: Did,
     texts: Vec<&'a str>,
 }
 
@@ -116,7 +117,7 @@ impl Buffer {
 
         if text.len() > 0 {
             let whole = Cut { after: None, removed: Vec::new() };
-            let version = buf.log.admit(buf.log.stamp(), Entry::Edit(vec![whole]));
+            let version = buf.log.admit(buf.log.stamp(), Did::Edit(vec![whole]));
 
             buf.fragments.seed(version, text);
         }
@@ -151,7 +152,7 @@ impl Buffer {
             return None;
         }
 
-        let touched = self.take(Local { id: self.log.stamp(), entry: Entry::Edit(cuts), texts });
+        let touched = self.take(Local { id: self.log.stamp(), did: Did::Edit(cuts), texts });
 
         Some((self.log.version(), self.settle(&touched)))
     }
@@ -165,7 +166,7 @@ impl Buffer {
             return None;
         }
 
-        let touched = self.take(Local { id: self.log.stamp(), entry: Entry::Undo(versions), texts: Vec::new() });
+        let touched = self.take(Local { id: self.log.stamp(), did: Did::Undo(versions), texts: Vec::new() });
 
         Some((self.log.version(), self.settle(&touched)))
     }
@@ -222,8 +223,8 @@ impl Buffer {
         for piece in self.fragments.pieces() {
             pieces.push(Piece {
                 id: piece.id,
-                op: self.op_text(piece.insert.0),
-                part: piece.insert.1,
+                op: self.op_text(piece.insert.op),
+                part: piece.insert.cut,
                 start: piece.start,
                 len: piece.len,
                 visible: piece.visible,
@@ -236,13 +237,13 @@ impl Buffer {
             let mut cuts = Vec::new();
             let mut undoes = Vec::new();
 
-            match self.log.entry(v) {
-                Entry::Edit(made) => {
+            match self.log.did(v) {
+                Did::Edit(made) => {
                     for (i, cut) in made.iter().enumerate() {
                         cuts.push(self.said(v, i, cut));
                     }
                 }
-                Entry::Undo(versions) => {
+                Did::Undo(versions) => {
                     for &undone in versions {
                         undoes.push(self.op_text(undone));
                     }
@@ -269,7 +270,7 @@ impl Buffer {
         }
 
         for (insert, start, id) in self.fragments.index() {
-            index.push(Indexed { op: self.op_text(insert.0), part: insert.1, start, id });
+            index.push(Indexed { op: self.op_text(insert.op), part: insert.cut, start, id });
         }
 
         Dump { pieces, batches, root, nodes, index, hidden: self.fragments.hidden() }
@@ -278,14 +279,14 @@ impl Buffer {
     fn said(&self, v: u64, i: usize, cut: &Cut) -> Said {
         let mut removed = Vec::new();
 
-        for &(from, len) in &cut.removed {
-            removed.push((self.anchor_text(Anchor::Before(from)), len));
+        for run in &cut.removed {
+            removed.push((self.anchor_text(Anchor::Before(run.from)), run.len));
         }
 
         Said {
-            after: cut.after.map(|c| self.anchor_text(Anchor::After(c))),
+            after: cut.after.map(|byte| self.anchor_text(Anchor::After(byte))),
             removed,
-            text: self.fragments.text_of((v, i)),
+            text: self.fragments.text_of(Insert { op: v, cut: i }),
         }
     }
 
@@ -294,23 +295,16 @@ impl Buffer {
     }
 
     pub(crate) fn anchor_text(&self, anchor: Anchor) -> String {
-        let pin = match anchor {
-            Anchor::Start => Pin::Start,
-            Anchor::End => Pin::End,
-            Anchor::After(c) => Pin::After(self.log.name(c)),
-            Anchor::Before(c) => Pin::Before(self.log.name(c)),
-        };
-
-        ops::pin_text(pin)
+        ops::pin_text(anchor.map(|v| self.log.id(v)))
     }
 
     pub fn place(&self, pin: &str) -> Result<usize, Refused> {
         let nothing = HashMap::new();
         let anchor = match ops::pin_from(pin).ok_or(Refused::Malformed)? {
-            Pin::Start => Anchor::Start,
-            Pin::End => Anchor::End,
-            Pin::After(name) => Anchor::After(self.char(name, 1, &nothing)?),
-            Pin::Before(name) => Anchor::Before(self.char(name, 0, &nothing)?),
+            ops::Anchor::Start => Anchor::Start,
+            ops::Anchor::End => Anchor::End,
+            ops::Anchor::After(name) => Anchor::After(self.byte(name, 1, &nothing)?),
+            ops::Anchor::Before(name) => Anchor::Before(self.byte(name, 0, &nothing)?),
         };
 
         Ok(self.fragments.place(anchor))
@@ -338,41 +332,18 @@ impl Buffer {
     }
 
     fn op(&self, v: u64) -> Op {
-        let did = match self.log.entry(v) {
-            Entry::Edit(cuts) => {
-                let mut named = Vec::new();
+        let did = self.log.did(v).map(|v| self.log.id(v));
+        let mut texts = Vec::new();
 
-                for (i, cut) in cuts.iter().enumerate() {
-                    let mut removed = Vec::new();
+        for cut in 0..self.log.cuts(v).len() {
+            texts.push(self.fragments.text_of(Insert { op: v, cut }));
+        }
 
-                    for &(from, len) in &cut.removed {
-                        removed.push((self.log.name(from), len));
-                    }
-
-                    let after = cut.after.map(|c| self.log.name(c));
-                    let text = self.fragments.text_of((v, i));
-
-                    named.push(ops::Cut { after, removed, text });
-                }
-
-                Did::Edit(named)
-            }
-            Entry::Undo(versions) => {
-                let mut ids = Vec::new();
-
-                for &undone in versions {
-                    ids.push(self.log.id(undone));
-                }
-
-                Did::Undo(ids)
-            }
-        };
-
-        Op { id: self.log.id(v), seq: self.log.seq(v), did }
+        Op { id: self.log.id(v), seq: self.log.seq(v), did, texts }
     }
 
     // Parse, don't validate: checking a message answers its ops as this replica takes them, every
-    // name turned into the char it stands for, so nothing after it looks a name up again or has to
+    // name turned into the byte it stands for, so nothing after it looks a name up again or has to
     // trust one (King, 2019: https://lexi-lambda.github.io/blog/2019/11/05/parse-don-t-validate/).
     // A name may point into an op earlier in the same message, which has no version yet: it gets
     // the one it is about to have, since the ops are taken in this order.
@@ -399,32 +370,28 @@ impl Buffer {
             seen.add(op.id.replica);
 
             let version = self.log.version() + 1 + new.len() as u64;
-            let mut texts = Vec::new();
-            let entry = match &op.did {
-                Did::Edit(cuts) => {
+            let did = match &op.did {
+                ops::Did::Edit(cuts) => {
                     let mut made = Vec::new();
 
                     for cut in cuts {
                         let mut removed = Vec::new();
                         let after = match cut.after {
-                            Some(name) => Some(self.char(name, 1, &coming)?),
+                            Some(name) => Some(self.byte(name, 1, &coming)?),
                             None => None,
                         };
 
-                        for &(from, len) in &cut.removed {
-                            self.char(from, len, &coming)?;
-                            removed.push((self.char(from, 0, &coming)?, len));
+                        for run in &cut.removed {
+                            self.byte(run.from, run.len, &coming)?;
+                            removed.push(Run { from: self.byte(run.from, 0, &coming)?, len: run.len });
                         }
 
                         made.push(Cut { after, removed });
-                        texts.push(cut.text.as_str());
                     }
 
-                    coming.insert(op.id, (version, cuts));
-
-                    Entry::Edit(made)
+                    Did::Edit(made)
                 }
-                Did::Undo(ids) => {
+                ops::Did::Undo(ids) => {
                     let mut versions = Vec::new();
 
                     for id in ids {
@@ -434,28 +401,28 @@ impl Buffer {
                         versions.push(here.or(ahead).ok_or(Refused::OutOfOrder)?);
                     }
 
-                    coming.insert(op.id, (version, &[]));
-
-                    Entry::Undo(versions)
+                    Did::Undo(versions)
                 }
             };
 
-            new.push(Local { id: op.id, entry, texts });
+            coming.insert(op.id, (version, &op.texts));
+            new.push(Local { id: op.id, did, texts: op.texts.iter().map(String::as_str).collect() });
         }
 
         Ok(new)
     }
 
-    fn char(&self, name: Name, past: usize, coming: &Coming) -> Result<Char, Refused> {
+    fn byte(&self, name: ops::Byte, past: usize, coming: &Coming) -> Result<Byte, Refused> {
+        let cut = name.insert.cut;
         let at = name.at.saturating_add(past);
-        let (version, fits) = match (self.log.version_of(name.op), coming.get(&name.op)) {
+        let (version, fits) = match (self.log.version_of(name.insert.op), coming.get(&name.insert.op)) {
             (Some(v), _) => {
-                let insert = (v, name.cut);
+                let insert = Insert { op: v, cut };
 
                 (v, name.at < self.fragments.len_of(insert) && self.fragments.is_boundary(insert, at))
             }
-            (None, Some(&(v, cuts))) => {
-                let text = cuts.get(name.cut).map_or("", |cut| cut.text.as_str());
+            (None, Some(&(v, texts))) => {
+                let text = texts.get(cut).map_or("", String::as_str);
 
                 (v, name.at < text.len() && text.is_char_boundary(at))
             }
@@ -466,7 +433,7 @@ impl Buffer {
             return Err(Refused::Malformed);
         }
 
-        Ok(Char { insert: (version, name.cut), at: name.at })
+        Ok(Byte { insert: Insert { op: version, cut }, at: name.at })
     }
 
     fn settle(&mut self, versions: &[u64]) -> Vec<Edit> {
@@ -474,7 +441,9 @@ impl Buffer {
 
         for &v in versions {
             for (i, cut) in self.log.cuts(v).iter().enumerate() {
-                runs.push((Char { insert: (v, i), at: 0 }, self.fragments.len_of((v, i))));
+                let insert = Insert { op: v, cut: i };
+
+                runs.push(Run { from: Byte { insert, at: 0 }, len: self.fragments.len_of(insert) });
                 runs.extend(&cut.removed);
             }
         }
@@ -483,16 +452,16 @@ impl Buffer {
     }
 
     fn take(&mut self, op: Local) -> Vec<u64> {
-        let version = self.log.admit(op.id, op.entry);
+        let version = self.log.admit(op.id, op.did);
         let log = &self.log;
 
-        match log.entry(version) {
-            Entry::Edit(cuts) => {
+        match log.did(version) {
+            Did::Edit(cuts) => {
                 self.fragments.receive(version, cuts, &op.texts, |v| log.id(v));
 
                 vec![version]
             }
-            Entry::Undo(_) => self.undo.record(log, version),
+            Did::Undo(_) => self.undo.record(log, version),
         }
     }
 }

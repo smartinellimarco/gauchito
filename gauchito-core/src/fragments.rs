@@ -3,38 +3,16 @@ use std::ops::{Add, Sub};
 
 use ropey::{Rope, RopeSlice};
 
+use crate::names;
 use crate::seq::{ItemId, Measured, Seq, Shape};
 use crate::splice::{Edit, Gravity, Splice};
 
-type Insert = (u64, usize);
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Char {
-    pub(crate) insert: Insert,
-    pub(crate) at: usize,
-}
-
-pub(crate) struct Cut {
-    pub(crate) after: Option<Char>,
-    pub(crate) removed: Vec<(Char, usize)>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Anchor {
-    Start,
-    End,
-    After(Char),
-    Before(Char),
-}
-
-impl Anchor {
-    pub(crate) fn gravity(self) -> Gravity {
-        match self {
-            Anchor::Start | Anchor::After(_) => Gravity::Left,
-            Anchor::End | Anchor::Before(_) => Gravity::Right,
-        }
-    }
-}
+// The names as one replica says them, with an op named by its version.
+pub(crate) type Insert = names::Insert<u64>;
+pub(crate) type Byte = names::Byte<u64>;
+pub(crate) type Run = names::Run<u64>;
+pub(crate) type Cut = names::Cut<u64>;
+pub(crate) type Anchor = names::Anchor<u64>;
 
 struct Fragment {
     insert: Insert,
@@ -45,7 +23,7 @@ struct Fragment {
 }
 
 impl Fragment {
-    fn holds(&self, c: Char) -> bool {
+    fn holds(&self, c: Byte) -> bool {
         self.insert == c.insert && self.start <= c.at && c.at < self.start + self.len
     }
 }
@@ -111,10 +89,11 @@ impl Fragments {
     // The text a buffer starts with is the one fragment born shown: its rope comes in whole, at the
     // cost of a pointer, where any other text an op brings is copied in through the hidden rope.
     pub(crate) fn seed(&mut self, version: u64, text: Rope) {
-        let whole = Fragment { insert: (version, 0), start: 0, len: text.len(), deletes: Vec::new(), visible: true };
+        let insert = Insert { op: version, cut: 0 };
+        let whole = Fragment { insert, start: 0, len: text.len(), deletes: Vec::new(), visible: true };
         let id = self.seq.insert_before(None, whole);
 
-        self.by_char.insert(((version, 0), 0), id);
+        self.by_char.insert((insert, 0), id);
         self.visible = text;
     }
 
@@ -143,7 +122,7 @@ impl Fragments {
             if f.visible {
                 let len = (f.len - k).min(left);
 
-                removed.push((self.char(id, k), len));
+                removed.push(Run { from: self.byte(id, k), len });
                 left -= len;
             }
 
@@ -160,18 +139,12 @@ impl Fragments {
     // The second phase, the same for an op made here and one that came from another replica.
     pub(crate) fn receive<R: Ord>(&mut self, version: u64, cuts: &[Cut], texts: &[&str], rank: impl Fn(u64) -> R) {
         for (i, cut) in cuts.iter().enumerate() {
-            for &(from, len) in &cut.removed {
-                self.strike(from, len, version);
+            for run in &cut.removed {
+                self.strike(run.from, run.len, version);
             }
 
-            self.integrate((version, i), cut.after, texts[i], &rank);
+            self.integrate(Insert { op: version, cut: i }, cut.after, texts[i], &rank);
         }
-    }
-
-    pub(crate) fn byte(&self, insert: Insert, at: usize) -> u8 {
-        let id = self.holder(Char { insert, at }).expect("a named char is in a fragment");
-
-        self.bytes(id).byte(at - self.seq.get(id).start)
     }
 
     // A char boundary as `str::is_char_boundary` has it: the end of the text, or a byte that does
@@ -179,7 +152,14 @@ impl Fragments {
     pub(crate) fn is_boundary(&self, insert: Insert, at: usize) -> bool {
         let len = self.len_of(insert);
 
-        at == len || (at < len && self.byte(insert, at) & 0xc0 != 0x80)
+        if at >= len {
+            return at == len;
+        }
+
+        let id = self.holder(Byte { insert, at }).expect("a named byte is in a fragment");
+        let byte = self.bytes(id).byte(at - self.seq.get(id).start);
+
+        byte & 0xc0 != 0x80
     }
 
     pub(crate) fn pieces(&self) -> Vec<Piece> {
@@ -260,7 +240,7 @@ impl Fragments {
             Anchor::After(c) => (c, 1),
             Anchor::Before(c) => (c, 0),
         };
-        let id = self.holder(c).expect("a named char is in a fragment");
+        let id = self.holder(c).expect("a named byte is in a fragment");
         let f = self.seq.get(id);
         let mut before = self.seq.offset(id);
 
@@ -277,35 +257,35 @@ impl Fragments {
         self.seq.find(pos, |sum| sum.visible)
     }
 
-    fn char(&self, id: ItemId, k: usize) -> Char {
+    fn byte(&self, id: ItemId, k: usize) -> Byte {
         let f = self.seq.get(id);
 
-        Char { insert: f.insert, at: f.start + k }
+        Byte { insert: f.insert, at: f.start + k }
     }
 
-    fn holder(&self, c: Char) -> Option<ItemId> {
+    fn holder(&self, c: Byte) -> Option<ItemId> {
         let (_, &id) = self.by_char.range(..=(c.insert, c.at)).next_back()?;
 
         self.seq.get(id).holds(c).then_some(id)
     }
 
-    fn origin(&self, pos: usize) -> Option<Char> {
+    fn origin(&self, pos: usize) -> Option<Byte> {
         let at = match self.at(pos) {
-            Some((id, k)) if k > 0 => return Some(self.char(id, k - 1)),
+            Some((id, k)) if k > 0 => return Some(self.byte(id, k - 1)),
             Some((id, _)) => Some(id),
             None => None,
         };
         let id = self.seq.before(at)?;
 
-        Some(self.char(id, self.seq.get(id).len - 1))
+        Some(self.byte(id, self.seq.get(id).len - 1))
     }
 
-    fn strike(&mut self, from: Char, len: usize, version: u64) {
+    fn strike(&mut self, from: Byte, len: usize, version: u64) {
         let end = from.at + len;
         let mut at = from.at;
 
         while at < end {
-            let id = self.starting(Char { insert: from.insert, at });
+            let id = self.starting(Byte { insert: from.insert, at });
 
             if self.seq.get(id).len > end - at {
                 self.split(id, end - at);
@@ -322,12 +302,12 @@ impl Fragments {
     // applications", 2011: https://doi.org/10.1016/j.jpdc.2010.12.006).
     // The slow part of a key: the text is born hidden, like any text an op brings, and `refresh`
     // moves it to the shown rope. A key so crosses the hidden rope, where once it went straight in.
-    fn integrate<R: Ord>(&mut self, insert: Insert, after: Option<Char>, text: &str, rank: &impl Fn(u64) -> R) {
+    fn integrate<R: Ord>(&mut self, insert: Insert, after: Option<Byte>, text: &str, rank: &impl Fn(u64) -> R) {
         if text.is_empty() {
             return;
         }
 
-        let rank = |insert: Insert| (rank(insert.0), insert.1);
+        let rank = |insert: Insert| (rank(insert.op), insert.cut);
         let mut at = match after {
             Some(c) => self.past(c),
             None => self.seq.first(),
@@ -348,8 +328,8 @@ impl Fragments {
         self.hidden.insert(self.seq.offset(id).hidden, text);
     }
 
-    fn starting(&mut self, c: Char) -> ItemId {
-        let id = self.holder(c).expect("a named char is in a fragment");
+    fn starting(&mut self, c: Byte) -> ItemId {
+        let id = self.holder(c).expect("a named byte is in a fragment");
         let k = c.at - self.seq.get(id).start;
 
         if k == 0 {
@@ -359,8 +339,8 @@ impl Fragments {
         self.split(id, k)
     }
 
-    fn past(&mut self, c: Char) -> Option<ItemId> {
-        let id = self.holder(c).expect("a named char is in a fragment");
+    fn past(&mut self, c: Byte) -> Option<ItemId> {
+        let id = self.holder(c).expect("a named byte is in a fragment");
         let f = self.seq.get(id);
         let k = c.at - f.start + 1;
 
@@ -415,11 +395,13 @@ impl Fragments {
         self.seq.update(id, |f| f.visible = true);
     }
 
-    pub(crate) fn refresh(&mut self, runs: &[(Char, usize)], out: &HashSet<u64>) -> Vec<Edit> {
+    pub(crate) fn refresh(&mut self, runs: &[Run], out: &HashSet<u64>) -> Vec<Edit> {
         let mut ids = Vec::new();
 
-        for &(from, len) in runs {
-            for (_, &id) in self.by_char.range((from.insert, from.at)..(from.insert, from.at + len)) {
+        for run in runs {
+            let (insert, at) = (run.from.insert, run.from.at);
+
+            for (_, &id) in self.by_char.range((insert, at)..(insert, at + run.len)) {
                 ids.push(id);
             }
         }
@@ -491,7 +473,7 @@ impl Fragments {
     fn hold(&self, pos: usize, gravity: Gravity, find: impl Fn(usize) -> Option<(ItemId, usize)>) -> Anchor {
         if gravity == Gravity::Right {
             return match find(pos) {
-                Some((id, k)) => Anchor::Before(self.char(id, k)),
+                Some((id, k)) => Anchor::Before(self.byte(id, k)),
                 None => Anchor::End,
             };
         }
@@ -501,7 +483,7 @@ impl Fragments {
         }
 
         match find(pos - 1) {
-            Some((id, k)) => Anchor::After(self.char(id, k)),
+            Some((id, k)) => Anchor::After(self.byte(id, k)),
             None => Anchor::End,
         }
     }
@@ -534,7 +516,7 @@ impl Fragments {
 fn shown_at(f: &Fragment, v: u64, out: &HashSet<u64>) -> bool {
     let deleted = f.deletes.iter().any(|&d| d <= v && !out.contains(&d));
 
-    f.insert.0 <= v && !out.contains(&f.insert.0) && !deleted
+    f.insert.op <= v && !out.contains(&f.insert.op) && !deleted
 }
 
 #[cfg(test)]

@@ -7,6 +7,7 @@ pub mod grapheme;
 mod log;
 pub mod marks;
 pub mod movement;
+mod names;
 mod ops;
 pub mod paths;
 pub mod search;

@@ -1,19 +1,32 @@
-use super::{Cut, Did, Name, Op, OpId, Pin, decode, encode, pin_from, pin_text, replica};
+use super::{Anchor, Byte, Cut, Did, Op, OpId, decode, encode, pin_from, pin_text, replica};
+use crate::names::{Insert, Run};
+
+fn byte(op: OpId, cut: usize, at: usize) -> Byte {
+    Byte { insert: Insert { op, cut }, at }
+}
 
 fn sample() -> Vec<Op> {
     let base = OpId { lamport: 0, replica: 7 };
     let typed = OpId { lamport: 3, replica: u64::MAX };
-    let cut = Cut {
-        after: Some(Name { op: base, cut: 0, at: 4 }),
-        removed: vec![(Name { op: base, cut: 0, at: 5 }, 2)],
-        text: "año".into(),
-    };
-    let start = Cut { after: None, removed: Vec::new(), text: String::new() };
+    let cut = Cut { after: Some(byte(base, 0, 4)), removed: vec![Run { from: byte(base, 0, 5), len: 2 }] };
+    let start = Cut { after: None, removed: Vec::new() };
+    let texts = vec!["año".to_string(), String::new()];
 
     vec![
-        Op { id: typed, seq: 300, did: Did::Edit(vec![cut, start]) },
-        Op { id: OpId { lamport: 4, replica: 7 }, seq: 1, did: Did::Undo(vec![typed]) },
+        Op { id: typed, seq: 300, did: Did::Edit(vec![cut, start]), texts },
+        Op { id: OpId { lamport: 4, replica: 7 }, seq: 1, did: Did::Undo(vec![typed]), texts: Vec::new() },
     ]
+}
+
+#[test]
+fn the_bytes_of_an_op_are_the_ones_a_history_kept_in_a_file_has() {
+    let written = [
+        0, 3, 255, 255, 255, 255, 255, 255, 255, 255, 255, 1, 172, 2, 2, 1, 0, 7, 0, 4, 1, 0, 7, 0, 5, 2, 4, 97, 195,
+        177, 111, 0, 0, 0, 1, 4, 7, 1, 1, 3, 255, 255, 255, 255, 255, 255, 255, 255, 255, 1,
+    ];
+
+    assert_eq!(encode(&sample()), written);
+    assert_eq!(decode(&written), Some(sample()));
 }
 
 #[test]
@@ -52,13 +65,13 @@ fn two_replicas_get_two_ids() {
 
 #[test]
 fn pins_read_back_from_their_text() {
-    let name = Name { op: OpId { lamport: 3, replica: u64::MAX }, cut: 1, at: 200 };
+    let name = byte(OpId { lamport: 3, replica: u64::MAX }, 1, 200);
 
-    for pin in [Pin::Start, Pin::End, Pin::After(name), Pin::Before(name)] {
+    for pin in [Anchor::Start, Anchor::End, Anchor::After(name), Anchor::Before(name)] {
         assert_eq!(pin_from(&pin_text(pin)), Some(pin));
     }
 
-    assert_eq!(pin_text(Pin::After(name)), "after ffffffffffffffff:3:1:200");
+    assert_eq!(pin_text(Anchor::After(name)), "after ffffffffffffffff:3:1:200");
 
     for text in
         ["", "start ", "after", "after 1:2:3", "after 1:2:3:4:5", "after g:2:3:4", "over 1:2:3:4", "before 1:-2:3:4"]

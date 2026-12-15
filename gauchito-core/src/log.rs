@@ -1,18 +1,16 @@
 use std::collections::HashMap;
 
-use crate::fragments::{Char, Cut};
-use crate::ops::{self, Name, OpId};
+use crate::fragments::Cut;
+use crate::names;
+use crate::ops::{self, OpId};
 use crate::vector::Vector;
 
-pub(crate) enum Entry {
-    Edit(Vec<Cut>),
-    Undo(Vec<u64>),
-}
+pub(crate) type Did = names::Did<u64>;
 
 struct Record {
     id: OpId,
     seq: u64,
-    entry: Entry,
+    did: Did,
 }
 
 // A replica is its log of ops, applied to the empty text in the order they arrived. A version counts
@@ -64,9 +62,9 @@ impl Log {
         OpId { lamport: self.clock + 1, replica: self.replica }
     }
 
-    pub(crate) fn admit(&mut self, id: OpId, entry: Entry) -> u64 {
+    pub(crate) fn admit(&mut self, id: OpId, did: Did) -> u64 {
         self.clock = self.clock.max(id.lamport);
-        self.records.push(Record { id, seq: self.seen.count(id.replica), entry });
+        self.records.push(Record { id, seq: self.seen.count(id.replica), did });
         self.seen.add(id.replica);
         self.known.insert(id, self.version());
 
@@ -81,30 +79,26 @@ impl Log {
         self.record(v).seq
     }
 
-    pub(crate) fn entry(&self, v: u64) -> &Entry {
-        &self.record(v).entry
+    pub(crate) fn did(&self, v: u64) -> &Did {
+        &self.record(v).did
     }
 
     pub(crate) fn cuts(&self, v: u64) -> &[Cut] {
-        match self.entry(v) {
-            Entry::Edit(cuts) => cuts,
-            Entry::Undo(_) => &[],
+        match self.did(v) {
+            Did::Edit(cuts) => cuts,
+            Did::Undo(_) => &[],
         }
     }
 
     pub(crate) fn undone(&self, v: u64) -> &[u64] {
-        match self.entry(v) {
-            Entry::Edit(_) => &[],
-            Entry::Undo(versions) => versions,
+        match self.did(v) {
+            Did::Edit(_) => &[],
+            Did::Undo(versions) => versions,
         }
     }
 
     pub(crate) fn version_of(&self, id: OpId) -> Option<u64> {
         self.known.get(&id).copied()
-    }
-
-    pub(crate) fn name(&self, c: Char) -> Name {
-        Name { op: self.id(c.insert.0), cut: c.insert.1, at: c.at }
     }
 
     pub(crate) fn seen(&self) -> &Vector {
