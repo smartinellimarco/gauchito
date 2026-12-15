@@ -250,3 +250,96 @@ fn a_window_agrees_with_a_plain_filter_whatever_was_edited() {
         }
     }
 }
+
+#[test]
+fn an_index_kept_across_edits_undos_and_merges_agrees_with_reading_every_mark() {
+    let mut seed = 0x9e3779b97f4a7c15_u64;
+    let mut next = |n: usize| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+
+        (seed % n as u64) as usize
+    };
+    let gravities = [Gravity::Left, Gravity::Right];
+    let mut windows = 0;
+
+    for run in 0..60 {
+        let mut buf = buffer(&"b".repeat(40));
+        let mut other = Buffer::new();
+        let ns = Namespace::new();
+        let mut ids = Vec::new();
+        let mut versions = Vec::new();
+
+        other.merge(&buf.ops(None)).unwrap();
+
+        for round in 0..40 {
+            let len = buf.text().len();
+
+            if round % 8 == 0 {
+                let mut specs = Vec::new();
+
+                for _ in 0..12 {
+                    let from = next(len + 1);
+                    let to = (from + next(4)).min(len);
+
+                    specs.push(spec(from, to, (gravities[next(2)], gravities[next(2)])));
+                }
+
+                ids.extend(mark(&mut buf, &ns, specs));
+                buf.marks_in(&ns, 0, len);
+            }
+
+            match next(5) {
+                0 if !versions.is_empty() => {
+                    let v = versions[next(versions.len())];
+
+                    versions.extend(buf.undo(&[v]).map(|(v, _)| v));
+                }
+                1 => {
+                    let at = next(other.text().len() + 1);
+
+                    other.apply(&[Splice::new(at, at, "o".repeat(1 + next(2)))]);
+                    buf.merge(&other.ops_past(&buf.vector()).unwrap()).unwrap();
+                    other.merge(&buf.ops_past(&other.vector()).unwrap()).unwrap();
+                }
+                2 => {
+                    let p = next(len + 1);
+                    let q = (p + next(3)).min(len);
+
+                    versions.extend(buf.apply(&[Splice::new(p, q, String::new())]).map(|(v, _)| v));
+                }
+                _ => {
+                    let at = next(len + 1);
+
+                    versions.extend(buf.apply(&[Splice::new(at, at, "x".repeat(1 + next(2)))]).map(|(v, _)| v));
+                }
+            }
+
+            buf.check();
+
+            let len = buf.text().len();
+            let from = next(len + 1);
+            let to = (from + next(6)).min(len);
+            let mut plain = Vec::new();
+
+            for read in buf.marks(&ns, &ids).unwrap() {
+                let starts_in_it = from <= read.from && read.from <= to;
+                let reaches_into_it = read.from < from && from < read.to;
+
+                if starts_in_it || reaches_into_it {
+                    plain.push((read.from, read.to, read.id));
+                }
+            }
+
+            plain.sort();
+
+            let found: Vec<_> = buf.marks_in(&ns, from, to).iter().map(|r| (r.from, r.to, r.id)).collect();
+
+            assert_eq!(found, plain, "run {run} round {round} window {from}..{to}");
+            windows += 1;
+        }
+    }
+
+    assert!(windows > 2000);
+}

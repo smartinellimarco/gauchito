@@ -92,6 +92,13 @@ impl Log {
         }
     }
 
+    pub(crate) fn undone(&self, v: u64) -> &[u64] {
+        match self.entry(v) {
+            Entry::Edit(_) => &[],
+            Entry::Undo(versions) => versions,
+        }
+    }
+
     pub(crate) fn version_of(&self, id: OpId) -> Option<u64> {
         self.known.get(&id).copied()
     }

@@ -153,6 +153,10 @@ fn replicas_that_merge_the_same_ops_in_any_order_agree() {
             assert_eq!(text(&r.buf), text(&replicas[0].buf), "seed {seed}");
             assert_eq!(places(r), places(&replicas[0]), "seed {seed}");
         }
+
+        for r in &replicas {
+            r.buf.check();
+        }
     }
 }
 

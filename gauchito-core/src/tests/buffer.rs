@@ -4,6 +4,15 @@ use crate::buffer::{Buffer, is_batch};
 use crate::marks::{MarkId, Namespace, Spec};
 use crate::splice::{Edit, Gravity, Splice};
 
+impl Buffer {
+    pub(crate) fn check(&self) {
+        let out = self.undo.out_at(&self.log, self.log.version());
+
+        assert_eq!(self.undo.out(), &out, "what is out now is the rule read at the latest version");
+        self.fragments.check(self.undo.out());
+    }
+}
+
 fn pin(buf: &mut Buffer, ns: &Namespace, at: usize, gravity: Gravity) -> MarkId {
     buf.mark(ns, vec![Spec { from: at, to: at, gravity: (gravity, gravity), data: None }])[0]
 }

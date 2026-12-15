@@ -10,6 +10,7 @@ use crate::log::{Entry, Log};
 use crate::marks::{Data, MarkId, Marks, Namespace, Read, Spec};
 use crate::ops::{self, Did, Name, Op, OpId, Pin};
 use crate::splice::{Edit, Gravity, Splice};
+use crate::undo::Undo;
 use crate::vector::Vector;
 
 static NEXT_BUFFER_ID: AtomicUsize = AtomicUsize::new(1);
@@ -97,6 +98,7 @@ pub struct Buffer {
     fragments: Fragments,
     pub(crate) marks: Marks,
     log: Log,
+    undo: Undo,
 }
 
 pub fn is_batch(splices: &[Splice]) -> bool {
@@ -109,7 +111,13 @@ pub fn is_batch(splices: &[Splice]) -> bool {
 
 impl Buffer {
     pub fn new() -> Self {
-        Buffer { id: BufferId::next(), fragments: Fragments::new(), marks: Marks::default(), log: Log::new() }
+        Buffer {
+            id: BufferId::next(),
+            fragments: Fragments::new(),
+            marks: Marks::default(),
+            log: Log::new(),
+            undo: Undo::default(),
+        }
     }
 
     pub fn from_utf8(bytes: &[u8]) -> anyhow::Result<Self> {
@@ -154,7 +162,7 @@ impl Buffer {
 
         let touched = self.take(Local { id: self.log.stamp(), entry: Entry::Edit(cuts), texts });
 
-        Some((self.log.version(), self.fragments.refresh(&self.runs(&touched))))
+        Some((self.log.version(), self.settle(&touched)))
     }
 
     pub fn undo(&mut self, versions: &[u64]) -> Option<(u64, Vec<Edit>)> {
@@ -168,7 +176,7 @@ impl Buffer {
 
         let touched = self.take(Local { id: self.log.stamp(), entry: Entry::Undo(versions), texts: Vec::new() });
 
-        Some((self.log.version(), self.fragments.refresh(&self.runs(&touched))))
+        Some((self.log.version(), self.settle(&touched)))
     }
 
     pub fn ops(&self, since: Option<u64>) -> Vec<u8> {
@@ -195,9 +203,7 @@ impl Buffer {
             versions.push(self.log.version());
         }
 
-        let edits = self.fragments.refresh(&self.runs(&touched));
-
-        Ok((versions, edits))
+        Ok((versions, self.settle(&touched)))
     }
 
     pub fn op_of(&self, v: u64) -> Option<String> {
@@ -253,7 +259,7 @@ impl Buffer {
                 }
             }
 
-            batches.push(Batch { version: v, op: self.op_text(v), cuts, undoes, out: self.fragments.is_out(v) });
+            batches.push(Batch { version: v, op: self.op_text(v), cuts, undoes, out: self.undo.is_out(v) });
         }
 
         for (from, to, data) in self.marks.anchors() {
@@ -317,7 +323,7 @@ impl Buffer {
     }
 
     pub fn map(&self, pos: usize, v: u64, gravity: Gravity) -> usize {
-        self.fragments.map(pos, v, gravity)
+        self.fragments.map(pos, v, gravity, &self.undo.out_at(&self.log, v))
     }
 
     pub fn replace(&mut self, bytes: &[u8]) -> anyhow::Result<Option<(u64, Vec<Edit>)>> {
@@ -493,7 +499,7 @@ impl Buffer {
         Ok(Char { insert: (version, name.cut), at: name.at })
     }
 
-    fn runs(&self, versions: &[u64]) -> Vec<(Char, usize)> {
+    fn settle(&mut self, versions: &[u64]) -> Vec<Edit> {
         let mut runs = Vec::new();
 
         for &v in versions {
@@ -503,7 +509,7 @@ impl Buffer {
             }
         }
 
-        runs
+        self.fragments.refresh(&runs, self.undo.out())
     }
 
     fn take(&mut self, op: Local) -> Vec<u64> {
@@ -516,7 +522,7 @@ impl Buffer {
 
                 vec![version]
             }
-            Entry::Undo(versions) => self.fragments.undone(version, versions.clone()),
+            Entry::Undo(_) => self.undo.record(log, version),
         }
     }
 }

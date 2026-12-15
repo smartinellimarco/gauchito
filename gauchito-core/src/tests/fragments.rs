@@ -1,5 +1,6 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
+use super::{Fragments, shown_at};
 use crate::buffer::Buffer;
 use crate::marks::{MarkId, Namespace, Spec};
 use crate::splice::{Edit, Gravity, Splice};
@@ -35,6 +36,43 @@ fn batch(rng: &mut Rng, len: usize, ch: char) -> Vec<Splice> {
     out
 }
 
+impl Fragments {
+    pub(crate) fn check(&self, out: &HashSet<u64>) {
+        let ids = self.seq.ids();
+        let mut shown = 0;
+        let mut hidden = 0;
+        let mut last = None;
+
+        for &id in &ids {
+            let f = self.seq.get(id);
+
+            assert!(f.len > 0, "no fragment is empty");
+            assert_eq!(f.visible, shown_at(f, u64::MAX, out), "a fragment shows when the log says it does");
+            assert_eq!(self.by_char.get(&(f.insert, f.start)), Some(&id), "a fragment is found by its first byte");
+
+            if f.visible {
+                shown += f.len;
+            } else {
+                hidden += f.len;
+            }
+        }
+
+        for (&(insert, start), &id) in &self.by_char {
+            let follows = match last {
+                Some((before, end)) if before == insert => end,
+                _ => 0,
+            };
+
+            assert_eq!(start, follows, "the fragments of an insert hold every byte of it, in order");
+            last = Some((insert, start + self.seq.get(id).len));
+        }
+
+        assert_eq!(self.by_char.len(), ids.len(), "the index holds the fragments and nothing else");
+        assert_eq!(self.visible.len(), shown, "the shown rope holds the bytes of the fragments that show");
+        assert_eq!(self.hidden.len(), hidden, "the hidden rope holds the bytes of the ones that don't");
+    }
+}
+
 fn pin(buf: &mut Buffer, ns: &Namespace, at: usize, gravity: Gravity) -> MarkId {
     buf.mark(ns, vec![Spec { from: at, to: at, gravity: (gravity, gravity), data: None }])[0]
 }
@@ -54,10 +92,11 @@ fn alone_an_undo_of_the_last_batches_is_exact() {
         let at = pins.iter().enumerate().map(|(i, &(p, _))| (i, buf.ends(&ns, p).0)).collect();
         (buf.text().to_string(), at)
     };
-    let mut seen = HashMap::from([(0u64, snapshot(&buf, &pins))]);
+    let start = buf.version();
+    let mut seen = HashMap::from([(start, snapshot(&buf, &pins))]);
     let mut checked = 0;
 
-    for _ in 0..3_000 {
+    for step in 0..3_000 {
         if rng.next(3) == 0 && pins.len() < 300 {
             let len = buf.text().len();
 
@@ -68,8 +107,8 @@ fn alone_an_undo_of_the_last_batches_is_exact() {
             }
         }
 
-        let v = if rng.next(4) == 0 && buf.version() > 0 {
-            let k = 1 + rng.next(buf.version().min(6) as usize);
+        let v = if rng.next(4) == 0 && buf.version() > start {
+            let k = 1 + rng.next((buf.version() - start).min(6) as usize);
             let versions: Vec<u64> = (buf.version() - k as u64 + 1..=buf.version()).collect();
             let (text, at) = &seen[&(buf.version() - k as u64)];
             let had = at.len();
@@ -88,6 +127,10 @@ fn alone_an_undo_of_the_last_batches_is_exact() {
 
         if v.is_some() {
             seen.insert(buf.version(), snapshot(&buf, &pins));
+        }
+
+        if step % 16 == 0 {
+            buf.check();
         }
     }
 
@@ -382,4 +425,69 @@ fn the_edits_of_a_batch_go_left_to_right_each_on_the_text_the_one_before_left() 
         vec![Edit { from: 1, removed: String::new(), new_to: 2 }, Edit { from: 5, removed: "e".into(), new_to: 7 },]
     );
     assert_eq!(buf.text().to_string(), "aZbcdXYf");
+}
+
+#[test]
+fn a_position_mapped_from_a_version_lands_where_a_mark_made_then_is_now() {
+    let gravities = [Gravity::Left, Gravity::Right];
+    let mut checked = 0;
+    let mut past_an_undo = 0;
+
+    for seed in 1..80u64 {
+        let mut rng = Rng(0x2545f4914f6cdd1d ^ seed);
+        let mut buf = Buffer::from_rope("b".repeat(30).as_str().into());
+        let mut other = Buffer::new();
+        let ns = Namespace::new();
+        let mut held: Vec<(u64, usize, Gravity, MarkId)> = Vec::new();
+        let mut versions = Vec::new();
+        let mut undos = 0;
+
+        other.merge(&buf.ops(None)).unwrap();
+
+        for round in 0..50 {
+            let len = buf.text().len();
+            let (pos, gravity) = (rng.next(len + 1), gravities[rng.next(2)]);
+
+            held.push((buf.version(), pos, gravity, pin(&mut buf, &ns, pos, gravity)));
+
+            match rng.next(5) {
+                0 | 1 if !versions.is_empty() => {
+                    let v = versions[rng.next(versions.len())];
+
+                    versions.extend(undo(&mut buf, &[v]));
+                    undos += 1;
+                }
+                2 => {
+                    let at = rng.next(other.text().len() + 1);
+
+                    other.apply(&[Splice::new(at, at, "o".repeat(1 + rng.next(2)))]);
+                    buf.merge(&other.ops_past(&buf.vector()).unwrap()).unwrap();
+                    other.merge(&buf.ops_past(&other.vector()).unwrap()).unwrap();
+                }
+                3 => {
+                    let p = rng.next(len + 1);
+                    let q = (p + rng.next(4)).min(len);
+
+                    versions.extend(buf.apply(&[Splice::new(p, q, String::new())]).map(|(v, _)| v));
+                }
+                _ => {
+                    let at = rng.next(len + 1);
+
+                    versions.extend(buf.apply(&[Splice::new(at, at, "x".repeat(1 + rng.next(2)))]).map(|(v, _)| v));
+                }
+            }
+
+            buf.check();
+
+            for &(v, pos, gravity, id) in &held {
+                let now = buf.ends(&ns, id).0;
+
+                assert_eq!(buf.map(pos, v, gravity), now, "seed {seed} round {round}: {pos} of {v} {gravity:?}");
+                checked += 1;
+                past_an_undo += usize::from(undos > 0);
+            }
+        }
+    }
+
+    assert!(checked > 50_000 && past_an_undo > 20_000, "{checked} {past_an_undo}");
 }

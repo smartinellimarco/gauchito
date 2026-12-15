@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
 use ropey::{Rope, RopeSlice};
 
@@ -65,22 +65,11 @@ pub(crate) struct Fragments {
     by_char: BTreeMap<(Insert, usize), ItemId>,
     visible: Rope,
     hidden: Rope,
-    undos: BTreeMap<u64, Vec<u64>>,
-    undoers: HashMap<u64, Vec<u64>>,
-    out: HashSet<u64>,
 }
 
 impl Fragments {
     pub(crate) fn new() -> Self {
-        Fragments {
-            seq: Seq::new(),
-            by_char: BTreeMap::new(),
-            visible: Rope::new(),
-            hidden: Rope::new(),
-            undos: BTreeMap::new(),
-            undoers: HashMap::new(),
-            out: HashSet::new(),
-        }
+        Fragments { seq: Seq::new(), by_char: BTreeMap::new(), visible: Rope::new(), hidden: Rope::new() }
     }
 
     // The text a buffer starts with is the one fragment born shown: its rope comes in whole, at the
@@ -129,7 +118,7 @@ impl Fragments {
             return Cut { after: None, removed };
         }
 
-        Cut { after: self.before(splice.q()), removed }
+        Cut { after: self.origin(splice.q()), removed }
     }
 
     // The second phase, the same for an op made here and one that came from another replica.
@@ -141,40 +130,6 @@ impl Fragments {
 
             self.integrate((version, i), cut.after, texts[i], &rank);
         }
-    }
-
-    pub(crate) fn undone(&mut self, version: u64, versions: Vec<u64>) -> Vec<u64> {
-        let mut pending = BTreeSet::new();
-        let mut flipped = Vec::new();
-
-        for &v in &versions {
-            self.undoers.entry(v).or_default().push(version);
-            pending.insert(v);
-        }
-
-        self.undos.insert(version, versions);
-
-        while let Some(v) = pending.pop_last() {
-            let out = self.undoers[&v].iter().any(|undo| !self.out.contains(undo));
-
-            if out == self.out.contains(&v) {
-                continue;
-            }
-
-            if out {
-                self.out.insert(v);
-            } else {
-                self.out.remove(&v);
-            }
-
-            flipped.push(v);
-
-            if let Some(targets) = self.undos.get(&v) {
-                pending.extend(targets);
-            }
-        }
-
-        flipped
     }
 
     pub(crate) fn byte(&self, insert: Insert, at: usize) -> u8 {
@@ -225,10 +180,6 @@ impl Fragments {
         self.hidden.to_string()
     }
 
-    pub(crate) fn is_out(&self, version: u64) -> bool {
-        self.out.contains(&version)
-    }
-
     pub(crate) fn len_of(&self, insert: Insert) -> usize {
         match self.by_char.range(..=(insert, usize::MAX)).next_back() {
             Some((&(found, start), &id)) if found == insert => start + self.seq.get(id).len,
@@ -247,80 +198,43 @@ impl Fragments {
     }
 
     pub(crate) fn anchor(&self, pos: usize, gravity: Gravity) -> Anchor {
-        if gravity == Gravity::Right {
-            return match self.seq.find(pos) {
-                Some((id, k)) => Anchor::Before(self.char(id, k)),
-                None => Anchor::End,
-            };
-        }
-
-        if pos == 0 {
-            return Anchor::Start;
-        }
-
-        match self.seq.find(pos - 1) {
-            Some((id, k)) => Anchor::After(self.char(id, k)),
-            None => Anchor::End,
-        }
+        self.hold(pos, gravity, |at| self.seq.find(at))
     }
 
-    pub(crate) fn map(&self, pos: usize, v: u64, gravity: Gravity) -> usize {
-        let out = self.taken_out(v);
-        let anchor = self.anchor_then(pos, gravity, |f| shown_at(f, v, &out));
+    pub(crate) fn map(&self, pos: usize, v: u64, gravity: Gravity, out: &HashSet<u64>) -> usize {
+        let anchor = self.hold(pos, gravity, |at| self.find_then(at, |f| shown_at(f, v, out)));
 
         self.place(anchor)
     }
 
-    pub(crate) fn key(&self, anchor: Anchor) -> (usize, usize, bool) {
-        let (c, after) = match anchor {
-            Anchor::Start => return (0, 0, false),
-            Anchor::End => return (usize::MAX, 0, false),
-            Anchor::After(c) => (c, true),
-            Anchor::Before(c) => (c, false),
-        };
+    pub(crate) fn key(&self, anchor: Anchor) -> (usize, bool) {
+        let before = self.before(anchor);
 
-        match self.holder(c) {
-            Some(id) => (self.seq.offset(id)[2] + 1, c.at, after),
-            None if after => (0, 0, false),
-            None => (usize::MAX, 0, false),
-        }
+        (before[0] + before[1], matches!(anchor, Anchor::Before(_) | Anchor::End))
     }
 
     pub(crate) fn place(&self, anchor: Anchor) -> usize {
-        let (c, after) = match anchor {
-            Anchor::Start => return 0,
-            Anchor::End => return self.seq.width()[0],
-            Anchor::After(c) => (c, true),
-            Anchor::Before(c) => (c, false),
-        };
+        self.before(anchor)[0]
+    }
 
-        let Some(id) = self.holder(c) else {
-            return if after { 0 } else { self.seq.width()[0] };
+    fn before(&self, anchor: Anchor) -> [usize; 3] {
+        let (c, past) = match anchor {
+            Anchor::Start => return [0, 0, 0],
+            Anchor::End => return self.seq.width(),
+            Anchor::After(c) => (c, 1),
+            Anchor::Before(c) => (c, 0),
         };
-
+        let id = self.holder(c).expect("a named char is in a fragment");
         let f = self.seq.get(id);
+        let mut before = self.seq.offset(id);
 
         if f.visible {
-            return self.seq.offset(id)[0] + c.at - f.start + usize::from(after);
+            before[0] += c.at - f.start + past;
+        } else {
+            before[1] += c.at - f.start + past;
         }
 
-        self.seq.offset(id)[0]
-    }
-
-    fn taken_out(&self, upto: u64) -> HashSet<u64> {
-        let mut out = HashSet::new();
-
-        for (undo, versions) in self.undos.range(..=upto).rev() {
-            if !out.contains(undo) {
-                out.extend(versions);
-            }
-        }
-
-        out
-    }
-
-    fn shows(&self, f: &Fragment) -> bool {
-        !self.out.contains(&f.insert.0) && f.deletes.iter().all(|d| self.out.contains(d))
+        before
     }
 
     fn char(&self, id: ItemId, k: usize) -> Char {
@@ -335,7 +249,7 @@ impl Fragments {
         self.seq.get(id).holds(c).then_some(id)
     }
 
-    fn before(&self, pos: usize) -> Option<Char> {
+    fn origin(&self, pos: usize) -> Option<Char> {
         let at = match self.seq.find(pos) {
             Some((id, k)) if k > 0 => return Some(self.char(id, k - 1)),
             Some((id, _)) => Some(id),
@@ -461,7 +375,7 @@ impl Fragments {
         self.seq.update(id, |f| f.visible = true);
     }
 
-    pub(crate) fn refresh(&mut self, runs: &[(Char, usize)]) -> Vec<Edit> {
+    pub(crate) fn refresh(&mut self, runs: &[(Char, usize)], out: &HashSet<u64>) -> Vec<Edit> {
         let mut ids = Vec::new();
 
         for &(from, len) in runs {
@@ -470,7 +384,11 @@ impl Fragments {
             }
         }
 
-        ids.sort_by_cached_key(|&id| self.seq.offset(id)[2]);
+        ids.sort_by_cached_key(|&id| {
+            let before = self.seq.offset(id);
+
+            before[0] + before[1]
+        });
         ids.dedup();
 
         let mut edits: Vec<Edit> = Vec::new();
@@ -481,7 +399,7 @@ impl Fragments {
         // then the bytes the run still has to hide sit right after the ones it already took.
         for id in ids {
             let f = self.seq.get(id);
-            let (visible, len, shows) = (f.visible, f.len, self.shows(f));
+            let (visible, len, shows) = (f.visible, f.len, shown_at(f, u64::MAX, out));
 
             if visible == shows {
                 continue;
@@ -527,14 +445,30 @@ impl Fragments {
         }
     }
 
-    fn anchor_then(&self, pos: usize, gravity: Gravity, shown: impl Fn(&Fragment) -> bool) -> Anchor {
-        let right = gravity == Gravity::Right;
+    // Where a position holds on: a right one to the byte at it, a left one to the byte before it,
+    // and the two ends of the text to nothing. `find` says which fragment has a byte of the text,
+    // as it is now or as it was at some version.
+    fn hold(&self, pos: usize, gravity: Gravity, find: impl Fn(usize) -> Option<(ItemId, usize)>) -> Anchor {
+        if gravity == Gravity::Right {
+            return match find(pos) {
+                Some((id, k)) => Anchor::Before(self.char(id, k)),
+                None => Anchor::End,
+            };
+        }
 
-        if pos == 0 && !right {
+        if pos == 0 {
             return Anchor::Start;
         }
 
-        let target = if right { pos } else { pos - 1 };
+        match find(pos - 1) {
+            Some((id, k)) => Anchor::After(self.char(id, k)),
+            None => Anchor::End,
+        }
+    }
+
+    // The slow part of `map`: the tree sums what shows now, so a byte of an older text is found
+    // by walking every fragment.
+    fn find_then(&self, pos: usize, shown: impl Fn(&Fragment) -> bool) -> Option<(ItemId, usize)> {
         let mut at = 0;
 
         for id in self.seq.ids() {
@@ -544,19 +478,19 @@ impl Fragments {
                 continue;
             }
 
-            if target < at + f.len {
-                let c = Char { insert: f.insert, at: f.start + target - at };
-
-                return if right { Anchor::Before(c) } else { Anchor::After(c) };
+            if pos < at + f.len {
+                return Some((id, pos - at));
             }
 
             at += f.len;
         }
 
-        Anchor::End
+        None
     }
 }
 
+// Whether a fragment shows at a version: its insert had happened and is not taken out, and no
+// delete of it that had happened still stands. The present is the latest version.
 fn shown_at(f: &Fragment, v: u64, out: &HashSet<u64>) -> bool {
     let deleted = f.deletes.iter().any(|&d| d <= v && !out.contains(&d));
 

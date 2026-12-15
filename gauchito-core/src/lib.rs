@@ -15,6 +15,7 @@ mod seq;
 pub mod splice;
 mod stab;
 pub mod style;
+mod undo;
 mod vector;
 mod wire;
 
