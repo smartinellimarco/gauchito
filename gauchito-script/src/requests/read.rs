@@ -28,21 +28,15 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
 
     rt.host.work(
         co,
-        move |_| read(&path),
+        move |_| disk::read(Path::new(&path)),
         |(bytes, stamp)| Answer::of(move |lua| (lua.create_string(&bytes)?, LuaStamp(stamp)).into_lua_multi(lua)),
     );
 
     Ok(None)
 }
 
-fn read(path: &str) -> anyhow::Result<(Vec<u8>, Stamp)> {
-    let real = disk::resolve(Path::new(path))?;
-
-    disk::locked(&real, || disk::read(&real))
-}
-
 fn open(path: &str) -> anyhow::Result<(Rope, Stamp)> {
-    let (bytes, stamp) = read(path)?;
+    let (bytes, stamp) = disk::read(Path::new(path))?;
     let text = text_from_utf8(&bytes)?;
 
     Ok((text, stamp))

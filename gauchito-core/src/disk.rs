@@ -1,0 +1,265 @@
+use std::fmt;
+use std::fs;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::str::FromStr;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use anyhow::bail;
+use rustix::fs::{CWD, RenameFlags, renameat_with};
+use rustix::io::Errno;
+
+mod grep;
+mod walk;
+mod watch;
+
+pub use grep::{Hit, grep, grep_each};
+pub use walk::{Filter, walk, walk_each};
+pub use watch::{Change, TreeWatcher, Watcher};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Stamp {
+    modified: SystemTime,
+    len: u64,
+}
+
+impl Stamp {
+    fn of(meta: &fs::Metadata) -> anyhow::Result<Stamp> {
+        Ok(Stamp { modified: meta.modified()?, len: meta.len() })
+    }
+}
+
+impl fmt::Display for Stamp {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self.modified.duration_since(UNIX_EPOCH) {
+            Ok(after) => write!(f, "{}:{}", after.as_nanos(), self.len),
+            Err(before) => write!(f, "-{}:{}", before.duration().as_nanos(), self.len),
+        }
+    }
+}
+
+pub struct NotAStamp;
+
+impl FromStr for Stamp {
+    type Err = NotAStamp;
+
+    fn from_str(text: &str) -> Result<Stamp, NotAStamp> {
+        let (modified, len) = text.split_once(':').ok_or(NotAStamp)?;
+        let len = len.parse().map_err(|_| NotAStamp)?;
+        let modified = match modified.strip_prefix('-') {
+            Some(before) => UNIX_EPOCH.checked_sub(span(before)?),
+            None => UNIX_EPOCH.checked_add(span(modified)?),
+        };
+
+        Ok(Stamp { modified: modified.ok_or(NotAStamp)?, len })
+    }
+}
+
+fn span(nanos: &str) -> Result<Duration, NotAStamp> {
+    let nanos: u128 = nanos.parse().map_err(|_| NotAStamp)?;
+    let secs = u64::try_from(nanos / 1_000_000_000).map_err(|_| NotAStamp)?;
+
+    Ok(Duration::new(secs, (nanos % 1_000_000_000) as u32))
+}
+
+pub fn stamp(path: &Path) -> anyhow::Result<Option<Stamp>> {
+    match fs::metadata(path) {
+        Ok(meta) => Ok(Some(Stamp::of(&meta)?)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+pub fn resolve(path: &Path) -> anyhow::Result<PathBuf> {
+    match fs::canonicalize(path) {
+        Ok(real) => Ok(real),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => locate(path),
+        Err(e) => Err(e.into()),
+    }
+}
+
+fn locate(path: &Path) -> anyhow::Result<PathBuf> {
+    let path = std::path::absolute(path)?;
+    let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
+        return Ok(path);
+    };
+
+    match fs::canonicalize(dir) {
+        Ok(dir) => Ok(dir.join(name)),
+        Err(_) => Ok(path),
+    }
+}
+
+pub fn read(path: &Path) -> anyhow::Result<(Vec<u8>, Stamp)> {
+    let meta = match fs::metadata(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => bail!("missing"),
+        Err(e) => return Err(e.into()),
+        Ok(meta) if !meta.is_file() => bail!("is not a file"),
+        Ok(meta) => meta,
+    };
+    let stamp = Stamp::of(&meta)?;
+
+    Ok((fs::read(path)?, stamp))
+}
+
+// The preconditions of a conditional write in HTTP: none, If-None-Match: * and If-Match
+// (https://www.rfc-editor.org/rfc/rfc9110#section-13).
+pub enum Expected {
+    Anything,
+    Nothing,
+    Stamp(Stamp),
+}
+
+impl Expected {
+    fn admits(&self, found: Option<Stamp>) -> bool {
+        match self {
+            Expected::Anything => true,
+            Expected::Nothing => found.is_none(),
+            Expected::Stamp(known) => found == Some(*known),
+        }
+    }
+}
+
+pub fn save(path: &Path, chunks: &[&[u8]], expected: Expected, parents: bool) -> anyhow::Result<Stamp> {
+    has_folder(path, parents)?;
+
+    if !expected.admits(stamp(path)?) {
+        bail!("changed on disk");
+    }
+
+    let file = match fs::File::create(path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => bail!("read only"),
+        Err(e) => return Err(e.into()),
+    };
+    let mut file = io::BufWriter::new(file);
+
+    for chunk in chunks {
+        file.write_all(chunk)?;
+    }
+
+    let file = file.into_inner()?;
+
+    // The slow part of a save: it waits until the disk holds the bytes, so a save that answered
+    // survives a power cut.
+    file.sync_all()?;
+
+    Stamp::of(&file.metadata()?)
+}
+
+pub fn create_folder(path: &Path, parents: bool) -> anyhow::Result<()> {
+    has_folder(path, parents)?;
+
+    match fs::create_dir(path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => bail!("exists"),
+        Err(e) => Err(e.into()),
+    }
+}
+
+pub fn rename(from: &Path, to: &Path, parents: bool) -> anyhow::Result<()> {
+    present(from)?;
+    outside(from, to)?;
+    has_folder(to, parents)?;
+
+    match renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE) {
+        Ok(()) => Ok(()),
+        Err(Errno::EXIST) => bail!("exists"),
+        Err(Errno::NOENT) => bail!("missing"),
+        Err(e) => Err(io::Error::from(e).into()),
+    }
+}
+
+pub fn copy(from: &Path, to: &Path, parents: bool) -> anyhow::Result<()> {
+    present(from)?;
+    outside(from, to)?;
+    has_folder(to, parents)?;
+    absent(to)?;
+
+    copy_entry(from, to)
+}
+
+pub fn remove(path: &Path) -> anyhow::Result<()> {
+    let meta = present(path)?;
+
+    if meta.is_dir() {
+        fs::remove_dir_all(path)?;
+    } else {
+        fs::remove_file(path)?;
+    }
+
+    Ok(())
+}
+
+fn copy_entry(from: &Path, to: &Path) -> anyhow::Result<()> {
+    let meta = fs::symlink_metadata(from)?;
+
+    if meta.is_symlink() {
+        std::os::unix::fs::symlink(fs::read_link(from)?, to)?;
+
+        return Ok(());
+    }
+
+    if meta.is_dir() {
+        fs::create_dir(to)?;
+
+        for entry in fs::read_dir(from)? {
+            let entry = entry?;
+
+            copy_entry(&entry.path(), &to.join(entry.file_name()))?;
+        }
+
+        fs::set_permissions(to, meta.permissions())?;
+
+        return Ok(());
+    }
+
+    fs::copy(from, to)?;
+
+    Ok(())
+}
+
+fn has_folder(path: &Path, parents: bool) -> anyhow::Result<()> {
+    let path = std::path::absolute(path)?;
+    let folder = path.parent().unwrap_or(&path);
+
+    if parents {
+        fs::create_dir_all(folder)?;
+    }
+
+    if !folder.is_dir() {
+        bail!("no folder");
+    }
+
+    Ok(())
+}
+
+fn present(path: &Path) -> anyhow::Result<fs::Metadata> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) => Ok(meta),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => bail!("missing"),
+        Err(e) => Err(e.into()),
+    }
+}
+
+fn absent(path: &Path) -> anyhow::Result<()> {
+    if fs::symlink_metadata(path).is_ok() {
+        bail!("exists");
+    }
+
+    Ok(())
+}
+
+fn outside(from: &Path, to: &Path) -> anyhow::Result<()> {
+    let from = locate(from)?;
+    let to = locate(to)?;
+
+    if to != from && to.starts_with(&from) {
+        bail!("inside itself");
+    }
+
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

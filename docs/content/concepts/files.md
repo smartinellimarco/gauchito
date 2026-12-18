@@ -75,9 +75,32 @@ On success it answers the new stamp. Store it: it is what you expect next time. 
 answers `nil` and a message (see [Errors](@/concepts/errors.md#request-failures)). On `'changed on disk'` the
 config decides: reload the file, ask the user, or write again with `force = true`.
 
-A write never leaves a half-written file: if the machine crashes in the middle, the disk has the old
-content or the new one. A file that is a symlink stays a symlink. A write that started always
-finishes, even if `gau` quits.
+A write goes into the file itself, as most editors save: a symlink stays a symlink, and the file
+keeps its other hard links, its owner and its permissions. It answers once the bytes are on disk,
+and a write that started always finishes, even if `gau` quits.
+
+A crash or a full disk in the middle of a write leaves the file half written. `expected` is checked
+just before the write starts, so a program that writes the file in that moment loses its change.
+
+### Why in place
+
+The system has no way to replace a file only if it is still the one you saw, so no editor closes
+the moment between the check and the write. What each one chooses is what a crash costs. Writing
+the new text beside the file and renaming it over leaves the old file or the new one after a crash,
+and the rename makes a new file: the file's other hard links keep the old text, and its owner and
+extended attributes stay with the old one. Writing in place keeps the file as it was, and a crash
+in the middle leaves it half written. `gau` writes in place, as Zed and VS Code do; Vim and Helix
+copy the file aside before they write.
+
+To keep the old text through a crash, copy it aside yourself and remove the copy once the write
+answers, as Vim does:
+
+```lua
+local old = coroutine.yield({ 'read', path })
+if old then coroutine.yield({ 'write', path .. '~', old, force = true }) end
+local stamp, err = coroutine.yield({ 'write', path, buf, expected = file.stamp })
+if stamp and old then coroutine.yield({ 'remove', path .. '~' }) end
+```
 
 ## Editing during a write
 
@@ -117,7 +140,7 @@ Your own writes change the stamp too, so after a save `changed` answers with the
 stored; compare with it to skip your own saves. One request is one answer: to keep watching, ask
 again with `since` set to the last answer.
 
-Most programs save a file in place: they empty it, then write the new text. `changed` can answer
+Most programs save a file in place, `gau` among them: they empty it, then write the new text. `changed` can answer
 between the two, with the file empty or half written, and answer again once it is whole; on Linux
 it often does. A config that reloads on every answer reloads twice and shows the half for a moment.
 To act only on a whole file, wait for the stamp to stop changing: sleep a moment and ask `stat`
@@ -148,9 +171,8 @@ end
 | `recv` | answers the changes since the last `recv`, in order, waiting for the first: each `{ path, kind }`, `kind` being `'created'`, `'changed'` or `'removed'`; `nil` after `close` |
 | `close` | stops watching |
 
-A rename is its old path removed and its new one created. Your own writes show too: a save is
-several changes, the backup and the new file among them. Paths are absolute, as the system names
-them, so `/tmp` may come as `/private/tmp`. As with a program, only one coroutine at a time can
+A rename is its old path removed and its new one created. Your own writes show too, as changes of
+the file. Paths are absolute, as the system names them, so `/tmp` may come as `/private/tmp`. As with a program, only one coroutine at a time can
 `recv` from a watch, and the watch stops once nothing holds its handle.
 
 ## Making, moving and removing
@@ -170,8 +192,7 @@ another onto it. A rename that only changes the case of a name goes through.
 copied and removed with everything inside it; `remove` deletes for good, with no trash. `parents =
 true` makes the missing folders on the way, as for `write`.
 
-Each takes the same lock as a write, on the folder of every path it touches, so a rename never
-lands in the middle of a save. Like a write, one that started finishes even if `gau` quits.
+Like a write, one that started finishes even if `gau` quits.
 
 ## Where gau keeps its files
 
@@ -186,12 +207,11 @@ The [reference](../../reference/runtime/#gauchito-dirs) says where each one is.
 coroutine.yield({ 'mkdir', gauchito.dirs.state, parents = true })
 ```
 
-## File locking
+## Two writes at once
 
-Each read and write holds a lock on the file's folder while it touches the disk, so reads and writes
-of one file go one at a time, from this `gau` or another, and a read never sees a write halfway.
-Two coroutines that ask at once are answered in any order, as two programs would be; to keep an
-order, ask from one coroutine.
-Other programs don't take part: the lock only binds programs that ask for it. What protects you
-from them is `expected`, which refuses to write over a change you haven't seen, and the write
-itself, which never leaves a half-written file.
+Nothing keeps two requests on one file apart. Two writes of one file at once can leave pieces of
+each, and a read or a `stat` during a write can see the file half written. Ask for the reads and
+writes of a file from one coroutine, and they go one after the other.
+
+Another `gau` or another program is caught by `expected` on your next write, and `changed` tells
+you as soon as it writes.

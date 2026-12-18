@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 use ropey::Rope;
 
 use crate::buffer::Buffer;
+use crate::disk::{self, Expected};
 use crate::marks::{Marks, Namespace, Spec};
 use crate::selection::{Range, Selection};
 use crate::splice::{Gravity, Splice};
@@ -213,4 +214,37 @@ fn a_cut_of_everything_and_its_undo_stay_cheap_with_a_long_history() {
     });
 
     report("replacing 100 bytes after 20k edits", took, Duration::from_millis(5));
+}
+
+#[test]
+#[ignore]
+fn a_read_a_save_and_a_stat_of_a_file() {
+    let dir = std::env::temp_dir().join(format!("gauchito-perf-disk-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+
+    std::fs::create_dir_all(&dir).unwrap();
+
+    let path = dir.join("file.txt");
+    let text = "let x = some_call(a, b);\n".repeat(40_000);
+
+    std::fs::write(&path, &text).unwrap();
+
+    let took = each(200, |_| {
+        disk::read(&path).unwrap();
+    });
+
+    report("reading a megabyte", took, Duration::from_millis(50));
+
+    let mut stamp = disk::stamp(&path).unwrap().unwrap();
+    let took = each(20, |_| {
+        stamp = disk::save(&path, &[text.as_bytes()], Expected::Stamp(stamp), false).unwrap();
+    });
+
+    report("saving a megabyte", took, Duration::from_millis(500));
+
+    let took = each(1_000, |_| {
+        disk::stamp(&path).unwrap();
+    });
+
+    report("a stat", took, Duration::from_millis(1));
 }

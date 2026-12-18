@@ -94,34 +94,3 @@ fn a_buffer_goes_to_disk_and_comes_back_without_crossing_into_lua() {
         assert_eq!(std::fs::read_to_string(dir.join("a.txt")).unwrap(), "año ".repeat(5000));
     })
 }
-
-#[test]
-fn a_read_during_a_write_sees_the_file_whole_before_or_after() {
-    run(async {
-        let dir = scratch_dir("read-during-write");
-        let path = dir.join("big.txt");
-        let text = "a line of text\n".repeat(300_000);
-        std::fs::write(&path, &text).unwrap();
-        let (rt, _keys) = runtime(vec![path.display().to_string()]);
-        boot(
-            &rt,
-            r#"
-                return function()
-                    local path = gauchito.argv[1]
-                    local bytes, stamp = coroutine.yield({ 'read', path })
-                    coroutine.yield(coroutine.create(function()
-                        coroutine.yield({ 'sleep', 1 })
-                        read = coroutine.yield({ 'read', path })
-                    end))
-                    coroutine.yield({ 'write', path, 'x' .. bytes, expected = stamp })
-                    while not read do coroutine.yield({ 'sleep', 10 }) end
-                end
-                "#,
-        )
-        .unwrap();
-        until_done(&rt).await;
-        assert_eq!(rt.error(), None);
-        let read = eval::<String>(&rt, "return read");
-        assert!(read == text || read == format!("x{text}"), "read {} bytes", read.len());
-    })
-}

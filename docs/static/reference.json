@@ -2455,7 +2455,7 @@
     ]
   },
   "files": {
-    "intro": "\nReading, writing and moving files, and hearing when they change. A write never leaves a file\nhalf written, and a stamp says whether a file is still what you last saw. See\n[Files](../../concepts/files/).",
+    "intro": "\nReading, writing and moving files, and hearing when they change. A write goes into the file in\nplace, and a stamp says whether a file is still what you last saw. See\n[Files](../../concepts/files/).",
     "items": [
       {
         "fields": [],
@@ -2539,7 +2539,7 @@
             ]
           }
         ],
-        "prose": "Answers the file's bytes and its stamp. The bytes are as they are on disk; whether they are text\nis [`gauchito.buffer`](../buffers/#gauchito-buffer)'s call.\n\nFails with `missing`, `is not a file`, or the system's message. Reads and writes of one folder\ntake its lock one at a time, so a read never sees a write halfway. Two coroutines that ask at\nonce are answered in any order; to keep an order, ask from one coroutine.\n\nWith `buffer = true` it answers a buffer made from the bytes instead, and fails with `not utf-8`\ntoo, so opening a file never copies its text into Lua.\n\n```lua\nlocal bytes, stamp = coroutine.yield({ 'read', path })\nif not bytes and stamp ~= 'missing' then error(stamp) end\n```\n",
+        "prose": "Answers the file's bytes and its stamp. The bytes are as they are on disk; whether they are text\nis [`gauchito.buffer`](../buffers/#gauchito-buffer)'s call.\n\nFails with `missing`, `is not a file`, or the system's message. A read during a write of the\nsame file can see it half written; to keep them apart, ask both from one coroutine.\n\nWith `buffer = true` it answers a buffer made from the bytes instead, and fails with `not utf-8`\ntoo, so opening a file never copies its text into Lua.\n\n```lua\nlocal bytes, stamp = coroutine.yield({ 'read', path })\nif not bytes and stamp ~= 'missing' then error(stamp) end\n```\n",
         "returns": [
           {
             "desc": "a buffer with `buffer = true`",
@@ -2643,7 +2643,7 @@
             ]
           }
         ],
-        "prose": "Writes the bytes and answers the new stamp. A crash at any moment leaves the old content or the\nnew one on disk, never half of each; a write in flight finishes even when gau ends. A symlink\nstays a symlink, and a file with several hard links keeps all of them.\n\nOne of `expected` or `force` is required.\n\nErrors: `write: needs expected, or force = true`; `write: expected must be a stamp or false`.\n\nFails with:\n\n- `changed on disk`: the file's stamp isn't `expected`. With `expected = false`, a file\n  appeared.\n- `read only`: this user can't write the file.\n- `no folder`: the folder doesn't exist, unless `parents = true`.\n- the system's message.\n\n```lua\nlocal stamp, err = coroutine.yield({ 'write', path, buf, expected = stamp })\n```\n",
+        "prose": "Writes the bytes into the file, in place, and answers the new stamp once they are on disk. A\nsymlink stays a symlink, and the file keeps its hard links, its owner and its permissions. A\nwrite in flight finishes even when gau ends. A crash or a full disk in the middle leaves the file\nhalf written, and two writes of one file at once can leave pieces of each.\n\nOne of `expected` or `force` is required. With `force = true`, `expected` isn't looked at.\n\nErrors: `write: needs expected, or force = true`; `write: expected must be a stamp or false`.\n\nFails with:\n\n- `changed on disk`: the file's stamp isn't `expected`, checked just before the write starts.\n  With `expected = false`, a file appeared.\n- `read only`: this user can't write the file, or make it in its folder.\n- `no folder`: the folder doesn't exist, unless `parents = true`.\n- the system's message.\n\n```lua\nlocal stamp, err = coroutine.yield({ 'write', path, buf, expected = stamp })\n```\n",
         "returns": [
           {
             "desc": "",
@@ -2680,7 +2680,7 @@
             ]
           }
         ],
-        "prose": "Answers the file's stamp as it is now, or `false` when there is no file. A read or a write of\nthe file already on its way finishes first, so it never answers in the middle of a write.\n",
+        "prose": "Answers the file's stamp as it is now, or `false` when there is no file. During a write of the\nfile it can answer the stamp of the file half written.\n",
         "returns": [
           {
             "desc": "false when there is no file",
@@ -2932,7 +2932,7 @@
             ]
           }
         ],
-        "prose": "Answers the file's stamp once it differs from `since`, right away if it already does. `false`\nmeans the file is gone. It never answers in the middle of a write.\n\nA write of your own changes the stamp too, and its answer reaches you first. One request is one\nanswer: to keep watching, ask again with `since` set to the last answer.\n\nFails with the system's message when the path can't be resolved or its folder can't be watched,\nas when the folder doesn't exist.\n\nErrors: `changed: since must be a stamp or false`.\n",
+        "prose": "Answers the file's stamp once it differs from `since`, right away if it already does. `false`\nmeans the file is gone. It never answers while a write of this gau is in flight.\n\nA write of your own changes the stamp too, and its answer reaches you first. One request is one\nanswer: to keep watching, ask again with `since` set to the last answer.\n\nFails with the system's message when the path can't be resolved or its folder can't be watched,\nas when the folder doesn't exist.\n\nErrors: `changed: since must be a stamp or false`.\n",
         "returns": [
           {
             "desc": "false when the file is gone",

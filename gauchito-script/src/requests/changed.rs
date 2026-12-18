@@ -42,9 +42,8 @@ async fn changed(host: &Rc<Host>, path: String, since: Option<Stamp>) -> Answer 
         change.as_mut().enable();
 
         let looked = real.clone();
-        let stamp = spawn_blocking(move || disk::locked(&looked, || disk::stamp(&looked)))
-            .await
-            .expect("the work on a blocking thread never panics");
+        let stamp =
+            spawn_blocking(move || disk::stamp(&looked)).await.expect("the work on a blocking thread never panics");
 
         let now = match stamp {
             Ok(now) => now,

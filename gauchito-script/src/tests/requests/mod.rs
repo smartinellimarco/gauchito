@@ -6,7 +6,6 @@ mod editorconfig;
 mod entries;
 mod grep;
 mod input;
-mod machine;
 mod r#match;
 mod read;
 mod run;

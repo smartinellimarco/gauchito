@@ -25,8 +25,6 @@ use crate::objects::known;
 use crate::ports::{self, LuaPort};
 
 pub(crate) use stamp::parse as parse_stamp;
-#[cfg(test)]
-pub(crate) use stamp::stamp_of;
 
 type Make = dyn FnOnce(&Lua) -> LuaResult<LuaMultiValue>;
 

@@ -957,8 +957,8 @@ function gauchito.channel() end
 
 -- # Files
 --
--- Reading, writing and moving files, and hearing when they change. A write never leaves a file
--- half written, and a stamp says whether a file is still what you last saw. See
+-- Reading, writing and moving files, and hearing when they change. A write goes into the file in
+-- place, and a stamp says whether a file is still what you last saw. See
 -- [Files](../../concepts/files/).
 
 --- A file's identity on disk at one moment: its size and modification time. Compare it with `==`.
@@ -981,9 +981,8 @@ function gauchito.stamp(text) end
 --- Answers the file's bytes and its stamp. The bytes are as they are on disk; whether they are text
 --- is `gauchito.buffer`'s call.
 ---
---- Fails with `missing`, `is not a file`, or the system's message. Reads and writes of one folder
---- take its lock one at a time, so a read never sees a write halfway. Two coroutines that ask at
---- once are answered in any order; to keep an order, ask from one coroutine.
+--- Fails with `missing`, `is not a file`, or the system's message. A read during a write of the
+--- same file can see it half written; to keep them apart, ask both from one coroutine.
 ---
 --- With `buffer = true` it answers a buffer made from the bytes instead, and fails with `not utf-8`
 --- too, so opening a file never copies its text into Lua.
@@ -999,19 +998,20 @@ function gauchito.stamp(text) end
 ---@answer string | gauchito.Buffer bytes # a buffer with `buffer = true`
 ---@answer gauchito.Stamp stamp
 
---- Writes the bytes and answers the new stamp. A crash at any moment leaves the old content or the
---- new one on disk, never half of each; a write in flight finishes even when gau ends. A symlink
---- stays a symlink, and a file with several hard links keeps all of them.
+--- Writes the bytes into the file, in place, and answers the new stamp once they are on disk. A
+--- symlink stays a symlink, and the file keeps its hard links, its owner and its permissions. A
+--- write in flight finishes even when gau ends. A crash or a full disk in the middle leaves the file
+--- half written, and two writes of one file at once can leave pieces of each.
 ---
---- One of `expected` or `force` is required.
+--- One of `expected` or `force` is required. With `force = true`, `expected` isn't looked at.
 ---
 --- Errors: `write: needs expected, or force = true`; `write: expected must be a stamp or false`.
 ---
 --- Fails with:
 ---
---- - `changed on disk`: the file's stamp isn't `expected`. With `expected = false`, a file
----   appeared.
---- - `read only`: this user can't write the file.
+--- - `changed on disk`: the file's stamp isn't `expected`, checked just before the write starts.
+---   With `expected = false`, a file appeared.
+--- - `read only`: this user can't write the file, or make it in its folder.
 --- - `no folder`: the folder doesn't exist, unless `parents = true`.
 --- - the system's message.
 ---
@@ -1027,8 +1027,8 @@ function gauchito.stamp(text) end
 ---@field parents? boolean # create the missing folders first
 ---@answer gauchito.Stamp stamp
 
---- Answers the file's stamp as it is now, or `false` when there is no file. A read or a write of
---- the file already on its way finishes first, so it never answers in the middle of a write.
+--- Answers the file's stamp as it is now, or `false` when there is no file. During a write of the
+--- file it can answer the stamp of the file half written.
 ---@class gauchito.StatRequest
 ---@field [1] "stat"
 ---@field [2] string # path
@@ -1089,7 +1089,7 @@ function gauchito.stamp(text) end
 ---@answer table<string, string> properties
 
 --- Answers the file's stamp once it differs from `since`, right away if it already does. `false`
---- means the file is gone. It never answers in the middle of a write.
+--- means the file is gone. It never answers while a write of this gau is in flight.
 ---
 --- A write of your own changes the stamp too, and its answer reaches you first. One request is one
 --- answer: to keep watching, ask again with `since` set to the last answer.

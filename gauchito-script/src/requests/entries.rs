@@ -10,7 +10,7 @@ pub(super) fn mkdir(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> Lu
     let path: String = request.get(2)?;
     let parents = parents(request)?;
 
-    finish(rt, co, move || disk::create_folder(&disk::locate(Path::new(&path))?, parents));
+    finish(rt, co, move || disk::create_folder(Path::new(&path), parents));
 
     Ok(None)
 }
@@ -19,7 +19,7 @@ pub(super) fn rename(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> L
     let (from, to) = pair(request)?;
     let parents = parents(request)?;
 
-    finish(rt, co, move || disk::rename(&disk::locate(&from)?, &disk::locate(&to)?, parents));
+    finish(rt, co, move || disk::rename(&from, &to, parents));
 
     Ok(None)
 }
@@ -28,7 +28,7 @@ pub(super) fn copy(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> Lua
     let (from, to) = pair(request)?;
     let parents = parents(request)?;
 
-    finish(rt, co, move || disk::copy(&disk::locate(&from)?, &disk::locate(&to)?, parents));
+    finish(rt, co, move || disk::copy(&from, &to, parents));
 
     Ok(None)
 }
@@ -36,7 +36,7 @@ pub(super) fn copy(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> Lua
 pub(super) fn remove(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
     let path: String = request.get(2)?;
 
-    finish(rt, co, move || disk::remove(&disk::locate(Path::new(&path))?));
+    finish(rt, co, move || disk::remove(Path::new(&path)));
 
     Ok(None)
 }

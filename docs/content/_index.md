@@ -33,7 +33,7 @@ language model given these docs can write one or change one for you.
 - cursors and marks that stay on their text through every edit, yours, a reload's or another
   user's
 - undo of any edit, computed against everything that happened since
-- saves that never leave a half-written file and detect changes made by others
+- saves that detect changes made by others
 - screen drawing that counts columns the way the terminal does
 - regex search, fuzzy matching, listing a project, grep and running programs, off the main thread
 

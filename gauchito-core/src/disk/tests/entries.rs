@@ -2,7 +2,7 @@ use std::os::unix::fs::symlink;
 use std::path::Path;
 
 use super::*;
-use crate::disk::{copy, create_folder, locked_all, remove, rename};
+use crate::disk::{copy, create_folder, remove, rename};
 
 fn error(result: anyhow::Result<()>) -> String {
     result.unwrap_err().to_string()
@@ -85,31 +85,4 @@ fn a_remove_takes_a_folder_with_everything_inside_and_a_link_without_its_target(
     remove(&dir.join("link")).unwrap();
     assert_eq!(error(remove(&dir.join("full"))), "missing");
     assert_eq!(entries(&dir), vec!["target"]);
-}
-
-#[test]
-fn locking_two_folders_waits_for_either_one() {
-    let dir = dir("entries-lock");
-    let held = dir.join("b/f.txt");
-
-    fs::create_dir_all(dir.join("a")).unwrap();
-    fs::create_dir_all(dir.join("b")).unwrap();
-
-    let (taken, is_taken) = std::sync::mpsc::channel();
-    let first = std::thread::spawn(move || {
-        crate::disk::locked(&held, || {
-            taken.send(()).unwrap();
-            std::thread::sleep(std::time::Duration::from_millis(300));
-
-            Ok(())
-        })
-    });
-
-    is_taken.recv().unwrap();
-
-    let start = std::time::Instant::now();
-
-    locked_all(&[&dir.join("a/x"), &dir.join("b/y")], || Ok(())).unwrap();
-    assert!(start.elapsed() >= std::time::Duration::from_millis(200));
-    first.join().unwrap().unwrap();
 }

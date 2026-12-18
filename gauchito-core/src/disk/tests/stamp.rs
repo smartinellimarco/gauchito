@@ -1,6 +1,6 @@
 use std::time::{Duration, UNIX_EPOCH};
 
-use super::Stamp;
+use crate::disk::Stamp;
 
 #[test]
 fn a_stamp_reads_back_from_its_text() {
