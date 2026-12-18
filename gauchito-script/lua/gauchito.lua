@@ -68,9 +68,10 @@ gauchito.cwd = nil
 
 --- Where gau's files go, absolute. `home` is the user's home and `config` holds `init.lua`. `state`
 --- is for what should survive a restart, as logs and history, and `cache` for what can be made
---- again: they are `$XDG_STATE_HOME/gauchito` and `$XDG_CACHE_HOME/gauchito`, or
---- `~/.local/state/gauchito` and `~/.cache/gauchito`. gau makes none of them: `mkdir` with `parents
---- = true` before writing there.
+--- again. On every system they are `$XDG_CONFIG_HOME/gauchito`, `$XDG_STATE_HOME/gauchito` and
+--- `$XDG_CACHE_HOME/gauchito`, or `~/.config/gauchito`, `~/.local/state/gauchito` and
+--- `~/.cache/gauchito` when the variable is unset, empty or not an absolute path. gau makes none of
+--- them: `mkdir` with `parents = true` before writing there.
 ---@type { home: string, config: string, state: string, cache: string }
 gauchito.dirs = nil
 

@@ -4678,7 +4678,7 @@
         "kind": "value",
         "name": "gauchito.dirs",
         "params": [],
-        "prose": "Where gau's files go, absolute. `home` is the user's home and `config` holds `init.lua`. `state`\nis for what should survive a restart, as logs and history, and `cache` for what can be made\nagain: they are `$XDG_STATE_HOME/gauchito` and `$XDG_CACHE_HOME/gauchito`, or\n`~/.local/state/gauchito` and `~/.cache/gauchito`. gau makes none of them: `mkdir` with `parents\n= true` before writing there.\n",
+        "prose": "Where gau's files go, absolute. `home` is the user's home and `config` holds `init.lua`. `state`\nis for what should survive a restart, as logs and history, and `cache` for what can be made\nagain. On every system they are `$XDG_CONFIG_HOME/gauchito`, `$XDG_STATE_HOME/gauchito` and\n`$XDG_CACHE_HOME/gauchito`, or `~/.config/gauchito`, `~/.local/state/gauchito` and\n`~/.cache/gauchito` when the variable is unset, empty or not an absolute path. gau makes none of\nthem: `mkdir` with `parents = true` before writing there.\n",
         "returns": [],
         "type": [
           {

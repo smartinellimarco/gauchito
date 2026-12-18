@@ -1,19 +1,7 @@
 use std::path::PathBuf;
 
 pub fn config_dir() -> PathBuf {
-    if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME") {
-        return PathBuf::from(xdg).join("gauchito");
-    }
-
-    if let Some(home) = dirs::home_dir() {
-        let dot_config = home.join(".config").join("gauchito");
-
-        if dot_config.exists() {
-            return dot_config;
-        }
-    }
-
-    dirs::config_dir().expect("no config directory").join("gauchito")
+    xdg("XDG_CONFIG_HOME", ".config")
 }
 
 pub fn init_file() -> PathBuf {
@@ -21,7 +9,7 @@ pub fn init_file() -> PathBuf {
 }
 
 pub fn home_dir() -> PathBuf {
-    dirs::home_dir().expect("no home directory")
+    std::env::home_dir().expect("no home directory")
 }
 
 pub fn state_dir() -> PathBuf {
@@ -32,9 +20,14 @@ pub fn cache_dir() -> PathBuf {
     xdg("XDG_CACHE_HOME", ".cache")
 }
 
+// The XDG Base Directory rule (https://specifications.freedesktop.org/basedir-spec/latest/): the
+// variable when it holds an absolute path, its default under home when it is unset, empty or
+// relative.
 fn xdg(var: &str, under_home: &str) -> PathBuf {
-    match std::env::var_os(var) {
-        Some(dir) => PathBuf::from(dir).join("gauchito"),
-        None => home_dir().join(under_home).join("gauchito"),
+    let set = std::env::var_os(var).map(PathBuf::from);
+
+    match set {
+        Some(dir) if dir.is_absolute() => dir.join("gauchito"),
+        _ => home_dir().join(under_home).join("gauchito"),
     }
 }

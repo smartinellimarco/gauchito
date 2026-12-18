@@ -29,7 +29,8 @@ cargo install --path gauchito-cli
 gau [-c init.lua] [--version] [-- ...]
 ```
 
-`gau` runs `~/.config/gauchito/init.lua` unless `-c` names another config.
+`gau` runs `init.lua` in `$XDG_CONFIG_HOME/gauchito`, or `~/.config/gauchito`, unless `-c` names
+another config.
 Whatever the host doesn't take, and everything after `--`, reaches the config
 as `gauchito.argv`.
 
