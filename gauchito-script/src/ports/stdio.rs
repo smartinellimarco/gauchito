@@ -15,7 +15,7 @@ pub(crate) struct Stdio(Stream);
 
 impl Stdio {
     pub(crate) fn new() -> Stdio {
-        Stdio(Stream::new(Box::new(tokio::io::stdin()), Some(Box::new(Stdout(tokio::io::stdout())))))
+        Stdio(Stream::new(Box::new(tokio::io::stdin()), Box::new(Stdout(tokio::io::stdout()))))
     }
 }
 

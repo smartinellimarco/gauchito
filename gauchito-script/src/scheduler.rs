@@ -64,7 +64,7 @@ impl Scheduler {
 
     pub(crate) fn start(&self, co: LuaThread) {
         self.coroutines.borrow_mut().insert(co.to_pointer(), Coroutine { co: co.clone(), wait: None });
-        self.answer(co, Answer::nothing());
+        self.answer(co, Answer::value(()));
     }
 
     pub(crate) fn holds(&self, co: &LuaThread) -> bool {

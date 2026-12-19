@@ -42,9 +42,12 @@ local line = coroutine.yield({ 'recv', cat, upto = '\n' })   -- 'hola\n'
 coroutine.yield({ 'close', cat })
 ```
 
-`send` writes to its stdin, `recv` reads its stdout up to a delimiter or an exact number of bytes,
-`close` closes its stdin, and `kill` ends it at once. The
+`send` writes to its stdin, `recv` reads its stdout, `close` closes its stdin, and `kill` ends it at
+once. The
 [reference](../../reference/programs/#spawn-request) has each of them.
+
+`recv` alone answers what has arrived, waiting for the first bytes. `upto` and `n` say where to cut,
+and `all = true` waits until the output ends and answers the whole of it.
 
 `gau` knows nothing about what the bytes mean. A protocol that sends a header with the length of
 the body is read in two steps:
@@ -73,7 +76,7 @@ local guest = coroutine.yield({ 'recv', door })        -- the next one that conn
 local owner = coroutine.yield({ 'connect', gauchito.dirs.state .. '/owner.sock' })
 ```
 
-A connection is read and written like a program: `send`, `recv` with `upto` or `n`, and `close`.
+A connection is read and written like a program, with `send`, `recv` and `close`.
 When the other end closes or its `gau` quits, `recv` answers `nil`. `close` says that nothing more
 will be sent, and what the other end sends still arrives: a side that reads `nil` closes its own
 end, and then both are done.
@@ -98,7 +101,8 @@ coroutine.yield({ 'send', gauchito.stdio, text:upper() })
 The screen draws on the terminal, so a `send` once `gau` has taken it is an error (see
 [The terminal](@/concepts/runtime.md#the-terminal)). It never takes it when stdout is a file or a pipe, as in
 `gau | less`, or when the config never asks for a frame, the mouse or a key. Keys come from the terminal, so a `recv`
-when stdin is the terminal answers `nil` and `'stdin is the terminal'`; `echo hola | gau` reads `hola`.
+when stdin is the terminal answers `nil` and `'stdin is the terminal'`; `echo hola | gau` reads `hola`,
+and `all = true` reads what was piped to its end.
 
 ## JSON
 

@@ -38,16 +38,17 @@ fn recv_cuts_a_header_and_then_a_body_of_n_bytes() {
 }
 
 #[test]
-fn recv_is_nil_once_the_program_ends_and_what_came_half_is_lost() {
+fn recv_is_nil_once_the_program_ends_and_what_came_half_stays() {
     let seen = answered(
         "local cat = coroutine.yield({ 'spawn', 'cat' })
          coroutine.yield({ 'send', cat, 'sin fin' })
          coroutine.yield({ 'close', cat })
          local got = coroutine.yield({ 'recv', cat, upto = '\\n' })
-         seen = tostring(got)",
+         local half = coroutine.yield({ 'recv', cat })
+         seen = tostring(got) .. '|' .. half .. '|' .. tostring(coroutine.yield({ 'recv', cat }))",
     );
 
-    assert_eq!(seen, "nil");
+    assert_eq!(seen, "nil|sin fin|nil");
 }
 
 #[test]
@@ -106,13 +107,33 @@ fn two_coroutines_cant_read_the_same_program() {
 }
 
 #[test]
-fn recv_asks_for_upto_or_n() {
-    let error = failed(
+fn recv_answers_what_arrived_and_with_all_everything_to_the_end() {
+    let seen = answered(
         "local cat = coroutine.yield({ 'spawn', 'cat' })
-         coroutine.yield({ 'recv', cat })",
+         coroutine.yield({ 'send', cat, 'uno' })
+         local first = coroutine.yield({ 'recv', cat })
+         coroutine.yield({ 'start', function()
+             coroutine.yield({ 'send', cat, ' dos' })
+             coroutine.yield({ 'sleep', 10 })
+             coroutine.yield({ 'send', cat, ' tres' })
+             coroutine.yield({ 'close', cat })
+         end })
+         local rest = coroutine.yield({ 'recv', cat, all = true })
+         local more = coroutine.yield({ 'recv', cat, all = true })
+         seen = first .. '|' .. rest .. '|' .. more .. '|' .. tostring(coroutine.yield({ 'recv', cat }))",
     );
 
-    assert!(error.contains("recv: either a non empty upto or n"), "{error}");
+    assert_eq!(seen, "uno| dos tres||nil");
+}
+
+#[test]
+fn recv_takes_one_option() {
+    let error = failed(
+        "local cat = coroutine.yield({ 'spawn', 'cat' })
+         coroutine.yield({ 'recv', cat, n = 1, all = true })",
+    );
+
+    assert!(error.contains("recv: one of a non empty upto, n or all"), "{error}");
 }
 
 #[test]

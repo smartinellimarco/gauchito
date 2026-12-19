@@ -3090,7 +3090,7 @@
             ]
           }
         ],
-        "prose": "Answers what changed under a watched folder since the last `recv`, waiting for the first change,\nin the order they happened; nil after `close`. A rename is its old path removed and its new one\ncreated, and a renamed path that can't be looked at shows as changed. A folder removed or moved\naway shows alone, without what was under it, and so does a folder moved in. Writes of your own\nshow too. Only one coroutine at a time can read a watch.\n\nErrors: `recv: another coroutine is reading`.\n",
+        "prose": "Answers what changed under a watched folder since the last `recv`, waiting for the first change,\nin the order they happened; nil after `close`. A rename is its old path removed and its new one\ncreated, and a renamed path that can't be looked at shows as changed. A folder removed or moved\naway shows alone, without what was under it, and so does a folder moved in. Writes of your own\nshow too. When several coroutines wait on a watch, each batch goes to the one that waits longest.\n",
         "returns": [
           {
             "desc": "nil after `close`",
@@ -4210,6 +4210,15 @@
                 "text": "integer"
               }
             ]
+          },
+          {
+            "desc": "",
+            "name": "all?",
+            "type": [
+              {
+                "text": "boolean"
+              }
+            ]
           }
         ],
         "id": "recv-request",
@@ -4233,7 +4242,7 @@
             ]
           }
         ],
-        "prose": "Reads a spawned program's stdout: up to and with `upto`, or exactly `n` bytes. Answers nil once\nthe output ends before the answer is complete, and nil and the system's message when it can't be\nread; what it read stays for the next `recv`, as it does for a cancelled one. Only one coroutine at a time can read a program.\n\nErrors: `recv: either a non empty upto or n`; `recv: another coroutine is reading`.\n\n```lua\nlocal header = coroutine.yield({ 'recv', server, upto = '\\r\\n\\r\\n' })\nlocal body = coroutine.yield({ 'recv', server, n = tonumber(header:match('Content%-Length: (%d+)')) })\n```\n",
+        "prose": "Reads a spawned program's stdout: what has arrived, waiting for the first bytes; up to and with\n`upto`; exactly `n` bytes; or, with `all = true`, everything until the output ends, which is\nempty when nothing was left.\n\nThe others answer nil once the output ends before the answer is complete, and all of them nil\nand the system's message when it can't be read. What was read by then stays for the next `recv`,\nas it does for a cancelled one. Only one coroutine at a time can read a program.\n\nErrors: `recv: one of a non empty upto, n or all`; `recv: another coroutine is reading`.\n\n```lua\nlocal header = coroutine.yield({ 'recv', server, upto = '\\r\\n\\r\\n' })\nlocal body = coroutine.yield({ 'recv', server, n = tonumber(header:match('Content%-Length: (%d+)')) })\n```\n",
         "returns": [
           {
             "desc": "nil once the output ends",
@@ -4307,7 +4316,7 @@
             ]
           }
         ],
-        "prose": "Kills a spawned program at once, as gau does when it quits, and answers true; a `recv` on it\nanswers nil from then on. For a program that doesn't exit when asked to.\n\nErrors: `kill: not a program`, for [`gauchito.stdio`](../programs/#gauchito-stdio).\n",
+        "prose": "Kills a spawned program at once, as gau does when it quits, and answers true; a `recv` on it\nanswers nil from then on. For a program that doesn't exit when asked to.\n\nErrors: `kill: not a program`, for anything that `spawn` didn't answer.\n",
         "returns": [
           {
             "desc": "",
@@ -4337,7 +4346,7 @@
             ]
           }
         ],
-        "prose": "Starts listening on a unix socket at `path` and answers the listener. Each `recv` on it answers\nthe next connection, which sends and reads as a spawned program does, nil once the listener is\nclosed, and nil and the system's message when a connection can't be taken. `close` stops listening and removes the socket's file, as dropping the listener does.\n\nOnly one listener at a time holds a path, and it holds it until it closes or its gau ends, however\nit ends: a socket left there by a listener that died is taken over. A path that someone listens\non, or that holds anything but a socket, answers nil and `exists`; a missing folder answers nil\nand `no folder`; a path longer than a socket's can be, about a hundred bytes, answers nil and\n`too long`. While it listens, a file named `path` with `.lock` after it is next to the socket.\n\nErrors: `recv: another coroutine is reading`.\n\n```lua\nlocal door = coroutine.yield({ 'listen', gauchito.dirs.state .. '/owner.sock' })\nlocal guest = coroutine.yield({ 'recv', door })\nlocal line = coroutine.yield({ 'recv', guest, upto = '\\n' })\n```\n",
+        "prose": "Starts listening on a unix socket at `path` and answers the listener. Each `recv` on it answers\nthe next connection, which sends and reads as a spawned program does, nil once the listener is\nclosed, and nil and the system's message when a connection can't be taken. Several coroutines can\nwait on it, and the next connection goes to the one that waits longest. `close` stops listening\nand removes the socket's file, as dropping the listener does.\n\nOnly one listener at a time holds a path, and it holds it until it closes or its gau ends, however\nit ends: a socket left there by a listener that died is taken over. A path that someone listens\non, or that holds anything but a socket, answers nil and `exists`; a missing folder answers nil\nand `no folder`; a path longer than a socket's can be, about a hundred bytes, answers nil and\n`too long`. While it listens, a file named `path` with `.lock` after it is next to the socket.\n\n```lua\nlocal door = coroutine.yield({ 'listen', gauchito.dirs.state .. '/owner.sock' })\nlocal guest = coroutine.yield({ 'recv', door })\nlocal line = coroutine.yield({ 'recv', guest, upto = '\\n' })\n```\n",
         "returns": [
           {
             "desc": "",
@@ -4401,7 +4410,7 @@
         "kind": "value",
         "name": "gauchito.stdio",
         "params": [],
-        "prose": "gau's own stdin and stdout, read and written as a spawned program is: `send` writes to stdout,\n`recv` reads stdin up to `upto` or `n` bytes, and `close` ends stdout: a pipe or a file reading\nit sees the end then, and later sends answer nil and `closed`.\n\nThe screen draws on the terminal, so a `send` once gau has taken it is an error. It never takes\nit when stdout is a file or a pipe, or when the config asks for no frame, mouse, suspend or\ninput from the terminal. Keys come from the terminal, so when stdin is the terminal a `recv`\nanswers nil and `stdin is the terminal`.\n\nErrors: `send: the screen has the terminal`.\n\n```lua\ncoroutine.yield({ 'send', gauchito.stdio, 'hola\\n' })\nlocal line = coroutine.yield({ 'recv', gauchito.stdio, upto = '\\n' })\n```\n",
+        "prose": "gau's own stdin and stdout, read and written as a spawned program is: `send` writes to stdout,\n`recv` reads stdin, whole with `all = true`, and `close` ends stdout: a pipe or a file reading\nit sees the end then, and later sends answer nil and `closed`.\n\nThe screen draws on the terminal, so a `send` once gau has taken it is an error. It never takes\nit when stdout is a file or a pipe, or when the config asks for no frame, mouse, suspend or\ninput from the terminal. Keys come from the terminal, so when stdin is the terminal a `recv`\nanswers nil and `stdin is the terminal`.\n\nErrors: `send: the screen has the terminal`.\n\n```lua\ncoroutine.yield({ 'send', gauchito.stdio, 'hola\\n' })\nlocal line = coroutine.yield({ 'recv', gauchito.stdio, upto = '\\n' })\n```\n",
         "returns": [],
         "type": [
           {

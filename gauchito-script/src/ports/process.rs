@@ -61,7 +61,7 @@ pub(crate) fn spawn(_rt: &ScriptRuntime, _co: LuaThread, request: &Request) -> L
 
     let stdin = child.stdin.take().expect("spawned with a piped stdin");
     let stdout = child.stdout.take().expect("spawned with a piped stdout");
-    let process = Process { child: RefCell::new(child), stream: Stream::new(Box::new(stdout), Some(Box::new(stdin))) };
+    let process = Process { child: RefCell::new(child), stream: Stream::new(Box::new(stdout), Box::new(stdin)) };
 
     Ok(Some(Answer::value(LuaPort::new(process))))
 }

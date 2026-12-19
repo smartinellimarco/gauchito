@@ -1154,9 +1154,7 @@ function gauchito.stamp(text) end
 --- in the order they happened; nil after `close`. A rename is its old path removed and its new one
 --- created, and a renamed path that can't be looked at shows as changed. A folder removed or moved
 --- away shows alone, without what was under it, and so does a folder moved in. Writes of your own
---- show too. Only one coroutine at a time can read a watch.
----
---- Errors: `recv: another coroutine is reading`.
+--- show too. When several coroutines wait on a watch, each batch goes to the one that waits longest.
 ---@class gauchito.WatchRecvRequest
 ---@field [1] "recv"
 ---@field [2] gauchito.Watch # watch
@@ -1232,11 +1230,15 @@ function gauchito.stamp(text) end
 ---@field [3] gauchito.Text # text
 ---@answer true done
 
---- Reads a spawned program's stdout: up to and with `upto`, or exactly `n` bytes. Answers nil once
---- the output ends before the answer is complete, and nil and the system's message when it can't be
---- read; what it read stays for the next `recv`, as it does for a cancelled one. Only one coroutine at a time can read a program.
+--- Reads a spawned program's stdout: what has arrived, waiting for the first bytes; up to and with
+--- `upto`; exactly `n` bytes; or, with `all = true`, everything until the output ends, which is
+--- empty when nothing was left.
 ---
---- Errors: `recv: either a non empty upto or n`; `recv: another coroutine is reading`.
+--- The others answer nil once the output ends before the answer is complete, and all of them nil
+--- and the system's message when it can't be read. What was read by then stays for the next `recv`,
+--- as it does for a cancelled one. Only one coroutine at a time can read a program.
+---
+--- Errors: `recv: one of a non empty upto, n or all`; `recv: another coroutine is reading`.
 ---
 --- ```lua
 --- local header = coroutine.yield({ 'recv', server, upto = '\r\n\r\n' })
@@ -1247,6 +1249,7 @@ function gauchito.stamp(text) end
 ---@field [2] gauchito.Process # process
 ---@field upto? string
 ---@field n? integer
+---@field all? boolean
 ---@answer string? bytes # nil once the output ends
 
 --- Closes a spawned program's stdin once the sends asked before it are written, and answers true.
@@ -1260,7 +1263,7 @@ function gauchito.stamp(text) end
 --- Kills a spawned program at once, as gau does when it quits, and answers true; a `recv` on it
 --- answers nil from then on. For a program that doesn't exit when asked to.
 ---
---- Errors: `kill: not a program`, for `gauchito.stdio`.
+--- Errors: `kill: not a program`, for anything that `spawn` didn't answer.
 ---@class gauchito.KillRequest
 ---@field [1] "kill"
 ---@field [2] gauchito.Process # process
@@ -1268,15 +1271,15 @@ function gauchito.stamp(text) end
 
 --- Starts listening on a unix socket at `path` and answers the listener. Each `recv` on it answers
 --- the next connection, which sends and reads as a spawned program does, nil once the listener is
---- closed, and nil and the system's message when a connection can't be taken. `close` stops listening and removes the socket's file, as dropping the listener does.
+--- closed, and nil and the system's message when a connection can't be taken. Several coroutines can
+--- wait on it, and the next connection goes to the one that waits longest. `close` stops listening
+--- and removes the socket's file, as dropping the listener does.
 ---
 --- Only one listener at a time holds a path, and it holds it until it closes or its gau ends, however
 --- it ends: a socket left there by a listener that died is taken over. A path that someone listens
 --- on, or that holds anything but a socket, answers nil and `exists`; a missing folder answers nil
 --- and `no folder`; a path longer than a socket's can be, about a hundred bytes, answers nil and
 --- `too long`. While it listens, a file named `path` with `.lock` after it is next to the socket.
----
---- Errors: `recv: another coroutine is reading`.
 ---
 --- ```lua
 --- local door = coroutine.yield({ 'listen', gauchito.dirs.state .. '/owner.sock' })
@@ -1302,7 +1305,7 @@ function gauchito.stamp(text) end
 ---@answer gauchito.Process connection
 
 --- gau's own stdin and stdout, read and written as a spawned program is: `send` writes to stdout,
---- `recv` reads stdin up to `upto` or `n` bytes, and `close` ends stdout: a pipe or a file reading
+--- `recv` reads stdin, whole with `all = true`, and `close` ends stdout: a pipe or a file reading
 --- it sees the end then, and later sends answer nil and `closed`.
 ---
 --- The screen draws on the terminal, so a `send` once gau has taken it is an error. It never takes

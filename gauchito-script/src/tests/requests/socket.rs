@@ -160,3 +160,44 @@ fn a_socket_is_not_a_program_to_kill() {
 
     assert!(error.contains("kill: not a program"), "{error}");
 }
+
+#[test]
+fn whoever_waits_for_a_connection_waits_in_line() {
+    let text = seen(
+        "local door, got = coroutine.yield({ 'listen', path }), {}
+         for name = 1, 3 do
+             coroutine.yield({ 'start', function()
+                 local guest = coroutine.yield({ 'recv', door })
+                 got[#got + 1] = name .. tostring(guest ~= nil)
+             end })
+         end
+         coroutine.yield({ 'sleep', 10 })
+         local one = coroutine.yield({ 'connect', path })
+         coroutine.yield({ 'sleep', 10 })
+         local two = coroutine.yield({ 'connect', path })
+         coroutine.yield({ 'sleep', 10 })
+         coroutine.yield({ 'close', door })
+         coroutine.yield({ 'sleep', 10 })
+         seen = table.concat(got, ' ')",
+        &scratch_dir("socket-line"),
+    );
+
+    assert_eq!(text, "1true 2true 3false");
+}
+
+#[test]
+fn a_listener_closed_before_its_reader_starts_waiting_still_wakes_it() {
+    let text = seen(
+        "local door = coroutine.yield({ 'listen', path })
+         coroutine.yield({ 'start', function()
+             seen = tostring(coroutine.yield({ 'recv', door }))
+         end })
+         coroutine.yield({ 'start', function()
+             coroutine.yield({ 'close', door })
+         end })
+         coroutine.yield({ 'sleep', 20 })",
+        &scratch_dir("socket-close-first"),
+    );
+
+    assert_eq!(text, "nil");
+}

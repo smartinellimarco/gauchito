@@ -27,12 +27,10 @@ struct Listener {
     closed: Arc<Notify>,
 }
 
-struct Connection(Stream);
-
 fn connection(socket: UnixStream) -> LuaPort {
     let (source, sink) = socket.into_split();
 
-    LuaPort::new(Connection(Stream::new(Box::new(source), Some(Box::new(sink)))))
+    LuaPort::new(Stream::new(Box::new(source), Box::new(sink)))
 }
 
 fn lock_of(path: &Path) -> PathBuf {
@@ -154,18 +152,15 @@ impl Port for Listener {
             Some(listening) => listening.listener.clone(),
             None => return Ok(Some(Answer::nothing())),
         };
-        let Ok(listener) = listener.try_lock_owned() else {
-            return Err(LuaError::runtime("recv: another coroutine is reading"));
-        };
-        let closed = self.closed.clone();
+        let closed = self.closed.clone().notified_owned();
 
         rt.host.scheduler.wait(co, async move {
             tokio::select! {
-                accepted = listener.accept() => match accepted {
+                accepted = async { listener.lock().await.accept().await } => match accepted {
                     Ok((socket, _)) => Answer::of(move |lua| connection(socket).into_lua_multi(lua)),
                     Err(e) => Answer::failed(e.to_string()),
                 },
-                _ = closed.notified() => Answer::nothing(),
+                _ = closed => Answer::nothing(),
             }
         });
 
@@ -176,19 +171,5 @@ impl Port for Listener {
         self.stop();
 
         Ok(Some(Answer::done()))
-    }
-}
-
-impl Port for Connection {
-    fn send(&self, rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {
-        self.0.send(rt, co, request)
-    }
-
-    fn recv(&self, rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {
-        self.0.recv(rt, co, request)
-    }
-
-    fn close(&self, rt: &ScriptRuntime, co: LuaThread) -> LuaResult<Option<Answer>> {
-        self.0.close(rt, co)
     }
 }

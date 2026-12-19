@@ -4,6 +4,7 @@ use mlua::prelude::*;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::Mutex;
 
+use super::Port;
 use crate::objects::Text;
 use crate::requests::Request;
 use crate::{Answer, ScriptRuntime};
@@ -12,13 +13,33 @@ pub(crate) type Source = Box<dyn AsyncRead + Send + Unpin>;
 pub(crate) type Sink = Box<dyn AsyncWrite + Send + Unpin>;
 
 enum Until {
+    Arrived,
     Delimiter(Vec<u8>),
     Bytes(usize),
+    End,
 }
 
 impl Until {
-    fn end(&self, pending: &[u8]) -> Option<usize> {
+    fn of(request: &Request) -> LuaResult<Until> {
+        let delimiter: Option<LuaString> = request.field("upto")?;
+        let n: Option<usize> = request.field("n")?;
+        let all = request.flag("all")?;
+
+        match (delimiter, n, all) {
+            (None, None, false) => Ok(Until::Arrived),
+            (Some(delimiter), None, false) if !delimiter.as_bytes().is_empty() => {
+                Ok(Until::Delimiter(delimiter.as_bytes().to_vec()))
+            }
+            (None, Some(n), false) => Ok(Until::Bytes(n)),
+            (None, None, true) => Ok(Until::End),
+            _ => Err(LuaError::runtime("recv: one of a non empty upto, n or all")),
+        }
+    }
+
+    fn end(&self, pending: &[u8], ended: bool) -> Option<usize> {
         match self {
+            Until::Arrived => (!pending.is_empty()).then_some(pending.len()),
+            Until::End => ended.then_some(pending.len()),
             Until::Delimiter(delimiter) => {
                 let at = pending.windows(delimiter.len()).position(|window| window == delimiter.as_slice())?;
 
@@ -54,14 +75,16 @@ async fn write(sink: &mut Sink, text: &Text) -> Result<(), String> {
 }
 
 impl Stream {
-    pub(crate) fn new(source: Source, sink: Option<Sink>) -> Stream {
+    pub(crate) fn new(source: Source, sink: Sink) -> Stream {
         Stream {
-            sink: Arc::new(Mutex::new(sink)),
+            sink: Arc::new(Mutex::new(Some(sink))),
             reading: Arc::new(Mutex::new(Reading { source, pending: Vec::new() })),
         }
     }
+}
 
-    pub(crate) fn send(&self, rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {
+impl Port for Stream {
+    fn send(&self, rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {
         let text = Text::read(request.at(3)?, "send")?;
         let sink = self.sink.clone();
 
@@ -82,17 +105,8 @@ impl Stream {
         Ok(None)
     }
 
-    pub(crate) fn recv(&self, rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {
-        let delimiter: Option<LuaString> = request.field("upto")?;
-        let n: Option<usize> = request.field("n")?;
-
-        let until = match (delimiter, n) {
-            (Some(delimiter), None) if !delimiter.as_bytes().is_empty() => {
-                Until::Delimiter(delimiter.as_bytes().to_vec())
-            }
-            (None, Some(n)) => Until::Bytes(n),
-            _ => return Err(LuaError::runtime("recv: either a non empty upto or n")),
-        };
+    fn recv(&self, rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {
+        let until = Until::of(request)?;
 
         request.finish()?;
 
@@ -101,19 +115,24 @@ impl Stream {
         };
 
         rt.host.scheduler.wait(co, async move {
+            let mut ended = false;
+
             loop {
-                if let Some(end) = until.end(&reading.pending) {
+                if let Some(end) = until.end(&reading.pending, ended) {
                     let rest = reading.pending.split_off(end);
                     let found = std::mem::replace(&mut reading.pending, rest);
 
                     return Answer::of(move |lua| lua.create_string(&found)?.into_lua_multi(lua));
                 }
 
+                if ended {
+                    return Answer::nothing();
+                }
+
                 let reading = &mut *reading;
 
                 match reading.source.read_buf(&mut reading.pending).await {
-                    Ok(0) => return Answer::nothing(),
-                    Ok(_) => {}
+                    Ok(read) => ended = read == 0,
                     Err(e) => return Answer::failed(e.to_string()),
                 }
             }
@@ -122,7 +141,7 @@ impl Stream {
         Ok(None)
     }
 
-    pub(crate) fn close(&self, rt: &ScriptRuntime, co: LuaThread) -> LuaResult<Option<Answer>> {
+    fn close(&self, rt: &ScriptRuntime, co: LuaThread) -> LuaResult<Option<Answer>> {
         let sink = self.sink.clone();
 
         rt.host.scheduler.wait(co, async move {

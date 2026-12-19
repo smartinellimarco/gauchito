@@ -18,7 +18,7 @@ impl Answer {
     }
 
     pub(crate) fn nothing() -> Answer {
-        Answer::value(())
+        Answer::value(LuaNil)
     }
 
     pub(crate) fn done() -> Answer {

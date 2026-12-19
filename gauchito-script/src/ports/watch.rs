@@ -65,11 +65,11 @@ impl Port for Watch {
     fn recv(&self, rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {
         request.finish()?;
 
-        let Ok(mut changes) = self.changes.clone().try_lock_owned() else {
-            return Err(LuaError::runtime("recv: another coroutine is reading"));
-        };
+        let changes = self.changes.clone();
 
         rt.host.scheduler.wait(co, async move {
+            let mut changes = changes.lock().await;
+
             let Some(first) = changes.recv().await else {
                 return Answer::nothing();
             };
