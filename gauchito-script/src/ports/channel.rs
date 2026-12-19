@@ -1,60 +1,28 @@
-use std::cell::RefCell;
-use std::collections::VecDeque;
-
 use mlua::prelude::*;
 
 use super::Port;
+use crate::ScriptRuntime;
+use crate::mailbox::Mailbox;
 use crate::requests::Answer;
-use crate::{Host, ScriptRuntime};
 
 #[derive(Default)]
-struct Queue {
-    values: VecDeque<Answer>,
-    readers: VecDeque<LuaThread>,
-    closed: bool,
-}
-
-impl Queue {
-    fn waiting(&mut self) -> Option<LuaThread> {
-        while let Some(reader) = self.readers.pop_front() {
-            if reader.status() == LuaThreadStatus::Resumable {
-                return Some(reader);
-            }
-        }
-
-        None
-    }
-}
-
-#[derive(Default)]
-pub(crate) struct Channel(RefCell<Queue>);
+pub(crate) struct Channel(Mailbox<Answer>);
 
 impl Channel {
-    pub(crate) fn push(&self, host: &Host, value: Answer) -> bool {
-        let mut queue = self.0.borrow_mut();
-
-        if queue.closed {
-            return false;
-        }
-
-        match queue.waiting() {
-            Some(reader) => host.scheduler.answer(reader, value),
-            None => queue.values.push_back(value),
-        }
-
-        true
+    pub(crate) fn push(&self, value: Answer) -> bool {
+        self.0.send(value)
     }
 }
 
 impl Port for Channel {
-    fn send(&self, rt: &ScriptRuntime, _co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
+    fn send(&self, _rt: &ScriptRuntime, _co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
         let value: LuaValue = request.get(3)?;
 
         if value.is_nil() {
             return Err(LuaError::runtime("send: nothing to send"));
         }
 
-        if !self.push(&rt.host, Answer::value(value)) {
+        if !self.push(Answer::value(value)) {
             return Ok(Some(Answer::failed("closed")));
         }
 
@@ -65,30 +33,24 @@ impl Port for Channel {
         Some(self)
     }
 
-    fn recv(&self, _rt: &ScriptRuntime, co: LuaThread, _request: &LuaTable) -> LuaResult<Option<Answer>> {
-        let mut queue = self.0.borrow_mut();
-
-        if let Some(value) = queue.values.pop_front() {
+    fn recv(&self, rt: &ScriptRuntime, co: LuaThread, _request: &LuaTable) -> LuaResult<Option<Answer>> {
+        if let Some(value) = self.0.take(|_| true) {
             return Ok(Some(value));
         }
 
-        if queue.closed {
+        if self.0.closed() {
             return Ok(Some(Answer::nothing()));
         }
 
-        queue.readers.push_back(co);
+        let value = self.0.recv(|_| true);
+
+        rt.host.scheduler.wait(co, async move { value.await.unwrap_or_else(|_| Answer::nothing()) });
 
         Ok(None)
     }
 
-    fn close(&self, rt: &ScriptRuntime, _co: LuaThread) -> LuaResult<Option<Answer>> {
-        let mut queue = self.0.borrow_mut();
-
-        queue.closed = true;
-
-        while let Some(reader) = queue.waiting() {
-            rt.host.scheduler.answer(reader, Answer::nothing());
-        }
+    fn close(&self, _rt: &ScriptRuntime, _co: LuaThread) -> LuaResult<Option<Answer>> {
+        self.0.close();
 
         Ok(Some(Answer::done()))
     }

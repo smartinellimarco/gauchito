@@ -11,10 +11,11 @@ use tokio::task::spawn_blocking;
 
 use gauchito_ui::Screen;
 
+use crate::Event;
 use crate::clipboard::Clipboard;
 use crate::files::Files;
-use crate::inbox::{Event, Inbox, Next};
-use crate::requests::{Answer, event_table};
+use crate::mailbox::Mailbox;
+use crate::requests::Answer;
 use crate::scheduler::Scheduler;
 
 struct StopOnDrop(Arc<AtomicBool>);
@@ -25,13 +26,20 @@ impl Drop for StopOnDrop {
     }
 }
 
-// A panic there is a failure like any other, so whoever waits always gets an answer.
+// Work on a thread of its own. Dropping it raises the flag the work looks at to stop. A panic there
+// is a failure like any other, so whoever waits always gets an answer.
 fn on_worker<T: Send + 'static>(
-    work: impl FnOnce() -> anyhow::Result<T> + Send + 'static,
+    work: impl FnOnce(&AtomicBool) -> anyhow::Result<T> + Send + 'static,
 ) -> impl Future<Output = anyhow::Result<T>> {
-    let worker = spawn_blocking(work);
+    let stop = Arc::new(AtomicBool::new(false));
+    let stopper = StopOnDrop(stop.clone());
+    let worker = spawn_blocking(move || work(&stop));
 
-    async move { worker.await? }
+    async move {
+        let _stopper = stopper;
+
+        worker.await?
+    }
 }
 
 const BATCH: usize = 16384;
@@ -39,7 +47,7 @@ const PACE: Duration = Duration::from_millis(50);
 
 pub(crate) struct Host {
     pub(crate) scheduler: Rc<Scheduler>,
-    pub(crate) inbox: Inbox,
+    pub(crate) inbox: Mailbox<Event>,
     pub(crate) files: Files,
     pub(crate) clipboard: Clipboard,
     pub(crate) screen: RefCell<Option<Box<dyn Screen>>>,
@@ -49,7 +57,7 @@ impl Host {
     pub(crate) fn new(lua: &Lua) -> LuaResult<Host> {
         Ok(Host {
             scheduler: Rc::new(Scheduler::new(lua)?),
-            inbox: Inbox::default(),
+            inbox: Mailbox::default(),
             files: Files::default(),
             clipboard: Clipboard::default(),
             screen: RefCell::default(),
@@ -63,10 +71,7 @@ impl Host {
         answer: impl FnOnce(T) -> Answer + 'static,
     ) {
         self.scheduler.wait(co, async move {
-            let stop = Arc::new(AtomicBool::new(false));
-            let _stop = StopOnDrop(stop.clone());
-
-            match on_worker(move || work(&stop)).await {
+            match on_worker(work).await {
                 Ok(done) => answer(done),
                 Err(e) => Answer::failed(e.to_string()),
             }
@@ -80,11 +85,9 @@ impl Host {
         deliver: impl Fn(Vec<T>) -> bool + 'static,
     ) {
         self.scheduler.wait(co, async move {
-            let stop = Arc::new(AtomicBool::new(false));
-            let stopper = StopOnDrop(stop.clone());
             let (out, mut found) = mpsc::unbounded_channel();
-            let worker = on_worker(move || {
-                work(&stop, &mut |item| {
+            let worker = on_worker(move |stop| {
+                work(stop, &mut |item| {
                     let _ = out.send(item);
                 })
             });
@@ -92,13 +95,11 @@ impl Host {
 
             while found.recv_many(&mut items, BATCH).await > 0 {
                 if !deliver(std::mem::take(&mut items)) {
-                    break;
+                    return Answer::done();
                 }
 
                 tokio::time::sleep(PACE).await;
             }
-
-            drop(stopper);
 
             match worker.await {
                 Ok(()) => Answer::done(),
@@ -121,11 +122,11 @@ impl Host {
         // Leaving the folders, waking who waits on them and answering go in one turn, so the answer of
         // a write comes before anyone else hears of it.
         self.scheduler.finish(co, async move {
-            let folders = on_worker(|| Ok(folders())).await.unwrap_or_default();
+            let folders = on_worker(|_| Ok(folders())).await.unwrap_or_default();
 
             host.files.enter(&folders);
 
-            let done = on_worker(work).await;
+            let done = on_worker(|_| work()).await;
 
             host.files.leave(&folders);
             host.files.end_write();
@@ -139,16 +140,7 @@ impl Host {
     }
 
     pub(crate) fn post(&self, event: Event) {
-        self.inbox.push(event);
-        self.deliver();
-    }
-
-    pub(crate) fn deliver(&self) {
-        match self.inbox.next() {
-            Next::Wait => {}
-            Next::Event(co, event) => self.scheduler.answer(co, Answer::table(move |lua| event_table(lua, event))),
-            Next::Ended => self.scheduler.decide(Err("no input left".into())),
-        }
+        self.inbox.send(event);
     }
 
     pub(crate) fn screen(&self, what: &str) -> LuaResult<RefMut<'_, Box<dyn Screen>>> {

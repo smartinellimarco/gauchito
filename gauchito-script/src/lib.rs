@@ -1,8 +1,9 @@
 mod api;
 mod clipboard;
+mod event;
 mod files;
 mod host;
-mod inbox;
+mod mailbox;
 mod objects;
 mod ports;
 mod requests;
@@ -20,7 +21,7 @@ use gauchito_ui::{Input, Screen};
 
 use host::Host;
 
-pub(crate) use inbox::{Event, Reader};
+pub(crate) use event::Event;
 
 pub struct ScriptRuntime {
     lua: Lua,
@@ -89,7 +90,6 @@ impl ScriptRuntime {
             }
 
             host.inbox.close();
-            host.deliver();
         });
     }
 }

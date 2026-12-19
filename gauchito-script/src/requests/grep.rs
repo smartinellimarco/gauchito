@@ -29,7 +29,6 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
 
         return Ok(None);
     };
-    let host = rt.host.clone();
 
     rt.host.stream(
         co,
@@ -37,7 +36,7 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
         move |hits: Vec<disk::Hit>| {
             let lines = Answer::table(move |lua| lines_table(lua, hits));
 
-            into.channel().is_some_and(|channel| channel.push(&host, lines))
+            into.channel().is_some_and(|channel| channel.push(lines))
         },
     );
 

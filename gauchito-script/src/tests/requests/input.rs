@@ -14,14 +14,24 @@ fn keys_sent_before_anyone_asks_are_kept_in_order() {
 }
 
 #[test]
-fn asking_past_the_last_key_is_an_error() {
+fn asking_past_the_last_key_answers_nil() {
     run(async {
         let (rt, keys) = runtime(vec![]);
         keys.send(key('a')).unwrap();
         drop(keys);
-        boot(&rt, EDITOR).unwrap();
+        boot(
+            &rt,
+            r#"
+                return function()
+                    first = coroutine.yield({ 'input' }).ch
+                    past = coroutine.yield({ 'input' }) == nil
+                end
+                "#,
+        )
+        .unwrap();
         settle(&rt).await;
-        assert_eq!(rt.error().unwrap(), "no input left");
+        assert_eq!(rt.error(), None);
+        assert_eq!(eval::<(String, bool)>(&rt, "return first, past"), ("a".into(), true));
     })
 }
 

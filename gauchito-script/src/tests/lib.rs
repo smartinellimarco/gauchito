@@ -51,11 +51,11 @@ async fn settle(rt: &ScriptRuntime) {
 }
 
 // Work the host finishes on its own: an answer to hand over, a wait it spawned, a save, a timeout.
-// A 'changed' that watches its folder waits on the world, as a key does.
+// A 'changed' that watches its folder waits on the world, as a reader of a mailbox does.
 fn busy(host: &Host) -> bool {
     let watching = host.files.watcher.borrow().as_ref().map_or(0, |watcher| watcher.watching());
 
-    host.scheduler.pending() > watching || host.files.writing() || host.inbox.timed()
+    host.scheduler.pending() > watching + crate::mailbox::tests::waiting() || host.files.writing()
 }
 
 fn eval<T: FromLuaMulti>(rt: &ScriptRuntime, source: &str) -> T {

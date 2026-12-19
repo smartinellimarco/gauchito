@@ -95,6 +95,7 @@ function gauchito.now() end
 ---
 --- `only` takes the next event of that `kind` and leaves the others queued, in order. `timeout`
 --- answers nil when no event comes in that many milliseconds; with 0 and nothing queued, at once.
+--- It also answers nil once the terminal's input has ended and nothing queued fits.
 ---
 --- Keys, the mouse, resizes and pastes come from the terminal, so asking for them takes it; with an
 --- `only` of any other kind, like one of your own posted events or `signal`, it is left alone.

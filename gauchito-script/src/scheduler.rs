@@ -1,7 +1,10 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::ffi::c_void;
+use std::future::poll_fn;
+use std::pin::Pin;
 use std::rc::Rc;
+use std::task::Poll;
 
 use mlua::prelude::*;
 use tokio::sync::Notify;
@@ -10,9 +13,28 @@ use tokio::task::AbortHandle;
 use crate::requests::Answer;
 use crate::{Event, ScriptRuntime};
 
+type Work = Pin<Box<dyn Future<Output = Answer>>>;
+
+// What a coroutine waits for. tokio drops an aborted task on a later turn, so the work is kept where
+// a cancel can drop it at once, with the places and locks it holds.
+struct Wait {
+    work: Rc<RefCell<Option<Work>>>,
+    task: AbortHandle,
+}
+
+impl Drop for Wait {
+    fn drop(&mut self) {
+        self.task.abort();
+
+        let work = self.work.borrow_mut().take();
+
+        drop(work);
+    }
+}
+
 struct Coroutine {
     co: LuaThread,
-    wait: Option<AbortHandle>,
+    wait: Option<Wait>,
 }
 
 // A cooperative scheduler: every coroutine it started and hasn't ended, and a queue of the ones
@@ -51,20 +73,30 @@ impl Scheduler {
     }
 
     pub(crate) fn answer(&self, co: LuaThread, answer: Answer) {
-        if let Some(coroutine) = self.coroutines.borrow_mut().get_mut(&co.to_pointer()) {
-            coroutine.wait = None;
-            self.ready.borrow_mut().push_back((co, answer));
-        }
+        let waited = match self.coroutines.borrow_mut().get_mut(&co.to_pointer()) {
+            Some(coroutine) => coroutine.wait.take(),
+            None => return self.wake(),
+        };
 
+        drop(waited);
+        self.ready.borrow_mut().push_back((co, answer));
         self.wake();
     }
 
     pub(crate) fn wait(self: &Rc<Self>, co: LuaThread, work: impl Future<Output = Answer> + 'static) {
         let at = co.to_pointer();
-        let task = self.finish(co, work);
+        let work: Rc<RefCell<Option<Work>>> = Rc::new(RefCell::new(Some(Box::pin(work))));
+        let polled = work.clone();
+        let task = self.finish(
+            co,
+            poll_fn(move |cx| match polled.borrow_mut().as_mut() {
+                Some(work) => work.as_mut().poll(cx),
+                None => Poll::Pending,
+            }),
+        );
 
         if let Some(coroutine) = self.coroutines.borrow_mut().get_mut(&at) {
-            coroutine.wait = Some(task);
+            coroutine.wait = Some(Wait { work, task });
         }
     }
 
@@ -83,9 +115,7 @@ impl Scheduler {
     pub(crate) fn end(&self, co: &LuaThread, result: Result<(), String>) -> LuaResult<()> {
         let ended = self.coroutines.borrow_mut().remove(&co.to_pointer());
 
-        if let Some(task) = ended.and_then(|coroutine| coroutine.wait) {
-            task.abort();
-        }
+        drop(ended);
 
         if self.is_main(co) {
             self.decide(result);

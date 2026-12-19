@@ -16,7 +16,6 @@ mod suspend;
 mod walk;
 mod write;
 
-pub(crate) use input::event_table;
 pub(crate) use walk::filter_of;
 
 use mlua::prelude::*;

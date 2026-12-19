@@ -322,3 +322,32 @@ fn cancel_keeps_working_when_the_config_replaces_close() {
         assert_eq!(eval::<String>(&rt, "return status"), "dead");
     })
 }
+
+#[test]
+fn a_cancelled_reader_gives_its_place_at_once() {
+    run(async {
+        let (rt, _keys) = runtime(vec![]);
+        boot(
+            &rt,
+            r#"
+                return function()
+                    local program = coroutine.yield({ 'spawn', 'cat' })
+                    local reading = coroutine.create(function() coroutine.yield({ 'recv', program, n = 1 }) end)
+                    coroutine.yield(reading)
+                    coroutine.yield({ 'sleep', 5 })
+                    coroutine.yield({ 'cancel', reading })
+                    coroutine.yield({ 'send', program, 'a' })
+                    local again = coroutine.create(function() coroutine.yield({ 'recv', program, n = 2 }) end)
+                    coroutine.yield(again)
+                    coroutine.yield({ 'sleep', 5 })
+                    coroutine.yield({ 'cancel', again })
+                    got = coroutine.yield({ 'recv', program, n = 1 })
+                end
+                "#,
+        )
+        .unwrap();
+        settle(&rt).await;
+        assert_eq!(rt.error(), None);
+        assert_eq!(eval::<String>(&rt, "return got"), "a");
+    })
+}

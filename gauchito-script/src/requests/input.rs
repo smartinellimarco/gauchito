@@ -5,13 +5,13 @@ use mlua::prelude::*;
 use gauchito_ui::{Input, KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, MouseEventKind};
 
 use super::Answer;
-use crate::{Event, Reader, ScriptRuntime};
+use crate::{Event, ScriptRuntime};
 
 pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
     let only: Option<String> = request.get("only")?;
     let timeout: Option<u64> = request.get("timeout")?;
 
-    if rt.host.inbox.busy() {
+    if rt.host.inbox.has_reader() {
         return Err(LuaError::runtime("input: another coroutine is reading"));
     }
 
@@ -21,26 +21,27 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
         screen.take().map_err(LuaError::external)?;
     }
 
-    let timer = timeout.map(|ms| {
-        let host = rt.host.clone();
-        let timer = tokio::task::spawn_local(async move {
-            tokio::time::sleep(Duration::from_millis(ms)).await;
-
-            if let Some(co) = host.inbox.take_reader() {
-                host.scheduler.answer(co, Answer::nothing());
-            }
-        });
-
-        timer.abort_handle()
+    let event = rt.host.inbox.recv(move |event| match &only {
+        Some(only) => event.kind().as_deref() == Some(only.as_str()),
+        None => true,
     });
 
-    rt.host.inbox.read(Reader { co, only, timer });
-    rt.host.deliver();
+    rt.host.scheduler.wait(co, async move {
+        let event = match timeout {
+            Some(ms) => tokio::time::timeout(Duration::from_millis(ms), event).await.ok(),
+            None => Some(event.await),
+        };
+
+        match event {
+            Some(Ok(event)) => Answer::table(move |lua| event_table(lua, event)),
+            _ => Answer::nothing(),
+        }
+    });
 
     Ok(None)
 }
 
-pub(crate) fn event_table(lua: &Lua, event: Event) -> LuaResult<LuaTable> {
+fn event_table(lua: &Lua, event: Event) -> LuaResult<LuaTable> {
     match event {
         Event::Input(Input::Key(key)) => key_table(lua, key),
         Event::Input(Input::Mouse(mouse)) => mouse_table(lua, mouse),

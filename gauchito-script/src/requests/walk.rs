@@ -25,12 +25,11 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
 
         return Ok(None);
     };
-    let host = rt.host.clone();
 
     rt.host.stream(
         co,
         move |stop, each| disk::walk(Path::new(&dir), filter, stop, each),
-        move |paths: Vec<String>| into.channel().is_some_and(|channel| channel.push(&host, Answer::value(paths))),
+        move |paths: Vec<String>| into.channel().is_some_and(|channel| channel.push(Answer::value(paths))),
     );
 
     Ok(None)
