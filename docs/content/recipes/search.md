@@ -66,12 +66,11 @@ local searching
 
 local function search_as_you_type(query)
     if searching then coroutine.yield({ 'cancel', searching }) end
-    searching = coroutine.create(function()
+    searching = coroutine.yield({ 'start', function()
         local v = buf.version
         local hits = coroutine.yield({ 'search', buf, query })
         coroutine.yield({ 'post', { kind = 'hits', hits = hits, version = v } })
-    end)
-    coroutine.yield(searching)
+    end })
 end
 ```
 

@@ -12,6 +12,7 @@ mod run;
 mod search;
 mod sleep;
 mod stamp;
+mod start;
 mod stat;
 mod suspend;
 mod walk;
@@ -63,16 +64,6 @@ impl Answer {
 
 impl ScriptRuntime {
     pub(crate) fn ask(&self, co: LuaThread, request: LuaValue) -> LuaResult<Option<Answer>> {
-        if let LuaValue::Thread(other) = request {
-            if self.host.scheduler.holds(&other) || !fresh(&other) {
-                return Err(LuaError::runtime("a coroutine starts once: that one already ran"));
-            }
-
-            self.host.scheduler.start(other);
-
-            return Ok(Some(Answer::nothing()));
-        }
-
         let LuaValue::Table(table) = request else {
             return Err(LuaError::runtime(format!("unknown request: {}", request.to_string()?)));
         };
@@ -89,6 +80,7 @@ type Handler = fn(&ScriptRuntime, LuaThread, &Request) -> LuaResult<Option<Answe
 
 pub(crate) const REQUESTS: &[(&str, Handler)] = &[
     ("input", input::ask),
+    ("start", start::ask),
     ("post", post::ask),
     ("cancel", cancel::ask),
     ("suspend", suspend::ask),
@@ -116,9 +108,3 @@ pub(crate) const REQUESTS: &[(&str, Handler)] = &[
     ("match", r#match::ask),
     ("grep", grep::ask),
 ];
-
-fn fresh(co: &LuaThread) -> bool {
-    let yielded = unsafe { mlua::ffi::lua_status(co.state()) } == mlua::ffi::LUA_YIELD;
-
-    co.is_resumable() && !yielded
-}

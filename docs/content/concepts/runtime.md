@@ -16,12 +16,11 @@ return function()        -- returning quits
 end
 ```
 
-Define tables and functions at the top level and do things inside the function. Drawing and the
-mouse need the terminal, which `gau` hands to the function the first time it asks (see
-[The terminal](#the-terminal)), so `gauchito.frame()` and `gauchito.mouse()` fail at the top level.
+Define tables and functions at the top level and do things inside the function. Both run in the
+same coroutine, so the top level can draw and yield requests too.
 
-If the file has a syntax error, `gau` prints it and never touches the terminal. If the function
-raises an error, `gau` gives the terminal back if it took it, prints the error, and quits.
+If the file has a syntax error, `gau` prints it and never touches the terminal. If the file or the
+function raises an error, `gau` gives the terminal back if it took it, prints the error, and quits.
 
 ## Coroutines
 
@@ -64,8 +63,9 @@ Everything else is a plain function call that finishes before it returns: readin
 buffer, moving a cursor, drawing. `buf:apply(...)`, `buf:line(3)` and `f:draw()` never pause the
 function.
 
-What involves the outside world (the keyboard, the disk, a timer, another program) is a request.
-What only touches the editor's memory or the screen is a plain call.
+What reaches outside your own code (the keyboard, the disk, a timer, another program, another
+coroutine) is a request. What only touches the editor's memory or the screen is a plain call. The
+clipboard is the one exception: `gauchito.clipboard` reaches the system's with plain calls.
 
 ## Concurrency
 
@@ -122,9 +122,9 @@ assert(gauchito.now() - before >= 5)
 
 ## The terminal
 
-`gau` takes the terminal the first time the function asks for something only the terminal gives:
+`gau` takes the terminal the first time the config asks for something only the terminal gives:
 
-- `gauchito.frame()` or `gauchito.mouse()`
+- `gauchito.frame()`, `gauchito.mouse()` or `{ 'suspend' }`
 - `{ 'input' }`, unless its `only` names a kind that doesn't come from the terminal, like one of
   your own posted events or `'signal'`
 

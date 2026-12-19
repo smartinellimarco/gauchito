@@ -1,7 +1,37 @@
 {
   "background-work": {
-    "intro": "\nYielding a coroutine made with `coroutine.create` starts it in the background; the yield answers\nat once and both run, taking turns whenever one waits. Channels carry values between them. See\n[Background work](../../concepts/background/).",
+    "intro": "\n`start` runs a function in a coroutine of its own, in the background: both run, taking turns\nwhenever one waits. Channels carry values between them. See\n[Background work](../../concepts/background/).",
     "items": [
+      {
+        "fields": [],
+        "id": "start-request",
+        "kind": "request",
+        "name": "start",
+        "params": [
+          {
+            "desc": "",
+            "name": "f",
+            "type": [
+              {
+                "text": "function"
+              }
+            ]
+          }
+        ],
+        "prose": "Starts `f` in a coroutine of its own and answers it at once. The new one first runs when this\none waits. What `f` returns is dropped.\n\n```lua\nlocal clock = coroutine.yield({ 'start', function()\n    while true do\n        coroutine.yield({ 'sleep', 1000 })\n        coroutine.yield({ 'post', { kind = 'tick' } })\n    end\nend })\n```\n",
+        "returns": [
+          {
+            "desc": "for `cancel`",
+            "name": "co",
+            "type": [
+              {
+                "text": "thread"
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
       {
         "fields": [],
         "id": "cancel-request",
@@ -148,7 +178,7 @@
             ]
           }
         ],
-        "prose": "Answers the oldest value sent to a channel, waiting for one if there is none. Answers nil once\nthe channel is closed and empty. When several coroutines wait on a channel, each value goes to\nthe one that waits longest; a cancelled one gives its place to the one behind it. Closing the\nchannel answers nil to every one of them.\n\n```lua\nlocal answers = gauchito.channel()\ncoroutine.yield(coroutine.create(function()\n    coroutine.yield({ 'send', answers, { ok = true } })\nend))\nlocal answer = coroutine.yield({ 'recv', answers })\n```\n",
+        "prose": "Answers the oldest value sent to a channel, waiting for one if there is none. Answers nil once\nthe channel is closed and empty. When several coroutines wait on a channel, each value goes to\nthe one that waits longest; a cancelled one gives its place to the one behind it. Closing the\nchannel answers nil to every one of them.\n\n```lua\nlocal answers = gauchito.channel()\ncoroutine.yield({ 'start', function()\n    coroutine.yield({ 'send', answers, { ok = true } })\nend })\nlocal answer = coroutine.yield({ 'recv', answers })\n```\n",
         "returns": [
           {
             "desc": "nil once the channel is closed and empty",
@@ -1934,7 +1964,7 @@
         "kind": "function",
         "name": "gauchito.frame",
         "params": [],
-        "prose": "A blank frame the size of the terminal. The first frame, [`gauchito.mouse`](../input/#gauchito-mouse) or `input` of a run\ntakes the terminal; a config that asks for none never does. In the config's top level it is an\nerror, and so it is when stdout isn't a terminal.\n\nErrors: `frame: no terminal at the top level, or when stdout isn't one`.\n",
+        "prose": "A blank frame the size of the terminal. Asking for one takes the terminal. It is an error when\nstdout isn't a terminal.\n\nErrors: `frame: no terminal, since stdout isn't one`.\n",
         "returns": [
           {
             "desc": "",
@@ -3562,7 +3592,7 @@
         "kind": "group",
         "name": "The terminal",
         "params": [],
-        "prose": "\ngau takes the terminal the first time the config asks for a frame, the mouse or a key, and gives\nit back when it ends.",
+        "prose": "\ngau takes the terminal the first time the config asks for a frame, the mouse, `suspend`, or an\n`input` that can come from it, and gives it back when it ends.",
         "returns": [],
         "type": null
       },
@@ -3582,7 +3612,7 @@
             ]
           }
         ],
-        "prose": "Turns mouse events on or off. Off, the terminal selects text on its own; on, every click, drag,\nmove and scroll arrives as an event. It starts off, and gau turns it off when it ends.\n\nErrors: `mouse: no terminal at the top level, or when stdout isn't one`.\n",
+        "prose": "Turns mouse events on or off. Off, the terminal selects text on its own; on, every click, drag,\nmove and scroll arrives as an event. It starts off, and gau turns it off when it ends.\n\nErrors: `mouse: no terminal, since stdout isn't one`.\n",
         "returns": [],
         "type": null
       },
@@ -3592,7 +3622,7 @@
         "kind": "request",
         "name": "suspend",
         "params": [],
-        "prose": "Gives the terminal back and stops gau and everything it runs, as ctrl-z does in a shell. It\nanswers once the shell continues it (`fg`), with the terminal taken again, the mouse as it was,\nand the screen cleared, so the config draws again. In raw mode ctrl-z is a key like any other,\nand this is what a config binds it to.\n\nErrors: `suspend: no terminal at the top level, or when stdout isn't one`.\n",
+        "prose": "Gives the terminal back and stops gau and everything it runs, as ctrl-z does in a shell. It\nanswers once the shell continues it (`fg`), with the terminal taken again, the mouse as it was,\nand the screen cleared, so the config draws again. In raw mode ctrl-z is a key like any other,\nand this is what a config binds it to.\n\nErrors: `suspend: no terminal, since stdout isn't one`.\n",
         "returns": [],
         "type": null
       }
@@ -4389,7 +4419,7 @@
     ]
   },
   "runtime": {
-    "intro": "\ngau runs the config once, top to bottom, and calls the function it returns: that function is\nthe editor, and gau quits when it returns. It and every coroutine it starts ask gau for what\ntakes time by yielding a request, a table whose first entry names it, and gau continues them with\nthe answer. Everything else is a plain call that finishes before it returns. See\n[The runtime](../../concepts/runtime/).\n\nThe config sees the `gauchito` table; Lua's string, table, utf8, math and coroutine; os.time,\nos.clock and os.date; and the base functions except print, warn, load, loadfile, dofile and _G.\nrequire and package aren't there either.\n\nA position is a byte offset from 0 to the length of the text, on a char boundary. A line counts\nfrom 0 to the last one. A range goes from `from` up to `to`, without the byte at `to`, and `from`\nis never past `to`. Anything else is a bug in the config, and every call and request that reads or\nchanges a buffer raises the same errors for it, which the calls below don't repeat: `position N\nis not a char boundary`, for a position inside a char or past the end; `line N is past the last\nline`; and `<name>: from N is past to M`. Drawing is the exception: what falls off the screen or\noff the line isn't drawn.\n\nFour more can come from any call: `bad argument #N to ...`, for a value of the wrong type or a\nnegative number where a position, a count or a size goes; `error converting Lua X to Y`, for a\nfield of a request of the wrong type; `<name>: unknown field X`, for a field a request or a table\ngau reads doesn't have, as a misspelled option is; and, wherever a [`gauchito.Text`](../buffers/#text) goes, `<name>:\na string, a buffer or { buf, from, to }`. An error raised by a request stops the coroutine that\nyielded it.\n\nWhat a request answers is under its Answers. One that fails answers nil and a message in their\nplace, and each request says which messages are its own. See [Errors](../../concepts/errors/).",
+    "intro": "\ngau runs the config once, top to bottom, and calls the function it returns: that function is\nthe editor, and gau quits when it returns. Both run in one coroutine, the main one. It and every\ncoroutine it starts ask gau for what reaches outside their own code, the disk, a program, the\nkeyboard, a timer or another coroutine, by yielding a request, a table whose first entry names\nit, and gau continues them with the answer. A plain call answers from gau's own memory or draws,\nand finishes before it returns; the clipboard is the one exception. See\n[The runtime](../../concepts/runtime/).\n\nThe config sees the `gauchito` table; Lua's string, table, utf8, math and coroutine; os.time,\nos.clock and os.date; and the base functions except print, warn, load, loadfile, dofile and _G.\nrequire and package aren't there either.\n\nA position is a byte offset from 0 to the length of the text, on a char boundary. A line counts\nfrom 0 to the last one. A range goes from `from` up to `to`, without the byte at `to`, and `from`\nis never past `to`. Anything else is a bug in the config, and every call and request that reads or\nchanges a buffer raises the same errors for it, which the calls below don't repeat: `position N\nis not a char boundary`, for a position inside a char or past the end; `line N is past the last\nline`; and `<name>: from N is past to M`. Drawing is the exception: what falls off the screen or\noff the line isn't drawn.\n\nFour more can come from any call: `bad argument #N to ...`, for a value of the wrong type or a\nnegative number where a position, a count or a size goes; `error converting Lua X to Y`, for a\nfield of a request of the wrong type; `<name>: unknown field X`, for a field a request or a table\ngau reads doesn't have, as a misspelled option is; and, wherever a [`gauchito.Text`](../buffers/#text) goes, `<name>:\na string, a buffer or { buf, from, to }`. An error raised by a request stops the coroutine that\nyielded it.\n\nWhat a request answers is under its Answers. One that fails answers nil and a message in their\nplace, and each request says which messages are its own. See [Errors](../../concepts/errors/).",
     "items": [
       {
         "fields": [],
@@ -4397,7 +4427,7 @@
         "kind": "type",
         "name": "Request",
         "params": [],
-        "prose": "Everything a config can yield. A table names a request; a coroutine made with `coroutine.create`\nstarts in the background and the yield answers at once. A coroutine starts once, and only one\nthat never ran.\n\nErrors: `unknown request: ...`, for a misspelled name, a table with no name, or a function from\n`coroutine.wrap`; `a coroutine starts once: that one already ran`.\n",
+        "prose": "Everything a config can yield: a table whose first entry names a request.\n\nErrors: `unknown request: ...`, for a misspelled name, a table with no name, or anything that\nisn't a table.\n",
         "returns": [],
         "type": [
           {
@@ -4406,6 +4436,13 @@
           {
             "href": "../input/#input-request",
             "text": "InputRequest"
+          },
+          {
+            "text": " | "
+          },
+          {
+            "href": "../background-work/#start-request",
+            "text": "StartRequest"
           },
           {
             "text": " | "
@@ -4625,7 +4662,7 @@
             "text": "GrepRequest"
           },
           {
-            "text": " | thread"
+            "text": ""
           }
         ]
       },
@@ -4871,7 +4908,7 @@
             ]
           }
         ],
-        "prose": "Answers the paths under `dir`, relative to it, siblings sorted by name, and a folder ends in\n`/`. Every entry shows unless an option leaves it out, and what is left out takes what's under\nit: `depth` keeps that many levels, `exclude` drops entries by name, `skip_hidden` drops the\nnames that start with `.`, and `ignore` applies ignore files. `watch` takes the same options.\n\nWith `ignore`, the first file that matches a path decides, in this order: the `.ignore` files\nfrom the path's folder up to `/`, the `.gitignore` files up to the repository's root, the\nrepository's `.git/info/exclude`, and git's global ignore file. A line that starts with `!`\nkeeps the path. A folder that holds `.git` or `.jj` is a repository's root, and outside one a\n`.gitignore` doesn't count. It is ripgrep's order, so a `!` line in a `.ignore` above the\nrepository keeps a file its `.gitignore` leaves out. Under `skip_hidden` a hidden name stays out\neven when an ignore file keeps it.\n\nWith `into`, the paths go to that channel as it finds them, in lists: the first as soon as there\nis one, then what was found since the last a moment later, and the request answers true when the\nwalk is over. A picker shows what was found so far instead of waiting for a big folder. It stops\nearly once the channel is closed, or when its coroutine is cancelled.\n\nFails with `missing`, `is not a folder`, or the system's message. An entry it can't read is left\nout.\n\nErrors: `walk: into takes a channel`.\n\n```lua\nlocal paths = coroutine.yield({ 'walk', gauchito.cwd, ignore = true, exclude = { '.git' } })\n\nlocal found = gauchito.channel()\ncoroutine.yield(coroutine.create(function()\n    coroutine.yield({ 'walk', gauchito.cwd, ignore = true, into = found })\n    coroutine.yield({ 'close', found })\nend))\nlocal some = coroutine.yield({ 'recv', found })\n```\n",
+        "prose": "Answers the paths under `dir`, relative to it, siblings sorted by name, and a folder ends in\n`/`. Every entry shows unless an option leaves it out, and what is left out takes what's under\nit: `depth` keeps that many levels, `exclude` drops entries by name, `skip_hidden` drops the\nnames that start with `.`, and `ignore` applies ignore files. `watch` takes the same options.\n\nWith `ignore`, the first file that matches a path decides, in this order: the `.ignore` files\nfrom the path's folder up to `/`, the `.gitignore` files up to the repository's root, the\nrepository's `.git/info/exclude`, and git's global ignore file. A line that starts with `!`\nkeeps the path. A folder that holds `.git` or `.jj` is a repository's root, and outside one a\n`.gitignore` doesn't count. It is ripgrep's order, so a `!` line in a `.ignore` above the\nrepository keeps a file its `.gitignore` leaves out. Under `skip_hidden` a hidden name stays out\neven when an ignore file keeps it.\n\nWith `into`, the paths go to that channel as it finds them, in lists: the first as soon as there\nis one, then what was found since the last a moment later, and the request answers true when the\nwalk is over. A picker shows what was found so far instead of waiting for a big folder. It stops\nearly once the channel is closed, or when its coroutine is cancelled.\n\nFails with `missing`, `is not a folder`, or the system's message. An entry it can't read is left\nout.\n\nErrors: `walk: into takes a channel`.\n\n```lua\nlocal paths = coroutine.yield({ 'walk', gauchito.cwd, ignore = true, exclude = { '.git' } })\n\nlocal found = gauchito.channel()\ncoroutine.yield({ 'start', function()\n    coroutine.yield({ 'walk', gauchito.cwd, ignore = true, into = found })\n    coroutine.yield({ 'close', found })\nend })\nlocal some = coroutine.yield({ 'recv', found })\n```\n",
         "returns": [
           {
             "desc": "true with `into`",

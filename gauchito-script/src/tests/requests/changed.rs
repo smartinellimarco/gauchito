@@ -141,12 +141,12 @@ fn asking_since_the_last_answer_waits_for_the_next_change() {
                 return function()
                     local path = gauchito.argv[1]
                     local _, since = coroutine.yield({ 'read', path })
-                    coroutine.yield(coroutine.create(function()
+                    coroutine.yield({ 'start', function()
                         while true do
                             since = coroutine.yield({ 'changed', path, since = since })
                             count = count + 1
                         end
-                    end))
+                    end })
                     coroutine.yield({ 'input' })
                 end
                 "#,
@@ -217,10 +217,10 @@ fn changed_never_sees_a_write_halfway() {
                 return function()
                     local path = gauchito.argv[1]
                     local bytes, stamp = coroutine.yield({ 'read', path })
-                    coroutine.yield(coroutine.create(function()
+                    coroutine.yield({ 'start', function()
                         coroutine.yield({ 'sleep', 1 })
                         seen = coroutine.yield({ 'changed', path, since = stamp })
-                    end))
+                    end })
                     written = coroutine.yield({ 'write', path, 'x' .. bytes, expected = stamp })
                     while seen == nil do coroutine.yield({ 'sleep', 10 }) end
                 end
@@ -246,10 +246,10 @@ fn a_write_answers_before_a_watcher_hears_of_it() {
                 return function()
                     local path = gauchito.argv[1]
                     _, stamp = coroutine.yield({ 'read', path })
-                    coroutine.yield(coroutine.create(function()
+                    coroutine.yield({ 'start', function()
                         local now = coroutine.yield({ 'changed', path, since = stamp })
                         seen = tostring(now == stamp)
-                    end))
+                    end })
                     stamp = coroutine.yield({ 'write', path, 'still mine\n', expected = stamp })
                     while not seen do coroutine.yield({ 'sleep', 10 }) end
                 end
@@ -275,10 +275,9 @@ fn cancelling_a_wait_on_changed_stops_watching_its_folder() {
                 return function()
                     local path = gauchito.argv[1]
                     local _, stamp = coroutine.yield({ 'read', path })
-                    local watcher = coroutine.create(function()
+                    local watcher = coroutine.yield({ 'start', function()
                         coroutine.yield({ 'changed', path, since = stamp })
-                    end)
-                    coroutine.yield(watcher)
+                    end })
                     coroutine.yield({ 'input' })
                     coroutine.yield({ 'cancel', watcher })
                     coroutine.yield({ 'input' })

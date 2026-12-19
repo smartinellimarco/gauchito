@@ -79,7 +79,7 @@ is open:
 local function start(command, root, path)
     local server = coroutine.yield({ 'spawn', table.unpack(command) })
     if not server then return nil end
-    coroutine.yield(coroutine.create(function() listen(server) end))
+    coroutine.yield({ 'start', function() listen(server) end })
 
     request(server, 'initialize', { processId = gauchito.json.null, rootUri = 'file://' .. root, capabilities = {} })
     notify(server, 'initialized', {})
@@ -125,7 +125,7 @@ local function serve(kind)
     local server = coroutine.yield({ 'spawn', table.unpack(servers[kind]) })
     if not server then return nil end
     running[kind] = server
-    coroutine.yield(coroutine.create(function() listen(server) end))
+    coroutine.yield({ 'start', function() listen(server) end })
     request(server, 'initialize', { processId = gauchito.json.null, rootUri = 'file://' .. gauchito.cwd, capabilities = {} })
     notify(server, 'initialized', {})
     return server

@@ -376,16 +376,15 @@ local function owner()
         if body ~= '' then request[#request + 1] = body end
         if msg.parts then request.into = found end
 
-        local work = coroutine.create(function()
+        local work = coroutine.yield({ 'start', function()
             if type(service) == 'function' then
                 results = table.pack(service(table.unpack(request, 2)))
             else
                 results = table.pack(coroutine.yield(request))
             end
             coroutine.yield({ 'close', found })
-        end)
+        end })
         asks[window][msg.id] = { coroutine.running(), work }
-        coroutine.yield(work)
         parts(window, msg.id, found)
         if msg.args[1] == 'watch' and results[1] then
             put(window, { id = msg.id, more = true, value = {} })
@@ -460,7 +459,7 @@ local function owner()
             if msg.kind == 'open' then
                 open(window, msg)
             elseif msg.kind == 'ask' and allowed[msg.args[1]] then
-                coroutine.yield(coroutine.create(function() ask(window, msg, body) end))
+                coroutine.yield({ 'start', function() ask(window, msg, body) end })
             elseif msg.kind == 'cancel' then
                 cancel(window, msg.id)
             elseif msg.kind == 'ops' and mine then
@@ -480,15 +479,15 @@ local function owner()
         leave(window)
     end
 
-    coroutine.yield(coroutine.create(alone))
-    coroutine.yield(coroutine.create(function()
+    coroutine.yield({ 'start', alone })
+    coroutine.yield({ 'start', function()
         coroutine.yield({ 'input', only = 'signal' })
         quit()
-    end))
+    end })
     while true do
         local window = coroutine.yield({ 'recv', door })
         if not window then return end
-        coroutine.yield(coroutine.create(function() serve(window) end))
+        coroutine.yield({ 'start', function() serve(window) end })
     end
 end
 ```
@@ -523,13 +522,13 @@ owner, starting it if nobody listens, and passes every message both ways until e
 local function bridge()
     local main, owner = coroutine.running(), reach()
 
-    coroutine.yield(coroutine.create(function()
+    coroutine.yield({ 'start', function()
         while true do
             local msg, body = get(owner)
             if not msg then return coroutine.yield({ 'cancel', main }) end
             put(gauchito.stdio, msg, body)
         end
-    end))
+    end })
 
     while true do
         local msg, body = get(gauchito.stdio)
@@ -568,7 +567,7 @@ local function connect()
     end
     if not remote.owner then return nil, why or 'no owner' end
 
-    coroutine.yield(coroutine.create(function() listen(remote.owner) end))
+    coroutine.yield({ 'start', function() listen(remote.owner) end })
     return true
 end
 ```
@@ -794,11 +793,11 @@ local function mirror(dir, options)
     local id = start({ kind = 'ask', args = { 'watch', dir }, options = options or {} })
     local watching = part(id)
     if not watching.more then return nil, watching.err or watching.rest[1] end
-    coroutine.yield(coroutine.create(function()
+    coroutine.yield({ 'start', function()
         while part(id).more do
             coroutine.yield({ 'post', { kind = 'owner', what = 'changes', path = dir } })
         end
-    end))
+    end })
     return ask({ 'walk', dir }, options), id
 end
 ```

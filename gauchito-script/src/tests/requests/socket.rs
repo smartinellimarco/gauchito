@@ -16,12 +16,12 @@ fn seen(source: &str, dir: &Path) -> String {
 fn what_one_end_of_a_socket_sends_the_other_reads_in_both_directions() {
     let text = seen(
         "local door = coroutine.yield({ 'listen', path })
-         coroutine.yield(coroutine.create(function()
+         coroutine.yield({ 'start', function()
              local guest = coroutine.yield({ 'recv', door })
              local asked = coroutine.yield({ 'recv', guest, upto = '\\n' })
              coroutine.yield({ 'send', guest, asked:upper() })
              coroutine.yield({ 'close', guest })
-         end))
+         end })
 
          local there = coroutine.yield({ 'connect', path })
          coroutine.yield({ 'send', there, 'hola\\n' })
@@ -99,10 +99,10 @@ fn listen_takes_over_a_socket_whose_listener_died() {
 fn closing_a_listener_wakes_whoever_waits_for_a_connection() {
     let text = seen(
         "local door = coroutine.yield({ 'listen', path })
-         coroutine.yield(coroutine.create(function()
+         coroutine.yield({ 'start', function()
              coroutine.yield({ 'sleep', 10 })
              coroutine.yield({ 'close', door })
-         end))
+         end })
          local guest = coroutine.yield({ 'recv', door })
          seen = tostring(guest)",
         &scratch_dir("socket-close"),

@@ -107,10 +107,14 @@ fn every_checked_recipe_loads_into_the_tutorial() {
     assert!(!examples.is_empty());
 
     for example in examples {
-        let (rt, _keys) = runtime(vec![]);
         let source = format!("{top}{}return function(){main}", example.code);
 
-        assert!(rt.load(&source).is_ok(), "{}: {:?}", example.place, rt.load(&source).err());
+        run(async {
+            let (rt, _keys) = runtime(vec![]);
+
+            boot(&rt, &source).unwrap();
+            assert_eq!(rt.error(), None, "{}", example.place);
+        });
     }
 }
 
@@ -381,7 +385,7 @@ fn the_external_changes_recipe_saves_hears_another_program_and_reloads() {
             assert(file.save())
             assert(not file.modified())
 
-            coroutine.yield(coroutine.create(watch))
+            coroutine.yield({ 'start', watch })
             coroutine.yield({ 'run', 'sh', '-c', 'printf chau > "$0"', path })
             local ev = coroutine.yield({ 'input', only = 'changed' })
             assert(ev.stamp ~= file.stamp)
@@ -524,7 +528,7 @@ fn the_language_server_recipe_frames_messages_and_pairs_answers_by_id() {
             local message = read(echo)
             assert(message.id == 7 and message.result == 'ñ' and message.jsonrpc == '2.0')
 
-            coroutine.yield(coroutine.create(function() listen(echo) end))
+            coroutine.yield({ 'start', function() listen(echo) end })
             write(echo, { method = 'window/logMessage', params = { message = 'hi' } })
             local said = coroutine.yield({ 'input', only = 'lsp' })
             assert(said.method == 'window/logMessage' and said.params.message == 'hi')

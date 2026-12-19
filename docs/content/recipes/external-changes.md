@@ -74,8 +74,7 @@ end
 The main function starts it once the file is open:
 
 ```lua
-local watcher = coroutine.create(watch)
-coroutine.yield(watcher)
+local watcher = coroutine.yield({ 'start', watch })
 ```
 
 Your own saves change the file too, so the watcher also posts after each of them. `file.save`

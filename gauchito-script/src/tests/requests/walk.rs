@@ -37,10 +37,10 @@ fn walk_sends_what_it_finds_into_a_channel_and_answers_when_it_is_done() {
             &rt,
             "return function()
                  local found = gauchito.channel()
-                 coroutine.yield(coroutine.create(function()
+                 coroutine.yield({ 'start', function()
                      done = coroutine.yield({ 'walk', gauchito.argv[1], into = found })
                      coroutine.yield({ 'close', found })
-                 end))
+                 end })
                  local all = {}
                  while true do
                      local paths = coroutine.yield({ 'recv', found })

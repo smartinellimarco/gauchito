@@ -88,10 +88,10 @@ fn after_close_a_waiting_recv_is_nil_once_what_came_before_is_read() {
     let seen = watched(
         &dir,
         "local w = coroutine.yield({ 'watch', dir })
-         coroutine.yield(coroutine.create(function()
+         coroutine.yield({ 'start', function()
              coroutine.yield({ 'sleep', 10 })
              coroutine.yield({ 'close', w })
-         end))
+         end })
          while coroutine.yield({ 'recv', w }) do end
          seen = 'nil'",
     );

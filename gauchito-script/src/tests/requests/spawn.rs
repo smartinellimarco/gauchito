@@ -65,10 +65,9 @@ fn send_takes_a_range_of_a_buffer() {
 fn a_cancelled_recv_keeps_what_it_read_for_the_next_one() {
     let seen = answered(
         "local cat = coroutine.yield({ 'spawn', 'cat' })
-         local reader = coroutine.create(function()
+         local reader = coroutine.yield({ 'start', function()
              coroutine.yield({ 'recv', cat, upto = 'X' })
-         end)
-         coroutine.yield(reader)
+         end })
          coroutine.yield({ 'send', cat, 'ab' })
          coroutine.yield({ 'sleep', 50 })
          coroutine.yield({ 'cancel', reader })
@@ -96,9 +95,9 @@ fn kill_ends_a_program_that_never_exits_and_recv_is_nil() {
 fn two_coroutines_cant_read_the_same_program() {
     let error = failed(
         "local cat = coroutine.yield({ 'spawn', 'cat' })
-         coroutine.yield(coroutine.create(function()
+         coroutine.yield({ 'start', function()
              coroutine.yield({ 'recv', cat, n = 1 })
-         end))
+         end })
          coroutine.yield({ 'sleep', 10 })
          coroutine.yield({ 'recv', cat, n = 1 })",
     );

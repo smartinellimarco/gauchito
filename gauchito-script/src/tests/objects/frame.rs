@@ -1,10 +1,22 @@
 use super::*;
 
 #[test]
-fn a_frame_at_the_top_level_is_a_lua_error() {
-    let (rt, _keys) = runtime(vec![]);
-    let error = rt.load("gauchito.frame()").unwrap_err().to_string();
-    assert!(error.contains("frame: no terminal at the top level, or when stdout isn't one"));
+fn the_top_level_draws_and_waits_as_the_function_does() {
+    run(async {
+        let (rt, _keys) = runtime(vec![]);
+        let drawn = boot_drawing(
+            &rt,
+            "local f = gauchito.frame()
+             f:text(0, 0, 'top')
+             f:draw()
+             coroutine.yield({ 'sleep', 1 })
+             waited = true",
+        );
+        settle(&rt).await;
+        assert!(rt.done());
+        assert!(drawn.borrow()[0].symbols.starts_with("top"));
+        assert!(eval::<bool>(&rt, "return waited"));
+    })
 }
 
 #[test]

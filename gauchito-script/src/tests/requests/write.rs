@@ -131,9 +131,9 @@ fn a_write_still_writing_when_the_config_returns_is_waited_for() {
         rt.load(
             r#"
                 return function()
-                    coroutine.yield(coroutine.create(function()
+                    coroutine.yield({ 'start', function()
                         coroutine.yield({ 'write', gauchito.argv[1], 'written\n', expected = false })
-                    end))
+                    end })
                     -- One turn, so the write starts before this returns.
                     coroutine.yield({ 'sleep', 0 })
                 end

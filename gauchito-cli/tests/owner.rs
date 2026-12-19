@@ -271,8 +271,7 @@ fn a_window_reaches_the_owner_through_a_bridge_and_asks_for_its_disk() {
         local function sleeping()
             return coroutine.yield({ 'run', 'pgrep', '-f', 'sleep 3[1]' }).code == 0
         end
-        local asking = coroutine.create(function() ask({ 'run', 'sleep', '31' }) end)
-        coroutine.yield(asking)
+        local asking = coroutine.yield({ 'start', function() ask({ 'run', 'sleep', '31' }) end })
         repeat coroutine.yield({ 'sleep', 20 }) until sleeping()
         coroutine.yield({ 'cancel', asking })
         sync()

@@ -70,6 +70,7 @@ fn an_unknown_request_is_an_error() {
 // One well formed request of each name. Nothing happens in any: an unknown field stops them all.
 const WELL_FORMED: &[(&str, &str)] = &[
     ("input", ""),
+    ("start", "function() gauchito.frame() end"),
     ("post", "{}"),
     ("cancel", "coroutine.create(function() end)"),
     ("suspend", ""),

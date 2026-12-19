@@ -27,8 +27,7 @@ fn cancelling_a_match_stops_its_worker() {
         "local items = {}
          for i = 1, 200000 do items[i] = 'item number ' .. i end
          local m = gauchito.matcher(items)
-         local co = coroutine.create(function() coroutine.yield({ 'match', m, 'nmbr', 5 }) seen = 'answered' end)
-         coroutine.yield(co)
+         local co = coroutine.yield({ 'start', function() coroutine.yield({ 'match', m, 'nmbr', 5 }) seen = 'answered' end })
          coroutine.yield({ 'cancel', co })
          coroutine.yield({ 'sleep', 50 })
          seen = seen or 'cancelled'",

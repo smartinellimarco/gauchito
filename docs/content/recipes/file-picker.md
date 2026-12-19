@@ -50,11 +50,11 @@ another reads the channel and tells the main loop:
 ```lua,check
 local function fill(files, matcher)
     local found = gauchito.channel()
-    coroutine.yield(coroutine.create(function()
+    coroutine.yield({ 'start', function()
         coroutine.yield({ 'walk', gauchito.cwd, ignore = true, exclude = { '.git' }, into = found })
         coroutine.yield({ 'close', found })
-    end))
-    coroutine.yield(coroutine.create(function()
+    end })
+    coroutine.yield({ 'start', function()
         while true do
             local paths = coroutine.yield({ 'recv', found })
             if not paths then break end
@@ -64,7 +64,7 @@ local function fill(files, matcher)
             matcher:add(paths)
             coroutine.yield({ 'post', { kind = 'filled' } })
         end
-    end))
+    end })
 end
 ```
 

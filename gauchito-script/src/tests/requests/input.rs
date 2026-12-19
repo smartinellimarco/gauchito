@@ -70,9 +70,9 @@ fn a_timeout_answers_nil_and_an_event_in_time_stops_it() {
             r#"
                 return function()
                     timed_out = coroutine.yield({ 'input', timeout = 5 }) == nil
-                    coroutine.yield(coroutine.create(function()
+                    coroutine.yield({ 'start', function()
                         coroutine.yield({ 'post', { kind = 'key', ch = 'a' } })
-                    end))
+                    end })
                     got = coroutine.yield({ 'input', timeout = 5000 }).ch
                 end
                 "#,
@@ -95,11 +95,11 @@ fn a_second_reader_is_an_error_of_that_coroutine() {
             &rt,
             r#"
                 return function()
-                    coroutine.yield(coroutine.create(function()
+                    coroutine.yield({ 'start', function()
                         coroutine.yield({ 'sleep', 1 })
                         coroutine.yield({ 'input' })
                         reached = true
-                    end))
+                    end })
                     failure = coroutine.yield({ 'input', only = 'error' }).message
                     got = coroutine.yield({ 'input' }).ch
                 end

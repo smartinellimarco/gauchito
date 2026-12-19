@@ -152,7 +152,7 @@ impl Host {
 
                 Ok(screen)
             }
-            Err(_) => Err(LuaError::runtime(format!("{what}: no terminal at the top level, or when stdout isn't one"))),
+            Err(_) => Err(LuaError::runtime(format!("{what}: no terminal, since stdout isn't one"))),
         }
     }
 }

@@ -3,9 +3,11 @@
 -- # Runtime
 --
 -- gau runs the config once, top to bottom, and calls the function it returns: that function is
--- the editor, and gau quits when it returns. It and every coroutine it starts ask gau for what
--- takes time by yielding a request, a table whose first entry names it, and gau continues them with
--- the answer. Everything else is a plain call that finishes before it returns. See
+-- the editor, and gau quits when it returns. Both run in one coroutine, the main one. It and every
+-- coroutine it starts ask gau for what reaches outside their own code, the disk, a program, the
+-- keyboard, a timer or another coroutine, by yielding a request, a table whose first entry names
+-- it, and gau continues them with the answer. A plain call answers from gau's own memory or draws,
+-- and finishes before it returns; the clipboard is the one exception. See
 -- [The runtime](../../concepts/runtime/).
 --
 -- The config sees the `gauchito` table; Lua's string, table, utf8, math and coroutine; os.time,
@@ -33,13 +35,11 @@
 --- Everything gau gives a config: the calls below, and the requests a coroutine yields.
 gauchito = {}
 
---- Everything a config can yield. A table names a request; a coroutine made with `coroutine.create`
---- starts in the background and the yield answers at once. A coroutine starts once, and only one
---- that never ran.
+--- Everything a config can yield: a table whose first entry names a request.
 ---
---- Errors: `unknown request: ...`, for a misspelled name, a table with no name, or a function from
---- `coroutine.wrap`; `a coroutine starts once: that one already ran`.
----@alias gauchito.Request gauchito.InputRequest | gauchito.PostRequest | gauchito.CancelRequest | gauchito.SuspendRequest | gauchito.SleepRequest | gauchito.ReadRequest | gauchito.WriteRequest | gauchito.StatRequest | gauchito.MkdirRequest | gauchito.RenameRequest | gauchito.CopyRequest | gauchito.RemoveRequest | gauchito.EditorconfigRequest | gauchito.ChangedRequest | gauchito.RunRequest | gauchito.SpawnRequest | gauchito.SendRequest | gauchito.RecvRequest | gauchito.CloseRequest | gauchito.KillRequest | gauchito.ChannelSendRequest | gauchito.ChannelRecvRequest | gauchito.ChannelCloseRequest | gauchito.ListenRequest | gauchito.ConnectRequest | gauchito.WatchRequest | gauchito.WatchRecvRequest | gauchito.WatchCloseRequest | gauchito.WalkRequest | gauchito.SearchRequest | gauchito.MatchRequest | gauchito.GrepRequest | thread
+--- Errors: `unknown request: ...`, for a misspelled name, a table with no name, or anything that
+--- isn't a table.
+---@alias gauchito.Request gauchito.InputRequest | gauchito.StartRequest | gauchito.PostRequest | gauchito.CancelRequest | gauchito.SuspendRequest | gauchito.SleepRequest | gauchito.ReadRequest | gauchito.WriteRequest | gauchito.StatRequest | gauchito.MkdirRequest | gauchito.RenameRequest | gauchito.CopyRequest | gauchito.RemoveRequest | gauchito.EditorconfigRequest | gauchito.ChangedRequest | gauchito.RunRequest | gauchito.SpawnRequest | gauchito.SendRequest | gauchito.RecvRequest | gauchito.CloseRequest | gauchito.KillRequest | gauchito.ChannelSendRequest | gauchito.ChannelRecvRequest | gauchito.ChannelCloseRequest | gauchito.ListenRequest | gauchito.ConnectRequest | gauchito.WatchRequest | gauchito.WatchRecvRequest | gauchito.WatchCloseRequest | gauchito.WalkRequest | gauchito.SearchRequest | gauchito.MatchRequest | gauchito.GrepRequest
 
 --- The version of gau that is running, as in `0.3.2`. A config that needs a call from a later
 --- version can say so with it.
@@ -189,13 +189,13 @@ function gauchito.now() end
 
 -- ## The terminal
 --
--- gau takes the terminal the first time the config asks for a frame, the mouse or a key, and gives
--- it back when it ends.
+-- gau takes the terminal the first time the config asks for a frame, the mouse, `suspend`, or an
+-- `input` that can come from it, and gives it back when it ends.
 
 --- Turns mouse events on or off. Off, the terminal selects text on its own; on, every click, drag,
 --- move and scroll arrives as an event. It starts off, and gau turns it off when it ends.
 ---
---- Errors: `mouse: no terminal at the top level, or when stdout isn't one`.
+--- Errors: `mouse: no terminal, since stdout isn't one`.
 ---@param on boolean
 function gauchito.mouse(on) end
 
@@ -204,7 +204,7 @@ function gauchito.mouse(on) end
 --- and the screen cleared, so the config draws again. In raw mode ctrl-z is a key like any other,
 --- and this is what a config binds it to.
 ---
---- Errors: `suspend: no terminal at the top level, or when stdout isn't one`.
+--- Errors: `suspend: no terminal, since stdout isn't one`.
 ---@class gauchito.SuspendRequest
 ---@field [1] "suspend"
 
@@ -768,11 +768,10 @@ function buf:marks_in(ns, from, to) end
 -- it, cuts regions out of it for panes and popups, and puts it on screen with `draw`. See
 -- [Drawing](../../concepts/drawing/).
 
---- A blank frame the size of the terminal. The first frame, `gauchito.mouse` or `input` of a run
---- takes the terminal; a config that asks for none never does. In the config's top level it is an
---- error, and so it is when stdout isn't a terminal.
+--- A blank frame the size of the terminal. Asking for one takes the terminal. It is an error when
+--- stdout isn't a terminal.
 ---
---- Errors: `frame: no terminal at the top level, or when stdout isn't one`.
+--- Errors: `frame: no terminal, since stdout isn't one`.
 ---@return gauchito.Frame
 function gauchito.frame() end
 
@@ -895,9 +894,25 @@ function gauchito.width(text) end
 
 -- # Background work
 --
--- Yielding a coroutine made with `coroutine.create` starts it in the background; the yield answers
--- at once and both run, taking turns whenever one waits. Channels carry values between them. See
+-- `start` runs a function in a coroutine of its own, in the background: both run, taking turns
+-- whenever one waits. Channels carry values between them. See
 -- [Background work](../../concepts/background/).
+
+--- Starts `f` in a coroutine of its own and answers it at once. The new one first runs when this
+--- one waits. What `f` returns is dropped.
+---
+--- ```lua
+--- local clock = coroutine.yield({ 'start', function()
+---     while true do
+---         coroutine.yield({ 'sleep', 1000 })
+---         coroutine.yield({ 'post', { kind = 'tick' } })
+---     end
+--- end })
+--- ```
+---@class gauchito.StartRequest
+---@field [1] "start"
+---@field [2] function # f
+---@answer thread co # for `cancel`
 
 --- Stops what `co` waits on, closes it, and returns right away. An answer already on its way to
 --- `co` is dropped. A program it ran is killed, and a write in flight finishes anyway. Cancelling
@@ -940,9 +955,9 @@ function gauchito.channel() end
 ---
 --- ```lua
 --- local answers = gauchito.channel()
---- coroutine.yield(coroutine.create(function()
+--- coroutine.yield({ 'start', function()
 ---     coroutine.yield({ 'send', answers, { ok = true } })
---- end))
+--- end })
 --- local answer = coroutine.yield({ 'recv', answers })
 --- ```
 ---@class gauchito.ChannelRecvRequest
@@ -1355,10 +1370,10 @@ gauchito.stdio = nil
 --- local paths = coroutine.yield({ 'walk', gauchito.cwd, ignore = true, exclude = { '.git' } })
 ---
 --- local found = gauchito.channel()
---- coroutine.yield(coroutine.create(function()
+--- coroutine.yield({ 'start', function()
 ---     coroutine.yield({ 'walk', gauchito.cwd, ignore = true, into = found })
 ---     coroutine.yield({ 'close', found })
---- end))
+--- end })
 --- local some = coroutine.yield({ 'recv', found })
 --- ```
 ---@class gauchito.WalkRequest

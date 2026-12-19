@@ -11,21 +11,18 @@ own, in the **background**.
 
 ## Starting a coroutine
 
-Create a coroutine and yield it. `gau` starts it, and your function continues right away:
+`start` runs a function in a coroutine of its own, and your function continues right away:
 
 ```lua
-local co = coroutine.create(function()
+local co = coroutine.yield({ 'start', function()
     coroutine.yield({ 'sleep', 1000 })
     -- one second later, this runs, while the main loop kept reading keys
-end)
-coroutine.yield(co)
+end })
 ```
 
-It must be made with `coroutine.create`, and yielded once, before it ever ran. Yielding it again,
-or yielding one you already started with `coroutine.resume`, stops yours with
-`a coroutine starts once`. Yielding a function from `coroutine.wrap` stops yours with
-`unknown request`; `wrap` is for coroutines you drive yourself (see
-[Your own coroutines](#your-own-coroutines)).
+It answers the coroutine, which is what `cancel` takes (see [Cancelling](#cancelling)). What you
+make with `coroutine.create` or `coroutine.wrap` is for coroutines you drive yourself (see
+[Your own coroutines](#your-own-coroutines)); yielding one stops yours with `unknown request`.
 
 All coroutines share your variables and take turns on the same thread: one runs until its next
 yield, then another. So between two yields, nobody else touches your state.
@@ -58,10 +55,10 @@ coroutine waits on it with `recv`, and any other `send`s to it.
 ```lua
 local answers = gauchito.channel()
 
-coroutine.yield(coroutine.create(function()
+coroutine.yield({ 'start', function()
     local out = coroutine.yield({ 'run', 'git', 'status', '--short' })
     coroutine.yield({ 'send', answers, out.stdout })
-end))
+end })
 
 local status = coroutine.yield({ 'recv', answers })
 ```
@@ -85,13 +82,13 @@ local lock, log = gauchito.channel(), {}
 coroutine.yield({ 'send', lock, true })
 
 for name = 1, 2 do
-    coroutine.yield(coroutine.create(function()
+    coroutine.yield({ 'start', function()
         coroutine.yield({ 'recv', lock })
         log[#log + 1] = name .. ' in'
         coroutine.yield({ 'sleep', 1 })
         log[#log + 1] = name .. ' out'
         coroutine.yield({ 'send', lock, true })
-    end))
+    end })
 end
 
 coroutine.yield({ 'sleep', 20 })
@@ -105,13 +102,13 @@ the channel of whoever asked for it:
 ```lua
 local pending = {}
 
-coroutine.yield(coroutine.create(function()
+coroutine.yield({ 'start', function()
     while true do
         local line = coroutine.yield({ 'recv', program, upto = '\n' })
         local id, text = line:match('^(%d+) (.*)\n$')
         coroutine.yield({ 'send', pending[tonumber(id)], text })
     end
-end))
+end })
 
 local function ask(id, text)
     pending[id] = gauchito.channel()
@@ -154,11 +151,10 @@ local function held(job)
     return setmetatable({}, { __close = function() dropped[#dropped + 1] = job end })
 end
 
-local waiting = coroutine.create(function()
+local waiting = coroutine.yield({ 'start', function()
     local mine <close> = held('search 7')
     coroutine.yield({ 'sleep', 60000 })
-end)
-coroutine.yield(waiting)
+end })
 coroutine.yield({ 'sleep', 1 })
 
 coroutine.yield({ 'cancel', waiting })
@@ -219,7 +215,7 @@ assert(buf:map(pos, v, 'right') == buf:bol(2))
 ## Your own coroutines
 
 `gau` only answers requests from the coroutines it runs: the main function and the ones you
-started by yielding them. A coroutine you create and `coroutine.resume` yourself is plain Lua: its
+started with `start`. A coroutine you create and `coroutine.resume` yourself is plain Lua: its
 yields come back to you. If it makes a request, you get the request, and you pass it on and hand
 the answer back:
 

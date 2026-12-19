@@ -28,8 +28,19 @@ pub struct ScriptRuntime {
     env: LuaTable,
     host: Rc<Host>,
     input: RefCell<Option<mpsc::UnboundedReceiver<Input>>>,
-    main: RefCell<Option<LuaFunction>>,
+    config: RefCell<Option<LuaFunction>>,
 }
+
+// The main coroutine runs the config from its first line, and then the function it returns.
+const MAIN: &str = "
+local config = ...
+
+return function()
+    local editor = config()
+
+    if editor then editor() end
+end
+";
 
 impl ScriptRuntime {
     pub fn new(argv: Vec<String>, input: mpsc::UnboundedReceiver<Input>) -> anyhow::Result<Self> {
@@ -37,7 +48,7 @@ impl ScriptRuntime {
         let host = Rc::new(Host::new(&lua)?);
         let env = api::env(&lua, argv, host.clone())?;
 
-        Ok(ScriptRuntime { lua, env, host, input: RefCell::new(Some(input)), main: RefCell::new(None) })
+        Ok(ScriptRuntime { lua, env, host, input: RefCell::new(Some(input)), config: RefCell::new(None) })
     }
 
     pub fn load_config(&self, path: &Path) -> anyhow::Result<()> {
@@ -50,14 +61,15 @@ impl ScriptRuntime {
     }
 
     fn load(&self, source: &str) -> anyhow::Result<()> {
-        let main: Option<LuaFunction> = self
+        let config = self
             .lua
             .load(source)
             .set_name("config")
             .set_mode(LuaChunkMode::Text)
             .set_environment(self.env.clone())
-            .eval()?;
-        *self.main.borrow_mut() = main;
+            .into_function()?;
+
+        *self.config.borrow_mut() = Some(config);
 
         Ok(())
     }
@@ -70,10 +82,10 @@ impl ScriptRuntime {
         *self.host.screen.borrow_mut() = screen;
         self.read_input();
 
-        match self.main.borrow_mut().take() {
-            Some(main) => self.start_main(main)?,
-            None => self.host.scheduler.decide(Ok(())),
-        }
+        let config = self.config.borrow_mut().take().context("no config was loaded")?;
+        let main = self.lua.load(MAIN).set_name("=gau").call(config)?;
+
+        self.start_main(main)?;
 
         Ok(())
     }

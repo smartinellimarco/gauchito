@@ -76,7 +76,7 @@ local ok = pcall(coroutine.yield, { 'search', buf, 'x', 5, 2 })   -- never retur
 So check what goes into a request before yielding it. In the main function that quits `gau`; in a background coroutine, the main
 loop gets an `error` event. The most common ones are `<request>: unknown field ...`, for a misspelled option, and
 `unknown request: ...`, for a misspelled request
-name, a table with no name, or a function from `coroutine.wrap`; the rest are under each request in the
+name, a table with no name, or a coroutine; the rest are under each request in the
 reference.
 
 An error of either kind in a background coroutine stops only that coroutine (see

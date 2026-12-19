@@ -191,10 +191,10 @@ first ones at once:
 
 ```lua
 local found = gauchito.channel()
-coroutine.yield(coroutine.create(function()
+coroutine.yield({ 'start', function()
     coroutine.yield({ 'walk', gauchito.cwd, ignore = true, into = found })
     coroutine.yield({ 'close', found })
-end))
+end })
 
 local paths = coroutine.yield({ 'recv', found })   -- the first list; nil once the walk is over
 ```

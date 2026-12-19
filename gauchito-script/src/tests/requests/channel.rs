@@ -14,10 +14,10 @@ fn recv_waits_for_what_another_coroutine_sends_and_gets_the_same_table() {
     let seen = answered(
         "local ch = gauchito.channel()
          local sent = { n = 1 }
-         coroutine.yield(coroutine.create(function()
+         coroutine.yield({ 'start', function()
              coroutine.yield({ 'sleep', 10 })
              coroutine.yield({ 'send', ch, sent })
-         end))
+         end })
          local got = coroutine.yield({ 'recv', ch })
          seen = tostring(got == sent)",
     );
@@ -58,10 +58,10 @@ fn close_lets_the_reader_drain_what_is_left_and_then_answers_nil() {
 fn close_wakes_a_reader_that_waits_with_nil() {
     let seen = answered(
         "local ch = gauchito.channel()
-         coroutine.yield(coroutine.create(function()
+         coroutine.yield({ 'start', function()
              coroutine.yield({ 'sleep', 10 })
              coroutine.yield({ 'close', ch })
-         end))
+         end })
          local got = coroutine.yield({ 'recv', ch })
          seen = tostring(got)",
     );
@@ -73,10 +73,9 @@ fn close_wakes_a_reader_that_waits_with_nil() {
 fn a_cancelled_reader_leaves_the_value_for_the_next_one() {
     let seen = answered(
         "local ch = gauchito.channel()
-         local reader = coroutine.create(function()
+         local reader = coroutine.yield({ 'start', function()
              coroutine.yield({ 'recv', ch })
-         end)
-         coroutine.yield(reader)
+         end })
          coroutine.yield({ 'sleep', 10 })
          coroutine.yield({ 'cancel', reader })
          coroutine.yield({ 'send', ch, 'uno' })
@@ -91,13 +90,13 @@ fn a_reader_spreads_a_program_s_answers_to_whoever_asked() {
     let seen = answered(
         "local cat = coroutine.yield({ 'spawn', 'cat' })
          local pending = {}
-         coroutine.yield(coroutine.create(function()
+         coroutine.yield({ 'start', function()
              while true do
                  local line = coroutine.yield({ 'recv', cat, upto = '\\n' })
                  local id, text = line:match('^(%d+) (.*)\\n$')
                  coroutine.yield({ 'send', pending[tonumber(id)], text })
              end
-         end))
+         end })
          local function ask(id, text)
              pending[id] = gauchito.channel()
              coroutine.yield({ 'send', cat, id .. ' ' .. text .. '\\n' })
@@ -114,10 +113,10 @@ fn each_value_goes_to_the_reader_that_waits_longest() {
     let seen = answered(
         "local ch, got = gauchito.channel(), {}
          for name = 1, 3 do
-             coroutine.yield(coroutine.create(function()
+             coroutine.yield({ 'start', function()
                  local value = coroutine.yield({ 'recv', ch })
                  got[#got + 1] = name .. value
-             end))
+             end })
          end
          coroutine.yield({ 'sleep', 10 })
          coroutine.yield({ 'send', ch, 'a' })
@@ -134,13 +133,12 @@ fn each_value_goes_to_the_reader_that_waits_longest() {
 fn a_cancelled_reader_gives_its_place_to_the_one_behind_it() {
     let seen = answered(
         "local ch = gauchito.channel()
-         local first = coroutine.create(function()
+         local first = coroutine.yield({ 'start', function()
              coroutine.yield({ 'recv', ch })
-         end)
-         coroutine.yield(first)
-         coroutine.yield(coroutine.create(function()
+         end })
+         coroutine.yield({ 'start', function()
              seen = coroutine.yield({ 'recv', ch })
-         end))
+         end })
          coroutine.yield({ 'sleep', 10 })
          coroutine.yield({ 'cancel', first })
          coroutine.yield({ 'send', ch, 'uno' })
@@ -155,9 +153,9 @@ fn close_wakes_every_reader_that_waits() {
     let seen = answered(
         "local ch, woke = gauchito.channel(), 0
          for _ = 1, 2 do
-             coroutine.yield(coroutine.create(function()
+             coroutine.yield({ 'start', function()
                  if coroutine.yield({ 'recv', ch }) == nil then woke = woke + 1 end
-             end))
+             end })
          end
          coroutine.yield({ 'sleep', 10 })
          coroutine.yield({ 'close', ch })
@@ -174,13 +172,13 @@ fn a_channel_with_one_token_is_a_lock() {
         "local lock, log = gauchito.channel(), {}
          coroutine.yield({ 'send', lock, true })
          for name = 1, 3 do
-             coroutine.yield(coroutine.create(function()
+             coroutine.yield({ 'start', function()
                  coroutine.yield({ 'recv', lock })
                  log[#log + 1] = 'in' .. name
                  coroutine.yield({ 'sleep', 5 })
                  log[#log + 1] = 'out' .. name
                  coroutine.yield({ 'send', lock, true })
-             end))
+             end })
          end
          coroutine.yield({ 'sleep', 60 })
          seen = table.concat(log, ' ')",

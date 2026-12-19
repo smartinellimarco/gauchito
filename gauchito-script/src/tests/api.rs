@@ -58,10 +58,7 @@ fn without_a_screen_the_terminal_calls_are_lua_errors() {
         let errors = eval::<Vec<String>>(&rt, "return errors");
         let suspend = rt.error().unwrap();
         for (error, what) in [&errors[0], &errors[1], &suspend].into_iter().zip(["frame", "mouse", "suspend"]) {
-            assert!(
-                error.contains(&format!("{what}: no terminal at the top level, or when stdout isn't one")),
-                "{error}"
-            );
+            assert!(error.contains(&format!("{what}: no terminal, since stdout isn't one")), "{error}");
         }
     })
 }

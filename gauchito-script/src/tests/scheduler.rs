@@ -16,7 +16,7 @@ fn a_coroutine_handed_over_runs_while_the_caller_goes_on() {
                     while true do
                         local key = coroutine.yield({ 'input' })
                         table.insert(log, key.ch)
-                        if key.ch == 's' then coroutine.yield(coroutine.create(job)) end
+                        if key.ch == 's' then coroutine.yield({ 'start', job }) end
                         if key.ch == 'q' then return end
                     end
                 end
@@ -46,7 +46,7 @@ fn returning_from_the_function_ends_the_run_while_others_wait() {
                     while true do coroutine.yield({ 'sleep', 1000000 }) end
                 end
                 return function()
-                    coroutine.yield(coroutine.create(forever))
+                    coroutine.yield({ 'start', forever })
                     return
                 end
                 "#,
@@ -65,7 +65,7 @@ fn an_error_in_a_background_coroutine_leaves_the_main_one_running() {
             &rt,
             r#"
                 return function()
-                    coroutine.yield(coroutine.create(function() error('boom') end))
+                    coroutine.yield({ 'start', function() error('boom') end })
                     failure = coroutine.yield({ 'input' }).message
                     got = coroutine.yield({ 'input' }).ch
                 end
@@ -145,11 +145,10 @@ fn cancel_stops_the_wait_and_closes_the_coroutine() {
             r#"
                 reached = false
                 return function()
-                    local co = coroutine.create(function()
+                    local co = coroutine.yield({ 'start', function()
                         coroutine.yield({ 'sleep', 5 })
                         reached = true
-                    end)
-                    coroutine.yield(co)
+                    end })
                     coroutine.yield({ 'cancel', co })
                     status = coroutine.status(co)
                     coroutine.yield({ 'sleep', 20 })
@@ -172,14 +171,12 @@ fn cancel_kills_the_process_and_frees_the_reader() {
             &rt,
             r#"
                 return function()
-                    local running = coroutine.create(function()
+                    local running = coroutine.yield({ 'start', function()
                         coroutine.yield({ 'run', 'sleep', '30' })
-                    end)
-                    local reading = coroutine.create(function()
+                    end })
+                    local reading = coroutine.yield({ 'start', function()
                         coroutine.yield({ 'input' })
-                    end)
-                    coroutine.yield(running)
-                    coroutine.yield(reading)
+                    end })
                     coroutine.yield({ 'sleep', 1 })
                     coroutine.yield({ 'cancel', running })
                     coroutine.yield({ 'cancel', reading })
@@ -207,62 +204,22 @@ fn a_coroutine_cant_cancel_itself() {
 }
 
 #[test]
-fn handing_over_a_coroutine_that_already_started_is_an_error() {
+fn yielding_a_coroutine_is_an_unknown_request() {
     run(async {
         let (rt, _keys) = runtime(vec![]);
-        boot(
-            &rt,
-            r#"
-                return function()
-                    local co = coroutine.create(function() coroutine.yield({ 'sleep', 1000000 }) end)
-                    coroutine.yield(co)
-                    coroutine.yield(co)
-                end
-                "#,
-        )
-        .unwrap();
+        boot(&rt, "return function() coroutine.yield(coroutine.create(function() end)) end").unwrap();
         settle(&rt).await;
-        assert!(rt.error().unwrap().contains("a coroutine starts once"));
+        assert!(rt.error().unwrap().contains("unknown request: thread"));
     })
 }
 
 #[test]
-fn handing_over_a_coroutine_resumed_by_hand_is_an_error() {
+fn a_config_that_fails_at_its_top_level_reports_it() {
     run(async {
         let (rt, _keys) = runtime(vec![]);
-        boot(
-            &rt,
-            r#"
-                return function()
-                    local co = coroutine.create(function() coroutine.yield() end)
-                    coroutine.resume(co)
-                    coroutine.yield(co)
-                end
-                "#,
-        )
-        .unwrap();
-        settle(&rt).await;
-        assert!(rt.error().unwrap().contains("a coroutine starts once"));
-    })
-}
-
-#[test]
-fn handing_over_a_finished_coroutine_is_an_error() {
-    run(async {
-        let (rt, _keys) = runtime(vec![]);
-        boot(
-            &rt,
-            r#"
-                return function()
-                    local co = coroutine.create(function() end)
-                    coroutine.resume(co)
-                    coroutine.yield(co)
-                end
-                "#,
-        )
-        .unwrap();
-        settle(&rt).await;
-        assert!(rt.error().unwrap().contains("a coroutine starts once"));
+        boot(&rt, "error('boom')").unwrap();
+        assert!(rt.error().unwrap().contains("boom"));
+        assert!(runtime(vec![]).0.load("return function(").is_err());
     })
 }
 
@@ -277,10 +234,10 @@ fn a_coroutine_is_closed_however_it_ends() {
                     return setmetatable({}, { __close = function() table.insert(closed, name) end })
                 end
                 local function job(name, last)
-                    coroutine.yield(coroutine.create(function()
+                    coroutine.yield({ 'start', function()
                         local held <close> = hold(name)
                         last()
-                    end))
+                    end })
                 end
                 return function()
                     job('returned', function() end)
@@ -309,8 +266,7 @@ fn cancel_keeps_working_when_the_config_replaces_close() {
             r#"
                 coroutine.close = nil
                 return function()
-                    local co = coroutine.create(function() coroutine.yield({ 'sleep', 1000000 }) end)
-                    coroutine.yield(co)
+                    local co = coroutine.yield({ 'start', function() coroutine.yield({ 'sleep', 1000000 }) end })
                     coroutine.yield({ 'cancel', co })
                     status = coroutine.status(co)
                 end
@@ -332,13 +288,11 @@ fn a_cancelled_reader_gives_its_place_at_once() {
             r#"
                 return function()
                     local program = coroutine.yield({ 'spawn', 'cat' })
-                    local reading = coroutine.create(function() coroutine.yield({ 'recv', program, n = 1 }) end)
-                    coroutine.yield(reading)
+                    local reading = coroutine.yield({ 'start', function() coroutine.yield({ 'recv', program, n = 1 }) end })
                     coroutine.yield({ 'sleep', 5 })
                     coroutine.yield({ 'cancel', reading })
                     coroutine.yield({ 'send', program, 'a' })
-                    local again = coroutine.create(function() coroutine.yield({ 'recv', program, n = 2 }) end)
-                    coroutine.yield(again)
+                    local again = coroutine.yield({ 'start', function() coroutine.yield({ 'recv', program, n = 2 }) end })
                     coroutine.yield({ 'sleep', 5 })
                     coroutine.yield({ 'cancel', again })
                     got = coroutine.yield({ 'recv', program, n = 1 })
