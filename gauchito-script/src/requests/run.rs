@@ -5,42 +5,26 @@ use tokio::io::AsyncWriteExt;
 
 use super::Request;
 use crate::objects::Text;
+use crate::program::Program;
 use crate::{Answer, ScriptRuntime};
 
 pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {
-    let argv = request.rest()?;
+    let mut program = Program::of(request)?;
     let input = match request.field::<LuaValue>("input")? {
         LuaNil => None,
         value => Some(Text::read(value, "run: input")?),
     };
-    let cwd: Option<String> = request.field("cwd")?;
-    let Some((program, args)) = argv.split_first() else {
-        return Err(LuaError::runtime("run: no program to run"));
-    };
 
-    let mut command = tokio::process::Command::new(program);
-    command
-        .args(args)
-        .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
-    if let Some(cwd) = cwd {
-        command.current_dir(cwd);
-    }
-
-    crate::ports::environment(&mut command, request)?;
     request.finish()?;
 
-    let mut child = match command.spawn() {
+    let stdin = if input.is_some() { Stdio::piped() } else { Stdio::null() };
+
+    program.command.stdin(stdin).stderr(Stdio::piped());
+
+    let mut child = match program.start() {
         Ok(child) => child,
-        Err(e) => {
-            rt.host.scheduler.answer(co, Answer::failed(format!("{program}: {e}")));
-
-            return Ok(None);
-        }
+        Err(e) => return Ok(Some(Answer::failed(e))),
     };
-
     let stdin = child.stdin.take();
 
     rt.host.scheduler.wait(co, async move {

@@ -16,7 +16,7 @@ use crate::{Answer, ScriptRuntime};
 
 pub(crate) use channel::Channel;
 pub(crate) use found::Found;
-pub(crate) use process::{environment, spawn};
+pub(crate) use process::spawn;
 pub(crate) use socket::{connect, listen};
 pub(crate) use stdio::Stdio;
 pub(crate) use watch::watch;

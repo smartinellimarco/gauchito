@@ -39,7 +39,7 @@ gauchito = {}
 ---
 --- Errors: `unknown request: ...`, for a misspelled name, a table with no name, or anything that
 --- isn't a table.
----@alias gauchito.Request gauchito.InputRequest | gauchito.StartRequest | gauchito.PostRequest | gauchito.CancelRequest | gauchito.SuspendRequest | gauchito.SleepRequest | gauchito.ReadRequest | gauchito.WriteRequest | gauchito.StatRequest | gauchito.MkdirRequest | gauchito.RenameRequest | gauchito.CopyRequest | gauchito.RemoveRequest | gauchito.EditorconfigRequest | gauchito.ChangedRequest | gauchito.RunRequest | gauchito.SpawnRequest | gauchito.SendRequest | gauchito.RecvRequest | gauchito.CloseRequest | gauchito.KillRequest | gauchito.ChannelSendRequest | gauchito.ChannelRecvRequest | gauchito.ChannelCloseRequest | gauchito.ListenRequest | gauchito.ConnectRequest | gauchito.WatchRequest | gauchito.WatchRecvRequest | gauchito.WatchCloseRequest | gauchito.WalkRequest | gauchito.SearchRequest | gauchito.MatchRequest | gauchito.GrepRequest
+---@alias gauchito.Request gauchito.InputRequest | gauchito.StartRequest | gauchito.PostRequest | gauchito.CancelRequest | gauchito.SuspendRequest | gauchito.SleepRequest | gauchito.ReadRequest | gauchito.WriteRequest | gauchito.StatRequest | gauchito.MkdirRequest | gauchito.RenameRequest | gauchito.CopyRequest | gauchito.RemoveRequest | gauchito.EditorconfigRequest | gauchito.ChangedRequest | gauchito.RunRequest | gauchito.SpawnRequest | gauchito.SendRequest | gauchito.RecvRequest | gauchito.CloseRequest | gauchito.KillRequest | gauchito.ListenRequest | gauchito.ConnectRequest | gauchito.WatchRequest | gauchito.WalkRequest | gauchito.SearchRequest | gauchito.MatchRequest | gauchito.GrepRequest
 
 --- The version of gau that is running, as in `0.3.2`. A config that needs a call from a later
 --- version can say so with it.
@@ -931,28 +931,8 @@ function gauchito.width(text) end
 ---@field [2] integer # ms
 
 --- Makes a channel: a queue one coroutine waits on while others send to it. It is how background
---- coroutines hand their results over.
----@return gauchito.Channel
-function gauchito.channel() end
-
---- A queue between coroutines, made with `gauchito.channel()`. Opaque.
----@class gauchito.Channel
-
---- Sends `value`, any Lua value but nil, to a channel, and answers true at once: a channel holds
---- what nobody read yet, with no limit. The reader gets the same value, a table as the same table.
---- Answers nil and `closed` after `close`.
----
---- Errors: `send: nothing to send`.
----@class gauchito.ChannelSendRequest
----@field [1] "send"
----@field [2] gauchito.Channel # channel
----@field [3] any # value
----@answer true done
-
---- Answers the oldest value sent to a channel, waiting for one if there is none. Answers nil once
---- the channel is closed and empty. When several coroutines wait on a channel, each value goes to
---- the one that waits longest; a cancelled one gives its place to the one behind it. Closing the
---- channel answers nil to every one of them.
+--- coroutines hand their results over. It is read and written as every
+--- [port](../../reference/ports/).
 ---
 --- ```lua
 --- local answers = gauchito.channel()
@@ -961,16 +941,101 @@ function gauchito.channel() end
 --- end })
 --- local answer = coroutine.yield({ 'recv', answers })
 --- ```
----@class gauchito.ChannelRecvRequest
----@field [1] "recv"
----@field [2] gauchito.Channel # channel
----@answer any value # nil once the channel is closed and empty
+---@return gauchito.Port
+function gauchito.channel() end
 
---- Closes a channel and answers true. What was sent before stays to be read; a reader waiting on an
---- empty channel gets nil.
----@class gauchito.ChannelCloseRequest
+-- # Ports
+--
+-- A port is where things arrive in parts, and `recv` is how each of them is read. One `recv`
+-- answers what its port gives:
+--
+-- | Port | What one `recv` answers |
+-- |---|---|
+-- | a program from `spawn`, a connection, `gauchito.stdio` | bytes |
+-- | `gauchito.channel()` | the oldest value sent |
+-- | `listen` | the next connection |
+-- | `watch`, `walk`, `grep` | a list of what was found since the last one |
+--
+-- A port lives while something holds it, and a coroutine that waits on it does. Then it is let go
+-- of: the program is killed, the listener stops and removes its file, the watch, the walk or the
+-- grep stops. Keep it in a `<close>` variable to let go of it as soon as the block ends, which is
+-- also when its coroutine is cancelled. Asking anything of it after that stops the coroutine with
+-- `recv: the block that held it ended`, or the name of what was asked.
+
+--- What `spawn`, `listen`, `connect`, `watch`, `walk`, `grep` and `gauchito.channel` answer, and
+--- `gauchito.stdio`. Opaque.
+---@class gauchito.Port
+
+--- Sends to a program's stdin, to the other end of a connection, or to a channel, and answers true.
+---
+--- To a program or a connection it sends text, and answers once it is all written. It runs to the
+--- end even if its coroutine is cancelled, so the program never gets half of one, and sends reach
+--- it in the order they were asked. To a channel it sends any Lua value but nil and answers at
+--- once: a channel holds what nobody read yet, with no limit, and the reader gets the same value, a
+--- table as the same table.
+---
+--- Answers nil and `closed` after `close`, or the system's message when the program is gone.
+---
+--- Errors: `send: nothing to send`, for nil to a channel; `send: nothing can be sent there`, for a
+--- listener, a watch, a walk or a grep.
+---@class gauchito.SendRequest
+---@field [1] "send"
+---@field [2] gauchito.Port # port
+---@field [3] any # what
+---@answer true done
+
+--- Answers what arrived at a port, waiting for the first of it, and nil once nothing more will.
+---
+--- From a program, a connection or `gauchito.stdio` it answers bytes: what has arrived; up to and
+--- with `upto`; or exactly `n` of them. It is nil too when the output ends before the answer is
+--- complete, and what was read by then stays for the next `recv`.
+---
+--- From a `watch`, a `walk` or a `grep` it answers a list of what was found since the last `recv`,
+--- so a reader that sleeps between two gets fewer and longer ones.
+---
+--- With `all = true` both wait for the end and answer the whole of it, empty when nothing was left.
+--- Channels and listeners give one thing at a time and take no option.
+---
+--- Answers nil and the system's message when it can't be read.
+---
+--- A cancelled `recv` takes nothing: what it was about to answer is for the next one. Only one
+--- coroutine at a time can read bytes; on any other port several can wait, and what arrives goes to
+--- the one that waits longest.
+---
+--- Errors: `recv: one of a non empty upto, n or all`; `recv: another coroutine is reading`, for
+--- bytes.
+---
+--- ```lua
+--- local header = coroutine.yield({ 'recv', server, upto = '\r\n\r\n' })
+--- local body = coroutine.yield({ 'recv', server, n = tonumber(header:match('Content%-Length: (%d+)')) })
+--- ```
+---@class gauchito.RecvRequest
+---@field [1] "recv"
+---@field [2] gauchito.Port # port
+---@field upto? string
+---@field n? integer
+---@field all? boolean
+---@answer any what # nil once nothing more will arrive
+
+--- Says that nothing more is wanted of a port, and answers true. What arrived before stays to be
+--- read, and then `recv` answers nil, also to whoever was waiting.
+---
+--- On a program or a connection it closes the sending side, once the sends asked before it are
+--- written: the program sees the end of its stdin, the other end reads what is left and then nil.
+--- What they send still arrives, until they close too. On `gauchito.stdio` it ends stdout. A
+--- listener stops listening and removes the socket's file; a watch, a walk or a grep stops.
+---@class gauchito.CloseRequest
 ---@field [1] "close"
----@field [2] gauchito.Channel # channel
+---@field [2] gauchito.Port # port
+---@answer true done
+
+--- Kills a spawned program at once, as gau does when it quits, and answers true; a `recv` on it
+--- answers nil from then on. For a program that doesn't exit when asked to.
+---
+--- Errors: `kill: not a program`, for anything that `spawn` didn't answer.
+---@class gauchito.KillRequest
+---@field [1] "kill"
+---@field [2] gauchito.Port # program
 ---@answer true done
 
 -- # Files
@@ -1127,10 +1192,15 @@ function gauchito.stamp(text) end
 ---@field since gauchito.Stamp | false
 ---@answer gauchito.Stamp | false stamp # false when the file is gone
 
---- Watches `dir` and every folder under it, and answers a handle once it watches, so every change
---- after the answer is heard; read what changed with `recv`. It takes `walk`'s options and leaves
+--- Watches `dir` and every folder under it, and answers a [port](../../reference/ports/) once it
+--- watches, so every change after the answer is heard: `recv` on it answers a `gauchito.Change[]`,
+--- in the order they happened. It takes `walk`'s options and leaves
 --- out the paths `walk` leaves out. Fails with `missing`, `is not a folder`, or the system's
 --- message.
+---
+--- A rename is its old path removed and its new one created, and a renamed path that can't be
+--- looked at shows as changed. A folder removed or moved away shows alone, without what was under
+--- it, and so does a folder moved in. Writes of your own show too.
 ---
 --- An ignore file that changes under `dir` is read again, and the paths it now leaves in or out
 --- don't show as created or removed. The repository's exclude and git's global file aren't
@@ -1146,26 +1216,7 @@ function gauchito.stamp(text) end
 ---@field ignore? boolean
 ---@field skip_hidden? boolean
 ---@field exclude? string[] # names
----@answer gauchito.Watch watch
-
---- A folder watched with `watch`. Opaque.
----@class gauchito.Watch
-
---- Answers what changed under a watched folder since the last `recv`, waiting for the first change,
---- in the order they happened; nil after `close`. A rename is its old path removed and its new one
---- created, and a renamed path that can't be looked at shows as changed. A folder removed or moved
---- away shows alone, without what was under it, and so does a folder moved in. Writes of your own
---- show too. When several coroutines wait on a watch, each batch goes to the one that waits longest.
----@class gauchito.WatchRecvRequest
----@field [1] "recv"
----@field [2] gauchito.Watch # watch
----@answer gauchito.Change[]? changes # nil after `close`
-
---- Stops watching, and answers true; a `recv` waiting on it answers nil.
----@class gauchito.WatchCloseRequest
----@field [1] "close"
----@field [2] gauchito.Watch # watch
----@answer true done
+---@answer gauchito.Port watch
 
 --- One change under a watched folder.
 ---@class gauchito.Change
@@ -1200,8 +1251,9 @@ function gauchito.stamp(text) end
 ---@answer { code?: integer, stdout: string, stderr: string } out
 
 --- Starts a program that keeps running, with no shell in between and its arguments as in `run`, and
---- answers its handle at once. Talk to it with `send`, `recv` and `close`. Its stderr goes to the
---- end of the file `stderr` names, or nowhere. It dies with gau, or once nothing holds its handle.
+--- answers it at once as a [port](../../reference/ports/): `send` writes to its stdin, `recv` reads
+--- its stdout, `close` ends its stdin and `kill` ends it. Its stderr goes to the end of the file
+--- `stderr` names, or nowhere. It dies with gau, or once nothing holds it.
 --- A program that can't start, or a `stderr` that can't be opened, answers nil and the system's
 --- message.
 ---
@@ -1216,59 +1268,7 @@ function gauchito.stamp(text) end
 ---@field cwd? string
 ---@field env? table<string, string> # variables set on top of gau's own
 ---@field stderr? string # a file its stderr goes to the end of
----@answer gauchito.Process process
-
---- A program started with `spawn`. Opaque.
----@class gauchito.Process
-
---- Writes `text` to a spawned program's stdin and answers true once it is all written. A send runs
---- to the end even if its coroutine is cancelled, so the program never gets half of one, and sends
---- reach it in the order they were asked. Answers nil and `closed` after `close`, or the system's
---- message when the program is gone.
----@class gauchito.SendRequest
----@field [1] "send"
----@field [2] gauchito.Process # process
----@field [3] gauchito.Text # text
----@answer true done
-
---- Reads a spawned program's stdout: what has arrived, waiting for the first bytes; up to and with
---- `upto`; exactly `n` bytes; or, with `all = true`, everything until the output ends, which is
---- empty when nothing was left.
----
---- The others answer nil once the output ends before the answer is complete, and all of them nil
---- and the system's message when it can't be read. What was read by then stays for the next `recv`,
---- as it does for a cancelled one. Only one coroutine at a time can read a program.
----
---- Errors: `recv: one of a non empty upto, n or all`; `recv: another coroutine is reading`.
----
---- ```lua
---- local header = coroutine.yield({ 'recv', server, upto = '\r\n\r\n' })
---- local body = coroutine.yield({ 'recv', server, n = tonumber(header:match('Content%-Length: (%d+)')) })
---- ```
----@class gauchito.RecvRequest
----@field [1] "recv"
----@field [2] gauchito.Process # process
----@field upto? string
----@field n? integer
----@field all? boolean
----@answer string? bytes # nil once the output ends
-
---- Closes a spawned program's stdin once the sends asked before it are written, and answers true.
---- On a connection it says the same thing, that nothing more will be sent: the other end reads what
---- is left and then nil. What the other end sends still arrives, until it closes too.
----@class gauchito.CloseRequest
----@field [1] "close"
----@field [2] gauchito.Process # process
----@answer true done
-
---- Kills a spawned program at once, as gau does when it quits, and answers true; a `recv` on it
---- answers nil from then on. For a program that doesn't exit when asked to.
----
---- Errors: `kill: not a program`, for anything that `spawn` didn't answer.
----@class gauchito.KillRequest
----@field [1] "kill"
----@field [2] gauchito.Process # process
----@answer true done
+---@answer gauchito.Port process
 
 --- Starts listening on a unix socket at `path` and answers the listener. Each `recv` on it answers
 --- the next connection, which sends and reads as a spawned program does, nil once the listener is
@@ -1290,7 +1290,7 @@ function gauchito.stamp(text) end
 ---@class gauchito.ListenRequest
 ---@field [1] "listen"
 ---@field [2] string # path
----@answer gauchito.Process listener
+---@answer gauchito.Port listener
 
 --- Connects to the unix socket at `path` and answers the connection, to `send`, `recv` and `close`
 --- as a spawned program. No socket there answers nil and `missing`; a socket nobody listens on any
@@ -1303,7 +1303,7 @@ function gauchito.stamp(text) end
 ---@class gauchito.ConnectRequest
 ---@field [1] "connect"
 ---@field [2] string # path
----@answer gauchito.Process connection
+---@answer gauchito.Port connection
 
 --- gau's own stdin and stdout, read and written as a spawned program is: `send` writes to stdout,
 --- `recv` reads stdin, whole with `all = true`, and `close` ends stdout: a pipe or a file reading
@@ -1320,7 +1320,7 @@ function gauchito.stamp(text) end
 --- coroutine.yield({ 'send', gauchito.stdio, 'hola\n' })
 --- local line = coroutine.yield({ 'recv', gauchito.stdio, upto = '\n' })
 --- ```
----@type gauchito.Process
+---@type gauchito.Port
 gauchito.stdio = nil
 
 -- # Search
@@ -1348,9 +1348,8 @@ gauchito.stdio = nil
 ---@answer { from: integer, to: integer }[] hits
 
 --- Lists the paths under `dir`, relative to it, siblings sorted by name, and a folder ends in `/`.
---- It answers a handle at once: `recv` on it answers the paths found since the last `recv`, waiting
---- for the first, and nil once the walk is over, or all of them with `all = true`. It stops with
---- `close`, or once nothing holds its handle.
+--- It answers a [port](../../reference/ports/) at once, and `recv` on it a list of the paths found
+--- since the last one, or all of them with `all = true`.
 ---
 --- Every entry shows unless an option leaves it out, and what is left out takes what's under
 --- it: `depth` keeps that many levels, `exclude` drops entries by name, `skip_hidden` drops the
@@ -1378,10 +1377,10 @@ gauchito.stdio = nil
 ---@field ignore? boolean
 ---@field skip_hidden? boolean
 ---@field exclude? string[]
----@answer gauchito.Process found # its `recv` answers a `string[]`
+---@answer gauchito.Port found # its `recv` answers a `string[]`
 
 --- Finds every line under `dir` that matches the regex `pattern`, in the regular files `walk` lists,
---- symlinks left out. It answers a handle, read as `walk`'s, and each hit is
+--- symlinks left out. It answers a port, as `walk` does, and each hit is
 --- `{ path, line, column, text }`: the path relative to `dir`, the line and the byte of the first
 --- match in it from 0, and the line without its line break. It takes `walk`'s options, and `skip_binary` skips a file with a NUL byte, as rg does.
 ---
@@ -1401,7 +1400,7 @@ gauchito.stdio = nil
 ---@field skip_hidden? boolean
 ---@field exclude? string[]
 ---@field skip_binary? boolean
----@answer gauchito.Process found # its `recv` answers a `{ path: string, line: integer, column: integer, text: string }[]`
+---@answer gauchito.Port found # its `recv` answers a `{ path: string, line: integer, column: integer, text: string }[]`
 
 --- Makes a matcher over `items`, the list `match` ranks. The list goes into the host once, so a
 --- query on a big one doesn't cross it again. `paths = true` scores the way a file picker wants: a

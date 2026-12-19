@@ -167,7 +167,7 @@ end
 
 | Request | What |
 |---|---|
-| `watch` | starts watching `dir`, with the options of `walk`, and answers a handle once it watches |
+| `watch` | starts watching `dir`, with the options of `walk`, and answers a [port](../../reference/ports/) once it watches |
 | `recv` | answers the changes since the last `recv`, in order, waiting for the first: each `{ path, kind }`, `kind` being `'created'`, `'changed'` or `'removed'`; `nil` after `close` |
 | `close` | stops watching |
 
@@ -175,7 +175,7 @@ A path is relative to the folder watched and a folder ends in `/`, as `walk` nam
 options leave out the paths `walk` leaves out. A removed path has nothing left to look at, so a
 removed folder comes without its `/`. A rename is its old path removed and its new one created. A
 folder removed or moved away comes alone, without what was under it, and so does a folder moved
-in. Your own writes show too, as changes of the file. The watch stops once nothing holds its handle.
+in. Your own writes show too, as changes of the file. The watch stops once nothing holds it.
 
 `watch` answers once it watches, so a listing taken after the answer misses no change. To keep the
 listing of a folder up to date, as a file tree does, watch first, walk second, and apply each

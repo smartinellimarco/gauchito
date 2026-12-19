@@ -78,7 +78,7 @@
         "kind": "function",
         "name": "gauchito.channel",
         "params": [],
-        "prose": "Makes a channel: a queue one coroutine waits on while others send to it. It is how background\ncoroutines hand their results over.\n",
+        "prose": "Makes a channel: a queue one coroutine waits on while others send to it. It is how background\ncoroutines hand their results over. It is read and written as every\n[port](../../reference/ports/).\n\n```lua\nlocal answers = gauchito.channel()\ncoroutine.yield({ 'start', function()\n    coroutine.yield({ 'send', answers, { ok = true } })\nend })\nlocal answer = coroutine.yield({ 'recv', answers })\n```\n",
         "returns": [
           {
             "desc": "",
@@ -88,141 +88,11 @@
                 "text": ""
               },
               {
-                "href": "../background-work/#channel",
-                "text": "Channel"
+                "href": "../ports/#port",
+                "text": "Port"
               },
               {
                 "text": ""
-              }
-            ]
-          }
-        ],
-        "type": null
-      },
-      {
-        "fields": [],
-        "id": "channel",
-        "kind": "type",
-        "name": "Channel",
-        "params": [],
-        "prose": "A queue between coroutines, made with [`gauchito.channel()`](../background-work/#gauchito-channel). Opaque.\n",
-        "returns": [],
-        "type": null
-      },
-      {
-        "fields": [],
-        "id": "channel-send-request",
-        "kind": "request",
-        "name": "send",
-        "params": [
-          {
-            "desc": "",
-            "name": "channel",
-            "type": [
-              {
-                "text": ""
-              },
-              {
-                "href": "../background-work/#channel",
-                "text": "Channel"
-              },
-              {
-                "text": ""
-              }
-            ]
-          },
-          {
-            "desc": "",
-            "name": "value",
-            "type": [
-              {
-                "text": "any"
-              }
-            ]
-          }
-        ],
-        "prose": "Sends `value`, any Lua value but nil, to a channel, and answers true at once: a channel holds\nwhat nobody read yet, with no limit. The reader gets the same value, a table as the same table.\nAnswers nil and `closed` after `close`.\n\nErrors: `send: nothing to send`.\n",
-        "returns": [
-          {
-            "desc": "",
-            "name": "done",
-            "type": [
-              {
-                "text": "true"
-              }
-            ]
-          }
-        ],
-        "type": null
-      },
-      {
-        "fields": [],
-        "id": "channel-recv-request",
-        "kind": "request",
-        "name": "recv",
-        "params": [
-          {
-            "desc": "",
-            "name": "channel",
-            "type": [
-              {
-                "text": ""
-              },
-              {
-                "href": "../background-work/#channel",
-                "text": "Channel"
-              },
-              {
-                "text": ""
-              }
-            ]
-          }
-        ],
-        "prose": "Answers the oldest value sent to a channel, waiting for one if there is none. Answers nil once\nthe channel is closed and empty. When several coroutines wait on a channel, each value goes to\nthe one that waits longest; a cancelled one gives its place to the one behind it. Closing the\nchannel answers nil to every one of them.\n\n```lua\nlocal answers = gauchito.channel()\ncoroutine.yield({ 'start', function()\n    coroutine.yield({ 'send', answers, { ok = true } })\nend })\nlocal answer = coroutine.yield({ 'recv', answers })\n```\n",
-        "returns": [
-          {
-            "desc": "nil once the channel is closed and empty",
-            "name": "value",
-            "type": [
-              {
-                "text": "any"
-              }
-            ]
-          }
-        ],
-        "type": null
-      },
-      {
-        "fields": [],
-        "id": "channel-close-request",
-        "kind": "request",
-        "name": "close",
-        "params": [
-          {
-            "desc": "",
-            "name": "channel",
-            "type": [
-              {
-                "text": ""
-              },
-              {
-                "href": "../background-work/#channel",
-                "text": "Channel"
-              },
-              {
-                "text": ""
-              }
-            ]
-          }
-        ],
-        "prose": "Closes a channel and answers true. What was sent before stays to be read; a reader waiting on an\nempty channel gets nil.\n",
-        "returns": [
-          {
-            "desc": "",
-            "name": "done",
-            "type": [
-              {
-                "text": "true"
               }
             ]
           }
@@ -3036,7 +2906,7 @@
             ]
           }
         ],
-        "prose": "Watches `dir` and every folder under it, and answers a handle once it watches, so every change\nafter the answer is heard; read what changed with `recv`. It takes `walk`'s options and leaves\nout the paths `walk` leaves out. Fails with `missing`, `is not a folder`, or the system's\nmessage.\n\nAn ignore file that changes under `dir` is read again, and the paths it now leaves in or out\ndon't show as created or removed. The repository's exclude and git's global file aren't\nwatched: a new watch reads them as they are.\n\n```lua\nlocal w = coroutine.yield({ 'watch', gauchito.cwd, exclude = { '.git', 'target' } })\n```\n",
+        "prose": "Watches `dir` and every folder under it, and answers a [port](../../reference/ports/) once it\nwatches, so every change after the answer is heard: `recv` on it answers a `gauchito.Change[]`,\nin the order they happened. It takes `walk`'s options and leaves\nout the paths `walk` leaves out. Fails with `missing`, `is not a folder`, or the system's\nmessage.\n\nA rename is its old path removed and its new one created, and a renamed path that can't be\nlooked at shows as changed. A folder removed or moved away shows alone, without what was under\nit, and so does a folder moved in. Writes of your own show too.\n\nAn ignore file that changes under `dir` is read again, and the paths it now leaves in or out\ndon't show as created or removed. The repository's exclude and git's global file aren't\nwatched: a new watch reads them as they are.\n\n```lua\nlocal w = coroutine.yield({ 'watch', gauchito.cwd, exclude = { '.git', 'target' } })\n```\n",
         "returns": [
           {
             "desc": "",
@@ -3046,102 +2916,11 @@
                 "text": ""
               },
               {
-                "href": "../files/#watch",
-                "text": "Watch"
+                "href": "../ports/#port",
+                "text": "Port"
               },
               {
                 "text": ""
-              }
-            ]
-          }
-        ],
-        "type": null
-      },
-      {
-        "fields": [],
-        "id": "watch",
-        "kind": "type",
-        "name": "Watch",
-        "params": [],
-        "prose": "A folder watched with `watch`. Opaque.\n",
-        "returns": [],
-        "type": null
-      },
-      {
-        "fields": [],
-        "id": "watch-recv-request",
-        "kind": "request",
-        "name": "recv",
-        "params": [
-          {
-            "desc": "",
-            "name": "watch",
-            "type": [
-              {
-                "text": ""
-              },
-              {
-                "href": "../files/#watch",
-                "text": "Watch"
-              },
-              {
-                "text": ""
-              }
-            ]
-          }
-        ],
-        "prose": "Answers what changed under a watched folder since the last `recv`, waiting for the first change,\nin the order they happened; nil after `close`. A rename is its old path removed and its new one\ncreated, and a renamed path that can't be looked at shows as changed. A folder removed or moved\naway shows alone, without what was under it, and so does a folder moved in. Writes of your own\nshow too. When several coroutines wait on a watch, each batch goes to the one that waits longest.\n",
-        "returns": [
-          {
-            "desc": "nil after `close`",
-            "name": "changes",
-            "type": [
-              {
-                "text": ""
-              },
-              {
-                "href": "../files/#change",
-                "text": "Change"
-              },
-              {
-                "text": "[]?"
-              }
-            ]
-          }
-        ],
-        "type": null
-      },
-      {
-        "fields": [],
-        "id": "watch-close-request",
-        "kind": "request",
-        "name": "close",
-        "params": [
-          {
-            "desc": "",
-            "name": "watch",
-            "type": [
-              {
-                "text": ""
-              },
-              {
-                "href": "../files/#watch",
-                "text": "Watch"
-              },
-              {
-                "text": ""
-              }
-            ]
-          }
-        ],
-        "prose": "Stops watching, and answers true; a `recv` waiting on it answers nil.\n",
-        "returns": [
-          {
-            "desc": "",
-            "name": "done",
-            "type": [
-              {
-                "text": "true"
               }
             ]
           }
@@ -3995,6 +3774,206 @@
       }
     ]
   },
+  "ports": {
+    "intro": "\nA port is where things arrive in parts, and `recv` is how each of them is read. One `recv`\nanswers what its port gives:\n\n| Port | What one `recv` answers |\n|---|---|\n| a program from `spawn`, a connection, [`gauchito.stdio`](../programs/#gauchito-stdio) | bytes |\n| [`gauchito.channel()`](../background-work/#gauchito-channel) | the oldest value sent |\n| `listen` | the next connection |\n| `watch`, `walk`, `grep` | a list of what was found since the last one |\n\nA port lives while something holds it, and a coroutine that waits on it does. Then it is let go\nof: the program is killed, the listener stops and removes its file, the watch, the walk or the\ngrep stops. Keep it in a `<close>` variable to let go of it as soon as the block ends, which is\nalso when its coroutine is cancelled. Asking anything of it after that stops the coroutine with\n`recv: the block that held it ended`, or the name of what was asked.",
+    "items": [
+      {
+        "fields": [],
+        "id": "port",
+        "kind": "type",
+        "name": "Port",
+        "params": [],
+        "prose": "What `spawn`, `listen`, `connect`, `watch`, `walk`, `grep` and [`gauchito.channel`](../background-work/#gauchito-channel) answer, and\n[`gauchito.stdio`](../programs/#gauchito-stdio). Opaque.\n",
+        "returns": [],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "send-request",
+        "kind": "request",
+        "name": "send",
+        "params": [
+          {
+            "desc": "",
+            "name": "port",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../ports/#port",
+                "text": "Port"
+              },
+              {
+                "text": ""
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "what",
+            "type": [
+              {
+                "text": "any"
+              }
+            ]
+          }
+        ],
+        "prose": "Sends to a program's stdin, to the other end of a connection, or to a channel, and answers true.\n\nTo a program or a connection it sends text, and answers once it is all written. It runs to the\nend even if its coroutine is cancelled, so the program never gets half of one, and sends reach\nit in the order they were asked. To a channel it sends any Lua value but nil and answers at\nonce: a channel holds what nobody read yet, with no limit, and the reader gets the same value, a\ntable as the same table.\n\nAnswers nil and `closed` after `close`, or the system's message when the program is gone.\n\nErrors: `send: nothing to send`, for nil to a channel; `send: nothing can be sent there`, for a\nlistener, a watch, a walk or a grep.\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "done",
+            "type": [
+              {
+                "text": "true"
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [
+          {
+            "desc": "",
+            "name": "upto?",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "n?",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "all?",
+            "type": [
+              {
+                "text": "boolean"
+              }
+            ]
+          }
+        ],
+        "id": "recv-request",
+        "kind": "request",
+        "name": "recv",
+        "params": [
+          {
+            "desc": "",
+            "name": "port",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../ports/#port",
+                "text": "Port"
+              },
+              {
+                "text": ""
+              }
+            ]
+          }
+        ],
+        "prose": "Answers what arrived at a port, waiting for the first of it, and nil once nothing more will.\n\nFrom a program, a connection or [`gauchito.stdio`](../programs/#gauchito-stdio) it answers bytes: what has arrived; up to and\nwith `upto`; or exactly `n` of them. It is nil too when the output ends before the answer is\ncomplete, and what was read by then stays for the next `recv`.\n\nFrom a `watch`, a `walk` or a `grep` it answers a list of what was found since the last `recv`,\nso a reader that sleeps between two gets fewer and longer ones.\n\nWith `all = true` both wait for the end and answer the whole of it, empty when nothing was left.\nChannels and listeners give one thing at a time and take no option.\n\nAnswers nil and the system's message when it can't be read.\n\nA cancelled `recv` takes nothing: what it was about to answer is for the next one. Only one\ncoroutine at a time can read bytes; on any other port several can wait, and what arrives goes to\nthe one that waits longest.\n\nErrors: `recv: one of a non empty upto, n or all`; `recv: another coroutine is reading`, for\nbytes.\n\n```lua\nlocal header = coroutine.yield({ 'recv', server, upto = '\\r\\n\\r\\n' })\nlocal body = coroutine.yield({ 'recv', server, n = tonumber(header:match('Content%-Length: (%d+)')) })\n```\n",
+        "returns": [
+          {
+            "desc": "nil once nothing more will arrive",
+            "name": "what",
+            "type": [
+              {
+                "text": "any"
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "close-request",
+        "kind": "request",
+        "name": "close",
+        "params": [
+          {
+            "desc": "",
+            "name": "port",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../ports/#port",
+                "text": "Port"
+              },
+              {
+                "text": ""
+              }
+            ]
+          }
+        ],
+        "prose": "Says that nothing more is wanted of a port, and answers true. What arrived before stays to be\nread, and then `recv` answers nil, also to whoever was waiting.\n\nOn a program or a connection it closes the sending side, once the sends asked before it are\nwritten: the program sees the end of its stdin, the other end reads what is left and then nil.\nWhat they send still arrives, until they close too. On [`gauchito.stdio`](../programs/#gauchito-stdio) it ends stdout. A\nlistener stops listening and removes the socket's file; a watch, a walk or a grep stops.\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "done",
+            "type": [
+              {
+                "text": "true"
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "kill-request",
+        "kind": "request",
+        "name": "kill",
+        "params": [
+          {
+            "desc": "",
+            "name": "program",
+            "type": [
+              {
+                "text": ""
+              },
+              {
+                "href": "../ports/#port",
+                "text": "Port"
+              },
+              {
+                "text": ""
+              }
+            ]
+          }
+        ],
+        "prose": "Kills a spawned program at once, as gau does when it quits, and answers true; a `recv` on it\nanswers nil from then on. For a program that doesn't exit when asked to.\n\nErrors: `kill: not a program`, for anything that `spawn` didn't answer.\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "done",
+            "type": [
+              {
+                "text": "true"
+              }
+            ]
+          }
+        ],
+        "type": null
+      }
+    ]
+  },
   "programs": {
     "intro": "\nRunning a program and waiting for it, or starting one that keeps running and talking to it over\nits stdin and stdout. There is no shell in between. See [Tools](../../concepts/tools/).",
     "items": [
@@ -4107,7 +4086,7 @@
             ]
           }
         ],
-        "prose": "Starts a program that keeps running, with no shell in between and its arguments as in `run`, and\nanswers its handle at once. Talk to it with `send`, `recv` and `close`. Its stderr goes to the\nend of the file `stderr` names, or nowhere. It dies with gau, or once nothing holds its handle.\nA program that can't start, or a `stderr` that can't be opened, answers nil and the system's\nmessage.\n\nErrors: `spawn: no program to run`.\n\n```lua\nlocal server = coroutine.yield({ 'spawn', 'rust-analyzer', stderr = '/tmp/ra.log' })\n```\n",
+        "prose": "Starts a program that keeps running, with no shell in between and its arguments as in `run`, and\nanswers it at once as a [port](../../reference/ports/): `send` writes to its stdin, `recv` reads\nits stdout, `close` ends its stdin and `kill` ends it. Its stderr goes to the end of the file\n`stderr` names, or nowhere. It dies with gau, or once nothing holds it.\nA program that can't start, or a `stderr` that can't be opened, answers nil and the system's\nmessage.\n\nErrors: `spawn: no program to run`.\n\n```lua\nlocal server = coroutine.yield({ 'spawn', 'rust-analyzer', stderr = '/tmp/ra.log' })\n```\n",
         "returns": [
           {
             "desc": "",
@@ -4117,213 +4096,11 @@
                 "text": ""
               },
               {
-                "href": "../programs/#process",
-                "text": "Process"
+                "href": "../ports/#port",
+                "text": "Port"
               },
               {
                 "text": ""
-              }
-            ]
-          }
-        ],
-        "type": null
-      },
-      {
-        "fields": [],
-        "id": "process",
-        "kind": "type",
-        "name": "Process",
-        "params": [],
-        "prose": "A program started with `spawn`. Opaque.\n",
-        "returns": [],
-        "type": null
-      },
-      {
-        "fields": [],
-        "id": "send-request",
-        "kind": "request",
-        "name": "send",
-        "params": [
-          {
-            "desc": "",
-            "name": "process",
-            "type": [
-              {
-                "text": ""
-              },
-              {
-                "href": "../programs/#process",
-                "text": "Process"
-              },
-              {
-                "text": ""
-              }
-            ]
-          },
-          {
-            "desc": "",
-            "name": "text",
-            "type": [
-              {
-                "text": ""
-              },
-              {
-                "href": "../buffers/#text",
-                "text": "Text"
-              },
-              {
-                "text": ""
-              }
-            ]
-          }
-        ],
-        "prose": "Writes `text` to a spawned program's stdin and answers true once it is all written. A send runs\nto the end even if its coroutine is cancelled, so the program never gets half of one, and sends\nreach it in the order they were asked. Answers nil and `closed` after `close`, or the system's\nmessage when the program is gone.\n",
-        "returns": [
-          {
-            "desc": "",
-            "name": "done",
-            "type": [
-              {
-                "text": "true"
-              }
-            ]
-          }
-        ],
-        "type": null
-      },
-      {
-        "fields": [
-          {
-            "desc": "",
-            "name": "upto?",
-            "type": [
-              {
-                "text": "string"
-              }
-            ]
-          },
-          {
-            "desc": "",
-            "name": "n?",
-            "type": [
-              {
-                "text": "integer"
-              }
-            ]
-          },
-          {
-            "desc": "",
-            "name": "all?",
-            "type": [
-              {
-                "text": "boolean"
-              }
-            ]
-          }
-        ],
-        "id": "recv-request",
-        "kind": "request",
-        "name": "recv",
-        "params": [
-          {
-            "desc": "",
-            "name": "process",
-            "type": [
-              {
-                "text": ""
-              },
-              {
-                "href": "../programs/#process",
-                "text": "Process"
-              },
-              {
-                "text": ""
-              }
-            ]
-          }
-        ],
-        "prose": "Reads a spawned program's stdout: what has arrived, waiting for the first bytes; up to and with\n`upto`; exactly `n` bytes; or, with `all = true`, everything until the output ends, which is\nempty when nothing was left.\n\nThe others answer nil once the output ends before the answer is complete, and all of them nil\nand the system's message when it can't be read. What was read by then stays for the next `recv`,\nas it does for a cancelled one. Only one coroutine at a time can read a program.\n\nErrors: `recv: one of a non empty upto, n or all`; `recv: another coroutine is reading`.\n\n```lua\nlocal header = coroutine.yield({ 'recv', server, upto = '\\r\\n\\r\\n' })\nlocal body = coroutine.yield({ 'recv', server, n = tonumber(header:match('Content%-Length: (%d+)')) })\n```\n",
-        "returns": [
-          {
-            "desc": "nil once the output ends",
-            "name": "bytes",
-            "type": [
-              {
-                "text": "string?"
-              }
-            ]
-          }
-        ],
-        "type": null
-      },
-      {
-        "fields": [],
-        "id": "close-request",
-        "kind": "request",
-        "name": "close",
-        "params": [
-          {
-            "desc": "",
-            "name": "process",
-            "type": [
-              {
-                "text": ""
-              },
-              {
-                "href": "../programs/#process",
-                "text": "Process"
-              },
-              {
-                "text": ""
-              }
-            ]
-          }
-        ],
-        "prose": "Closes a spawned program's stdin once the sends asked before it are written, and answers true.\nOn a connection it says the same thing, that nothing more will be sent: the other end reads what\nis left and then nil. What the other end sends still arrives, until it closes too.\n",
-        "returns": [
-          {
-            "desc": "",
-            "name": "done",
-            "type": [
-              {
-                "text": "true"
-              }
-            ]
-          }
-        ],
-        "type": null
-      },
-      {
-        "fields": [],
-        "id": "kill-request",
-        "kind": "request",
-        "name": "kill",
-        "params": [
-          {
-            "desc": "",
-            "name": "process",
-            "type": [
-              {
-                "text": ""
-              },
-              {
-                "href": "../programs/#process",
-                "text": "Process"
-              },
-              {
-                "text": ""
-              }
-            ]
-          }
-        ],
-        "prose": "Kills a spawned program at once, as gau does when it quits, and answers true; a `recv` on it\nanswers nil from then on. For a program that doesn't exit when asked to.\n\nErrors: `kill: not a program`, for anything that `spawn` didn't answer.\n",
-        "returns": [
-          {
-            "desc": "",
-            "name": "done",
-            "type": [
-              {
-                "text": "true"
               }
             ]
           }
@@ -4356,8 +4133,8 @@
                 "text": ""
               },
               {
-                "href": "../programs/#process",
-                "text": "Process"
+                "href": "../ports/#port",
+                "text": "Port"
               },
               {
                 "text": ""
@@ -4393,8 +4170,8 @@
                 "text": ""
               },
               {
-                "href": "../programs/#process",
-                "text": "Process"
+                "href": "../ports/#port",
+                "text": "Port"
               },
               {
                 "text": ""
@@ -4417,8 +4194,8 @@
             "text": ""
           },
           {
-            "href": "../programs/#process",
-            "text": "Process"
+            "href": "../ports/#port",
+            "text": "Port"
           },
           {
             "text": ""
@@ -4562,50 +4339,29 @@
             "text": " | "
           },
           {
-            "href": "../programs/#send-request",
+            "href": "../ports/#send-request",
             "text": "SendRequest"
           },
           {
             "text": " | "
           },
           {
-            "href": "../programs/#recv-request",
+            "href": "../ports/#recv-request",
             "text": "RecvRequest"
           },
           {
             "text": " | "
           },
           {
-            "href": "../programs/#close-request",
+            "href": "../ports/#close-request",
             "text": "CloseRequest"
           },
           {
             "text": " | "
           },
           {
-            "href": "../programs/#kill-request",
+            "href": "../ports/#kill-request",
             "text": "KillRequest"
-          },
-          {
-            "text": " | "
-          },
-          {
-            "href": "../background-work/#channel-send-request",
-            "text": "ChannelSendRequest"
-          },
-          {
-            "text": " | "
-          },
-          {
-            "href": "../background-work/#channel-recv-request",
-            "text": "ChannelRecvRequest"
-          },
-          {
-            "text": " | "
-          },
-          {
-            "href": "../background-work/#channel-close-request",
-            "text": "ChannelCloseRequest"
           },
           {
             "text": " | "
@@ -4627,20 +4383,6 @@
           {
             "href": "../files/#watch-request",
             "text": "WatchRequest"
-          },
-          {
-            "text": " | "
-          },
-          {
-            "href": "../files/#watch-recv-request",
-            "text": "WatchRecvRequest"
-          },
-          {
-            "text": " | "
-          },
-          {
-            "href": "../files/#watch-close-request",
-            "text": "WatchCloseRequest"
           },
           {
             "text": " | "
@@ -4901,7 +4643,7 @@
             ]
           }
         ],
-        "prose": "Lists the paths under `dir`, relative to it, siblings sorted by name, and a folder ends in `/`.\nIt answers a handle at once: `recv` on it answers the paths found since the last `recv`, waiting\nfor the first, and nil once the walk is over, or all of them with `all = true`. It stops with\n`close`, or once nothing holds its handle.\n\nEvery entry shows unless an option leaves it out, and what is left out takes what's under\nit: `depth` keeps that many levels, `exclude` drops entries by name, `skip_hidden` drops the\nnames that start with `.`, and `ignore` applies ignore files. `watch` takes the same options.\n\nWith `ignore`, the first file that matches a path decides, in this order: the `.ignore` files\nfrom the path's folder up to `/`, the `.gitignore` files up to the repository's root, the\nrepository's `.git/info/exclude`, and git's global ignore file. A line that starts with `!`\nkeeps the path. A folder that holds `.git` or `.jj` is a repository's root, and outside one a\n`.gitignore` doesn't count. It is ripgrep's order, so a `!` line in a `.ignore` above the\nrepository keeps a file its `.gitignore` leaves out. Under `skip_hidden` a hidden name stays out\neven when an ignore file keeps it.\n\nFails with `missing`, `is not a folder`, or the system's message. An entry it can't read is left\nout.\n\n```lua\nlocal found <close> = coroutine.yield({ 'walk', gauchito.cwd, ignore = true, exclude = { '.git' } })\nlocal paths = coroutine.yield({ 'recv', found, all = true })\n```\n",
+        "prose": "Lists the paths under `dir`, relative to it, siblings sorted by name, and a folder ends in `/`.\nIt answers a [port](../../reference/ports/) at once, and `recv` on it a list of the paths found\nsince the last one, or all of them with `all = true`.\n\nEvery entry shows unless an option leaves it out, and what is left out takes what's under\nit: `depth` keeps that many levels, `exclude` drops entries by name, `skip_hidden` drops the\nnames that start with `.`, and `ignore` applies ignore files. `watch` takes the same options.\n\nWith `ignore`, the first file that matches a path decides, in this order: the `.ignore` files\nfrom the path's folder up to `/`, the `.gitignore` files up to the repository's root, the\nrepository's `.git/info/exclude`, and git's global ignore file. A line that starts with `!`\nkeeps the path. A folder that holds `.git` or `.jj` is a repository's root, and outside one a\n`.gitignore` doesn't count. It is ripgrep's order, so a `!` line in a `.ignore` above the\nrepository keeps a file its `.gitignore` leaves out. Under `skip_hidden` a hidden name stays out\neven when an ignore file keeps it.\n\nFails with `missing`, `is not a folder`, or the system's message. An entry it can't read is left\nout.\n\n```lua\nlocal found <close> = coroutine.yield({ 'walk', gauchito.cwd, ignore = true, exclude = { '.git' } })\nlocal paths = coroutine.yield({ 'recv', found, all = true })\n```\n",
         "returns": [
           {
             "desc": "its `recv` answers a `string[]`",
@@ -4911,8 +4653,8 @@
                 "text": ""
               },
               {
-                "href": "../programs/#process",
-                "text": "Process"
+                "href": "../ports/#port",
+                "text": "Port"
               },
               {
                 "text": ""
@@ -4993,7 +4735,7 @@
             ]
           }
         ],
-        "prose": "Finds every line under `dir` that matches the regex `pattern`, in the regular files `walk` lists,\nsymlinks left out. It answers a handle, read as `walk`'s, and each hit is\n`{ path, line, column, text }`: the path relative to `dir`, the line and the byte of the first\nmatch in it from 0, and the line without its line break. It takes `walk`'s options, and `skip_binary` skips a file with a NUL byte, as rg does.\n\nFails as `walk` does, with `missing`, `is not a folder`, or the system's message, and with the\nregex's message when the pattern doesn't parse.\n\n```lua\nlocal found <close> = coroutine.yield({ 'grep', gauchito.cwd, 'TODO', ignore = true, skip_binary = true })\nlocal hits = coroutine.yield({ 'recv', found, all = true })\n```\n",
+        "prose": "Finds every line under `dir` that matches the regex `pattern`, in the regular files `walk` lists,\nsymlinks left out. It answers a port, as `walk` does, and each hit is\n`{ path, line, column, text }`: the path relative to `dir`, the line and the byte of the first\nmatch in it from 0, and the line without its line break. It takes `walk`'s options, and `skip_binary` skips a file with a NUL byte, as rg does.\n\nFails as `walk` does, with `missing`, `is not a folder`, or the system's message, and with the\nregex's message when the pattern doesn't parse.\n\n```lua\nlocal found <close> = coroutine.yield({ 'grep', gauchito.cwd, 'TODO', ignore = true, skip_binary = true })\nlocal hits = coroutine.yield({ 'recv', found, all = true })\n```\n",
         "returns": [
           {
             "desc": "its `recv` answers a `{ path: string, line: integer, column: integer, text: string }[]`",
@@ -5003,8 +4745,8 @@
                 "text": ""
               },
               {
-                "href": "../programs/#process",
-                "text": "Process"
+                "href": "../ports/#port",
+                "text": "Port"
               },
               {
                 "text": ""

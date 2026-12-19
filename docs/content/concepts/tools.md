@@ -33,7 +33,8 @@ Programs you start are killed when `gau` quits.
 ## Talking to a program
 
 `run` waits for the program to exit. A language server, a REPL or anything that answers while it
-keeps running is started with `spawn`, which answers its handle at once:
+keeps running is started with `spawn`, which answers a **port** at once, the end of a
+pipe you read and write:
 
 ```lua
 local cat = coroutine.yield({ 'spawn', 'cat', stderr = '/tmp/cat.log' })
@@ -44,7 +45,7 @@ coroutine.yield({ 'close', cat })
 
 `send` writes to its stdin, `recv` reads its stdout, `close` closes its stdin, and `kill` ends it at
 once. The
-[reference](../../reference/programs/#spawn-request) has each of them.
+[reference](../../reference/ports/) has each of them.
 
 `recv` alone answers what has arrived, waiting for the first bytes. `upto` and `n` say where to cut,
 and `all = true` waits until the output ends and answers the whole of it.
@@ -62,7 +63,7 @@ what it reads. A cancelled `recv` keeps what it already read for the next one, a
 `send` still writes all of its text, so the program never gets half a message. After `close`, a
 `send` answers `nil` and `'closed'`.
 
-A spawned program is also killed when `gau` quits, or once nothing holds its handle.
+A spawned program is also killed when `gau` quits, or once nothing holds its port.
 
 ## Sockets
 
@@ -184,7 +185,7 @@ local paths = coroutine.yield({ 'recv', found, all = true })
 -- { 'README.md', 'src/', 'src/main.rs', ... }
 ```
 
-`walk` answers a handle to what it finds, and `recv` with `all = true` waits for all of it: every
+`walk` answers a port with what it finds, and `recv` with `all = true` waits for all of it: every
 path under the folder, relative to it, sorted by name, with folders ending in `/`.
 Everything is listed unless an option leaves it out: `gau` applies no ignore file and hides nothing
 on its own. The [reference](../../reference/search/#walk-request) has the options.
@@ -203,7 +204,7 @@ end
 ```
 
 A reader that asks at once gets many short lists; one that sleeps between two gets fewer and
-longer ones. The walk stops with `close`, or once nothing holds its handle. `<close>` lets go of it
+longer ones. The walk stops with `close`, or once nothing holds it. `<close>` lets go of it
 when the block ends, also when the coroutine is [cancelled](@/concepts/background.md#cancelling),
 so a search that was replaced doesn't keep reading the disk.
 

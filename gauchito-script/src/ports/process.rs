@@ -3,10 +3,11 @@ use std::fs::OpenOptions;
 use std::process::Stdio;
 
 use mlua::prelude::*;
-use tokio::process::{Child, Command};
+use tokio::process::Child;
 
 use super::stream::Stream;
 use super::{LuaPort, Port};
+use crate::program::Program;
 use crate::requests::Request;
 use crate::{Answer, ScriptRuntime};
 
@@ -15,29 +16,10 @@ struct Process {
     stream: Stream,
 }
 
-pub(crate) fn environment(command: &mut Command, request: &Request) -> LuaResult<()> {
-    let env: Option<LuaTable> = request.field("env")?;
-    let Some(env) = env else { return Ok(()) };
-
-    for pair in env.pairs::<String, String>() {
-        let (name, value) = pair?;
-
-        command.env(name, value);
-    }
-
-    Ok(())
-}
-
 pub(crate) fn spawn(_rt: &ScriptRuntime, _co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {
-    let argv = request.rest()?;
-    let cwd: Option<String> = request.field("cwd")?;
+    let mut program = Program::of(request)?;
     let stderr: Option<String> = request.field("stderr")?;
-    let Some((program, args)) = argv.split_first() else {
-        return Err(LuaError::runtime("spawn: no program to run"));
-    };
-    let mut command = Command::new(program);
 
-    environment(&mut command, request)?;
     request.finish()?;
 
     let stderr = match stderr {
@@ -48,15 +30,11 @@ pub(crate) fn spawn(_rt: &ScriptRuntime, _co: LuaThread, request: &Request) -> L
         None => Stdio::null(),
     };
 
-    command.args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(stderr).kill_on_drop(true);
+    program.command.stdin(Stdio::piped()).stderr(stderr);
 
-    if let Some(cwd) = cwd {
-        command.current_dir(cwd);
-    }
-
-    let mut child = match command.spawn() {
+    let mut child = match program.start() {
         Ok(child) => child,
-        Err(e) => return Ok(Some(Answer::failed(format!("{program}: {e}")))),
+        Err(e) => return Ok(Some(Answer::failed(e))),
     };
 
     let stdin = child.stdin.take().expect("spawned with a piped stdin");

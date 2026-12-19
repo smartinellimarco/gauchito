@@ -7,6 +7,7 @@ mod host;
 mod mailbox;
 mod objects;
 mod ports;
+mod program;
 mod requests;
 mod scheduler;
 

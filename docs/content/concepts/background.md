@@ -132,7 +132,7 @@ returning.
 `coroutine.yield({ 'cancel', co })` stops a background coroutine: whatever it waits on is
 abandoned, a program it waits on with `run` is killed, and the coroutine is closed. A write it
 started still finishes, so no file is left half written, and so does a `send`, so no program gets
-half a message. A program started with `spawn` lives as long as its handle, whatever coroutine
+half a message. A program started with `spawn` lives as long as its port, whatever coroutine
 started it.
 
 Use this instead of Lua's `coroutine.close`: `gau` doesn't hear about that one, and the work it
