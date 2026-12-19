@@ -3,6 +3,7 @@ use std::path::PathBuf;
 
 mod entries;
 mod read;
+mod refused;
 mod save;
 mod stamp;
 mod walk;

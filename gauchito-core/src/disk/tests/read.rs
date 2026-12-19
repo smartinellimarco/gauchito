@@ -11,12 +11,16 @@ fn a_missing_file_resolves_through_its_directory() {
 }
 
 #[test]
-fn a_dangling_symlink_resolves_to_itself() {
+fn a_dangling_symlink_resolves_to_the_file_it_names() {
     let dir = dir("dangling-resolve");
-    let link = dir.join("link.txt");
+    let near = dir.join("near.txt");
+    let far = dir.join("far.txt");
 
-    std::os::unix::fs::symlink(dir.join("target.txt"), &link).unwrap();
-    assert_eq!(resolve(&link).unwrap(), fs::canonicalize(&dir).unwrap().join("link.txt"));
+    fs::create_dir(dir.join("sub")).unwrap();
+    std::os::unix::fs::symlink("sub/target.txt", &near).unwrap();
+    std::os::unix::fs::symlink(&near, &far).unwrap();
+
+    assert_eq!(resolve(&far).unwrap(), fs::canonicalize(&dir).unwrap().join("sub/target.txt"));
 }
 
 #[test]
@@ -51,6 +55,17 @@ fn read_tells_a_missing_file_and_a_directory_apart() {
     let folder = read(&dir).unwrap_err();
 
     assert_eq!(folder.to_string(), "is not a file");
+}
+
+#[test]
+fn a_path_under_a_file_is_missing() {
+    let dir = dir("under-a-file");
+    let file = dir.join("a.txt");
+
+    fs::write(&file, "x").unwrap();
+
+    assert_eq!(read(&file.join("b.txt")).unwrap_err().to_string(), "missing");
+    assert_eq!(stamp(&file.join("b.txt")).unwrap(), None);
 }
 
 #[test]

@@ -1,10 +1,9 @@
-use std::fs;
-use std::io;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use anyhow::bail;
 use ignore::{DirEntry, WalkBuilder};
+
+use super::folder;
 
 #[derive(Default)]
 pub struct Filter {
@@ -25,15 +24,6 @@ pub(super) fn entries(dir: &Path, filter: Filter) -> impl Iterator<Item = DirEnt
         .sort_by_file_name(Ord::cmp)
         .build()
         .flatten()
-}
-
-pub(super) fn folder(dir: &Path) -> anyhow::Result<()> {
-    match fs::metadata(dir) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => bail!("missing"),
-        Err(e) => Err(e.into()),
-        Ok(meta) if !meta.is_dir() => bail!("is not a folder"),
-        Ok(_) => Ok(()),
-    }
 }
 
 pub fn walk(dir: &Path, filter: Filter) -> anyhow::Result<Vec<String>> {

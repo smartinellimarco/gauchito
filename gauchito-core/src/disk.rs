@@ -18,6 +18,50 @@ pub use walk::{Filter, walk, walk_each};
 pub use watch::{Change, TreeWatcher, Watcher};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refused {
+    Missing,
+    NotAFile,
+    NotAFolder,
+    Changed,
+    ReadOnly,
+    NoFolder,
+    Exists,
+    InsideItself,
+}
+
+impl fmt::Display for Refused {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        let words = match self {
+            Refused::Missing => "missing",
+            Refused::NotAFile => "is not a file",
+            Refused::NotAFolder => "is not a folder",
+            Refused::Changed => "changed on disk",
+            Refused::ReadOnly => "read only",
+            Refused::NoFolder => "no folder",
+            Refused::Exists => "exists",
+            Refused::InsideItself => "inside itself",
+        };
+
+        f.write_str(words)
+    }
+}
+
+impl std::error::Error for Refused {}
+
+// What is at a path, as stat(2) and lstat(2) answer it: a name that isn't there and a part of the
+// path that is a file both mean nothing
+// (https://man7.org/linux/man-pages/man7/path_resolution.7.html).
+fn look(path: &Path, follow: bool) -> io::Result<Option<fs::Metadata>> {
+    let found = if follow { fs::metadata(path) } else { fs::symlink_metadata(path) };
+
+    match found {
+        Ok(meta) => Ok(Some(meta)),
+        Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Stamp {
     modified: SystemTime,
     len: u64,
@@ -63,17 +107,22 @@ fn span(nanos: &str) -> Result<Duration, NotAStamp> {
 }
 
 pub fn stamp(path: &Path) -> anyhow::Result<Option<Stamp>> {
-    match fs::metadata(path) {
-        Ok(meta) => Ok(Some(Stamp::of(&meta)?)),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e.into()),
+    match look(path, true)? {
+        Some(meta) => Ok(Some(Stamp::of(&meta)?)),
+        None => Ok(None),
     }
 }
 
+// A link is followed to the end, as the kernel follows it to create the file it names, so a link
+// that leads nowhere names one more missing file
+// (https://man7.org/linux/man-pages/man7/path_resolution.7.html).
 pub fn resolve(path: &Path) -> anyhow::Result<PathBuf> {
     match fs::canonicalize(path) {
         Ok(real) => Ok(real),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => locate(path),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => match fs::read_link(path) {
+            Ok(target) => resolve(&path.with_file_name(target)),
+            Err(_) => locate(path),
+        },
         Err(e) => Err(e.into()),
     }
 }
@@ -91,11 +140,10 @@ fn locate(path: &Path) -> anyhow::Result<PathBuf> {
 }
 
 pub fn read(path: &Path) -> anyhow::Result<(Vec<u8>, Stamp)> {
-    let meta = match fs::metadata(path) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => bail!("missing"),
-        Err(e) => return Err(e.into()),
-        Ok(meta) if !meta.is_file() => bail!("is not a file"),
-        Ok(meta) => meta,
+    let meta = match look(path, true)? {
+        None => bail!(Refused::Missing),
+        Some(meta) if !meta.is_file() => bail!(Refused::NotAFile),
+        Some(meta) => meta,
     };
     let stamp = Stamp::of(&meta)?;
 
@@ -124,12 +172,12 @@ pub fn save(path: &Path, chunks: &[&[u8]], expected: Expected, parents: bool) ->
     has_folder(path, parents)?;
 
     if !expected.admits(stamp(path)?) {
-        bail!("changed on disk");
+        bail!(Refused::Changed);
     }
 
     let file = match fs::File::create(path) {
         Ok(file) => file,
-        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => bail!("read only"),
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => bail!(Refused::ReadOnly),
         Err(e) => return Err(e.into()),
     };
     let mut file = io::BufWriter::new(file);
@@ -152,7 +200,7 @@ pub fn create_folder(path: &Path, parents: bool) -> anyhow::Result<()> {
 
     match fs::create_dir(path) {
         Ok(()) => Ok(()),
-        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => bail!("exists"),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => bail!(Refused::Exists),
         Err(e) => Err(e.into()),
     }
 }
@@ -164,8 +212,8 @@ pub fn rename(from: &Path, to: &Path, parents: bool) -> anyhow::Result<()> {
 
     match renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE) {
         Ok(()) => Ok(()),
-        Err(Errno::EXIST) => bail!("exists"),
-        Err(Errno::NOENT) => bail!("missing"),
+        Err(Errno::EXIST) => bail!(Refused::Exists),
+        Err(Errno::NOENT) => bail!(Refused::Missing),
         Err(e) => Err(io::Error::from(e).into()),
     }
 }
@@ -227,27 +275,32 @@ fn has_folder(path: &Path, parents: bool) -> anyhow::Result<()> {
         fs::create_dir_all(folder)?;
     }
 
-    if !folder.is_dir() {
-        bail!("no folder");
+    match look(folder, true)? {
+        Some(meta) if meta.is_dir() => Ok(()),
+        _ => bail!(Refused::NoFolder),
     }
+}
 
-    Ok(())
+fn folder(path: &Path) -> anyhow::Result<()> {
+    match look(path, true)? {
+        None => bail!(Refused::Missing),
+        Some(meta) if !meta.is_dir() => bail!(Refused::NotAFolder),
+        Some(_) => Ok(()),
+    }
 }
 
 fn present(path: &Path) -> anyhow::Result<fs::Metadata> {
-    match fs::symlink_metadata(path) {
-        Ok(meta) => Ok(meta),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => bail!("missing"),
-        Err(e) => Err(e.into()),
+    match look(path, false)? {
+        Some(meta) => Ok(meta),
+        None => bail!(Refused::Missing),
     }
 }
 
 fn absent(path: &Path) -> anyhow::Result<()> {
-    if fs::symlink_metadata(path).is_ok() {
-        bail!("exists");
+    match look(path, false)? {
+        Some(_) => bail!(Refused::Exists),
+        None => Ok(()),
     }
-
-    Ok(())
 }
 
 fn outside(from: &Path, to: &Path) -> anyhow::Result<()> {
@@ -255,7 +308,7 @@ fn outside(from: &Path, to: &Path) -> anyhow::Result<()> {
     let to = locate(to)?;
 
     if to != from && to.starts_with(&from) {
-        bail!("inside itself");
+        bail!(Refused::InsideItself);
     }
 
     Ok(())

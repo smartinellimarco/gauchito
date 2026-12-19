@@ -26,14 +26,6 @@ pub(crate) fn watch(request: &LuaTable) -> LuaResult<Option<Answer>> {
         Err(e) => return Ok(Some(Answer::failed(e.to_string()))),
     };
 
-    if !real.exists() {
-        return Ok(Some(Answer::failed("missing")));
-    }
-
-    if !real.is_dir() {
-        return Ok(Some(Answer::failed("is not a folder")));
-    }
-
     let (sender, changes) = tokio::sync::mpsc::unbounded_channel();
     let watcher = TreeWatcher::new(&real, exclude, move |path, change| {
         let _ = sender.send((path, change));

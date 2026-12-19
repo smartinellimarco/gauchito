@@ -6,7 +6,8 @@ use grep_regex::RegexMatcher;
 use grep_searcher::sinks::Lossy;
 use grep_searcher::{BinaryDetection, SearcherBuilder};
 
-use super::walk::{Filter, entries, folder};
+use super::folder;
+use super::walk::{Filter, entries};
 
 pub struct Hit {
     pub path: String,

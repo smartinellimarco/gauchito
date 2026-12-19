@@ -1095,6 +1095,9 @@ function gauchito.stamp(text) end
 --- A write of your own changes the stamp too, and its answer reaches you first. One request is one
 --- answer: to keep watching, ask again with `since` set to the last answer.
 ---
+--- Through a symlink it watches the file the link names, even one that isn't there yet, and answers
+--- once it appears.
+---
 --- Fails with the system's message when the path can't be resolved or its folder can't be watched,
 --- as when the folder doesn't exist.
 ---

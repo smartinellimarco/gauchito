@@ -1,3 +1,4 @@
+use std::io;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::Path;
 
@@ -168,6 +169,20 @@ fn a_missing_directory_refuses_the_save_unless_parents_makes_it() {
 
     save(&path, &[b"hola"], Expected::Nothing, true).unwrap();
     assert_eq!(fs::read_to_string(&path).unwrap(), "hola");
+}
+
+#[test]
+fn a_folder_that_cannot_be_looked_at_answers_the_systems_message() {
+    let dir = dir("shut");
+    let shut = dir.join("shut");
+
+    fs::create_dir_all(shut.join("sub")).unwrap();
+    fs::set_permissions(&shut, fs::Permissions::from_mode(0o000)).unwrap();
+
+    let result = save(&shut.join("sub/new.txt"), &[b"hola"], Expected::Nothing, false);
+
+    fs::set_permissions(&shut, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(result.unwrap_err().downcast::<io::Error>().unwrap().kind(), io::ErrorKind::PermissionDenied);
 }
 
 #[test]

@@ -9,6 +9,8 @@ use mlua::prelude::*;
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::{Mutex, Notify};
 
+use gauchito_core::disk::Refused;
+
 use super::stream::Stream;
 use super::{LuaPort, Port};
 use crate::ScriptRuntime;
@@ -96,8 +98,8 @@ pub(crate) fn listen(request: &LuaTable) -> LuaResult<Option<Answer>> {
 
     let listening = match bind(&path) {
         Ok(listening) => listening,
-        Err(ErrorKind::AddrInUse) => return Ok(Some(Answer::failed("exists"))),
-        Err(ErrorKind::NotFound) => return Ok(Some(Answer::failed("no folder"))),
+        Err(ErrorKind::AddrInUse) => return Ok(Some(Answer::failed(Refused::Exists.to_string()))),
+        Err(ErrorKind::NotFound) => return Ok(Some(Answer::failed(Refused::NoFolder.to_string()))),
         Err(ErrorKind::InvalidInput) => return Ok(Some(Answer::failed("too long"))),
         Err(kind) => return Ok(Some(Answer::failed(kind.to_string()))),
     };
@@ -112,7 +114,7 @@ pub(crate) fn connect(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> 
     rt.host.wait(co, async move {
         match UnixStream::connect(&path).await {
             Ok(socket) => Answer::of(move |lua| connection(socket).into_lua_multi(lua)),
-            Err(e) if e.kind() == ErrorKind::NotFound => Answer::failed("missing"),
+            Err(e) if e.kind() == ErrorKind::NotFound => Answer::failed(Refused::Missing.to_string()),
             Err(e) if e.kind() == ErrorKind::ConnectionRefused => Answer::failed("nobody listens"),
             Err(e) => Answer::failed(e.to_string()),
         }

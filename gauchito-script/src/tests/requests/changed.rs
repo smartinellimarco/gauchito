@@ -78,6 +78,38 @@ fn changed_answers_once_a_folder_gains_an_entry() {
 }
 
 #[test]
+fn changed_through_a_dangling_link_answers_once_the_file_it_names_appears() {
+    run(async {
+        let dir = scratch_dir("dangling");
+        let here = dir.join("here");
+        let there = dir.join("there");
+        std::fs::create_dir(&here).unwrap();
+        std::fs::create_dir(&there).unwrap();
+        std::os::unix::fs::symlink(there.join("target.txt"), here.join("link.txt")).unwrap();
+        let (rt, keys) = runtime(vec![here.join("link.txt").display().to_string()]);
+        boot(
+            &rt,
+            r#"
+                return function()
+                    coroutine.yield({ 'input' })
+                    local now = coroutine.yield({ 'changed', gauchito.argv[1], since = false })
+                    seen = now and 'appeared' or 'gone'
+                end
+                "#,
+        )
+        .unwrap();
+        keys.send(key('x')).unwrap();
+        settle(&rt).await;
+        assert!(!rt.done());
+
+        std::fs::write(there.join("target.txt"), "here\n").unwrap();
+        until_done(&rt).await;
+        assert_eq!(rt.error(), None);
+        assert_eq!(eval::<String>(&rt, "return seen"), "appeared");
+    })
+}
+
+#[test]
 fn changed_answers_right_away_for_a_file_already_changed() {
     run(async {
         let dir = scratch_dir("changed-before");

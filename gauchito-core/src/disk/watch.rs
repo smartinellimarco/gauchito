@@ -3,6 +3,8 @@ use std::path::{Path, PathBuf};
 
 use notify::Watcher as _;
 
+use super::folder;
+
 // Folders watched for as long as anyone asks for them: the first ask starts watching, the last
 // letting go ends it. `on_change` runs on notify's own thread and says nothing of what changed:
 // whoever listens looks again.
@@ -66,6 +68,8 @@ impl TreeWatcher {
         exclude: Vec<String>,
         on_change: impl Fn(PathBuf, Change) + Send + 'static,
     ) -> anyhow::Result<TreeWatcher> {
+        folder(dir)?;
+
         let mut inner = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
             let Ok(event) = event else {
                 return;
