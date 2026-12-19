@@ -3,7 +3,7 @@ use mlua::prelude::*;
 use super::Port;
 use crate::ScriptRuntime;
 use crate::mailbox::Mailbox;
-use crate::requests::Answer;
+use crate::requests::{Answer, Request};
 
 #[derive(Default)]
 pub(crate) struct Channel(Mailbox<Answer>);
@@ -15,8 +15,8 @@ impl Channel {
 }
 
 impl Port for Channel {
-    fn send(&self, _rt: &ScriptRuntime, _co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
-        let value: LuaValue = request.get(3)?;
+    fn send(&self, _rt: &ScriptRuntime, _co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {
+        let value: LuaValue = request.at(3)?;
 
         if value.is_nil() {
             return Err(LuaError::runtime("send: nothing to send"));
@@ -33,7 +33,9 @@ impl Port for Channel {
         Some(self)
     }
 
-    fn recv(&self, rt: &ScriptRuntime, co: LuaThread, _request: &LuaTable) -> LuaResult<Option<Answer>> {
+    fn recv(&self, rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {
+        request.finish()?;
+
         if let Some(value) = self.0.take(|_| true) {
             return Ok(Some(value));
         }

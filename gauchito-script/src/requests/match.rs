@@ -1,14 +1,16 @@
 use gauchito_core::fuzzy;
 use mlua::prelude::*;
 
-use super::Answer;
+use super::{Answer, Request};
 use crate::ScriptRuntime;
 use crate::objects::LuaMatcher;
 
-pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
-    let matcher: LuaUserDataRef<LuaMatcher> = request.get(2)?;
-    let query: String = request.get(3)?;
-    let n: usize = request.get(4)?;
+pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {
+    let matcher: LuaUserDataRef<LuaMatcher> = request.at(2)?;
+    let query: String = request.at(3)?;
+    let n: usize = request.at(4)?;
+
+    request.finish()?;
 
     let items = matcher.items.borrow().clone();
     let paths = matcher.paths;

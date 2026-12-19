@@ -3,17 +3,18 @@ use std::path::{Path, PathBuf};
 use gauchito_core::disk::{self, Expected};
 use mlua::prelude::*;
 
-use super::Answer;
 use super::stamp::{self, stamp_of};
+use super::{Answer, Request};
 use crate::ScriptRuntime;
 use crate::objects::Text;
 
-pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
-    let path: String = request.get(2)?;
-    let text = Text::read(request.get(3)?, "write")?;
+pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {
+    let path: String = request.at(2)?;
+    let text = Text::read(request.at(3)?, "write")?;
     let expected = expected_of(request)?;
-    let parents: Option<bool> = request.get("parents")?;
-    let parents = parents == Some(true);
+    let parents = request.flag("parents")?;
+
+    request.finish()?;
 
     let real = PathBuf::from(&path);
 
@@ -27,11 +28,11 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
     Ok(None)
 }
 
-fn expected_of(request: &LuaTable) -> LuaResult<Expected> {
-    let force: Option<bool> = request.get("force")?;
-    let expected: LuaValue = request.get("expected")?;
+fn expected_of(request: &Request) -> LuaResult<Expected> {
+    let force = request.flag("force")?;
+    let expected: LuaValue = request.field("expected")?;
 
-    if force == Some(true) {
+    if force {
         return Ok(Expected::Anything);
     }
 

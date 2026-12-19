@@ -14,7 +14,7 @@ use gauchito_core::disk::Refused;
 use super::stream::Stream;
 use super::{LuaPort, Port};
 use crate::ScriptRuntime;
-use crate::requests::Answer;
+use crate::requests::{Answer, Request};
 
 struct Listening {
     listener: Arc<Mutex<UnixListener>>,
@@ -92,8 +92,11 @@ fn bind(path: &Path) -> Result<Listening, ErrorKind> {
     }
 }
 
-pub(crate) fn listen(request: &LuaTable) -> LuaResult<Option<Answer>> {
-    let path: String = request.get(2)?;
+pub(crate) fn listen(_rt: &ScriptRuntime, _co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {
+    let path: String = request.at(2)?;
+
+    request.finish()?;
+
     let path = PathBuf::from(path);
 
     let listening = match bind(&path) {
@@ -108,8 +111,10 @@ pub(crate) fn listen(request: &LuaTable) -> LuaResult<Option<Answer>> {
     Ok(Some(Answer::value(LuaPort::new(listener))))
 }
 
-pub(crate) fn connect(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
-    let path: String = request.get(2)?;
+pub(crate) fn connect(rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {
+    let path: String = request.at(2)?;
+
+    request.finish()?;
 
     rt.host.scheduler.wait(co, async move {
         match UnixStream::connect(&path).await {
@@ -142,7 +147,9 @@ impl Drop for Listener {
 }
 
 impl Port for Listener {
-    fn recv(&self, rt: &ScriptRuntime, co: LuaThread, _request: &LuaTable) -> LuaResult<Option<Answer>> {
+    fn recv(&self, rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {
+        request.finish()?;
+
         let listener = match self.listening.borrow().as_ref() {
             Some(listening) => listening.listener.clone(),
             None => return Ok(Some(Answer::nothing())),
@@ -173,11 +180,11 @@ impl Port for Listener {
 }
 
 impl Port for Connection {
-    fn send(&self, rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
+    fn send(&self, rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {
         self.0.send(rt, co, request)
     }
 
-    fn recv(&self, rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
+    fn recv(&self, rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {
         self.0.recv(rt, co, request)
     }
 

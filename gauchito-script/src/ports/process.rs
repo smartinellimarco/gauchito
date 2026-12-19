@@ -8,15 +8,15 @@ use tokio::process::{Child, Command};
 use super::stream::Stream;
 use super::{LuaPort, Port};
 use crate::ScriptRuntime;
-use crate::requests::Answer;
+use crate::requests::{Answer, Request};
 
 struct Process {
     child: RefCell<Child>,
     stream: Stream,
 }
 
-pub(crate) fn environment(command: &mut Command, request: &LuaTable) -> LuaResult<()> {
-    let env: Option<LuaTable> = request.get("env")?;
+pub(crate) fn environment(command: &mut Command, request: &Request) -> LuaResult<()> {
+    let env: Option<LuaTable> = request.field("env")?;
     let Some(env) = env else { return Ok(()) };
 
     for pair in env.pairs::<String, String>() {
@@ -28,13 +28,17 @@ pub(crate) fn environment(command: &mut Command, request: &LuaTable) -> LuaResul
     Ok(())
 }
 
-pub(crate) fn spawn(request: &LuaTable) -> LuaResult<Option<Answer>> {
-    let argv: Vec<String> = request.sequence_values().skip(1).collect::<LuaResult<_>>()?;
-    let cwd: Option<String> = request.get("cwd")?;
-    let stderr: Option<String> = request.get("stderr")?;
+pub(crate) fn spawn(_rt: &ScriptRuntime, _co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {
+    let argv = request.rest()?;
+    let cwd: Option<String> = request.field("cwd")?;
+    let stderr: Option<String> = request.field("stderr")?;
     let Some((program, args)) = argv.split_first() else {
         return Err(LuaError::runtime("spawn: no program to run"));
     };
+    let mut command = Command::new(program);
+
+    environment(&mut command, request)?;
+    request.finish()?;
 
     let stderr = match stderr {
         Some(path) => match OpenOptions::new().create(true).append(true).open(&path) {
@@ -44,15 +48,11 @@ pub(crate) fn spawn(request: &LuaTable) -> LuaResult<Option<Answer>> {
         None => Stdio::null(),
     };
 
-    let mut command = Command::new(program);
-
     command.args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(stderr).kill_on_drop(true);
 
     if let Some(cwd) = cwd {
         command.current_dir(cwd);
     }
-
-    environment(&mut command, request)?;
 
     let mut child = match command.spawn() {
         Ok(child) => child,
@@ -67,11 +67,11 @@ pub(crate) fn spawn(request: &LuaTable) -> LuaResult<Option<Answer>> {
 }
 
 impl Port for Process {
-    fn send(&self, rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
+    fn send(&self, rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {
         self.stream.send(rt, co, request)
     }
 
-    fn recv(&self, rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
+    fn recv(&self, rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {
         self.stream.recv(rt, co, request)
     }
 

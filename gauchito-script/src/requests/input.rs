@@ -4,12 +4,14 @@ use mlua::prelude::*;
 
 use gauchito_ui::{Input, KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, MouseEventKind};
 
-use super::Answer;
+use super::{Answer, Request};
 use crate::{Event, ScriptRuntime};
 
-pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
-    let only: Option<String> = request.get("only")?;
-    let timeout: Option<u64> = request.get("timeout")?;
+pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {
+    let only: Option<String> = request.field("only")?;
+    let timeout: Option<u64> = request.field("timeout")?;
+
+    request.finish()?;
 
     if rt.host.inbox.has_reader() {
         return Err(LuaError::runtime("input: another coroutine is reading"));

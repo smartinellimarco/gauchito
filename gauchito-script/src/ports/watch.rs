@@ -10,16 +10,19 @@ use gauchito_core::disk::{Change, TreeWatcher};
 
 use super::{LuaPort, Port};
 use crate::ScriptRuntime;
-use crate::requests::{Answer, filter_of};
+use crate::requests::{Answer, Request, filter_of};
 
 struct Watch {
     watcher: RefCell<Option<TreeWatcher>>,
     changes: Arc<Mutex<UnboundedReceiver<(String, Change)>>>,
 }
 
-pub(crate) fn watch(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
-    let dir: String = request.get(2)?;
+pub(crate) fn watch(rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {
+    let dir: String = request.at(2)?;
     let filter = filter_of(request)?;
+
+    request.finish()?;
+
     let (sender, changes) = tokio::sync::mpsc::unbounded_channel();
 
     rt.host.work(
@@ -59,7 +62,9 @@ fn changes_table(lua: &Lua, batch: Vec<(String, Change)>) -> LuaResult<LuaTable>
 }
 
 impl Port for Watch {
-    fn recv(&self, rt: &ScriptRuntime, co: LuaThread, _request: &LuaTable) -> LuaResult<Option<Answer>> {
+    fn recv(&self, rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {
+        request.finish()?;
+
         let Ok(mut changes) = self.changes.clone().try_lock_owned() else {
             return Err(LuaError::runtime("recv: another coroutine is reading"));
         };

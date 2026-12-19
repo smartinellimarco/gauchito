@@ -6,7 +6,7 @@ use tokio::sync::Mutex;
 
 use crate::ScriptRuntime;
 use crate::objects::Text;
-use crate::requests::Answer;
+use crate::requests::{Answer, Request};
 
 pub(crate) type Source = Box<dyn AsyncRead + Send + Unpin>;
 pub(crate) type Sink = Box<dyn AsyncWrite + Send + Unpin>;
@@ -61,8 +61,8 @@ impl Stream {
         }
     }
 
-    pub(crate) fn send(&self, rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
-        let text = Text::read(request.get(3)?, "send")?;
+    pub(crate) fn send(&self, rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {
+        let text = Text::read(request.at(3)?, "send")?;
         let sink = self.sink.clone();
 
         rt.host.scheduler.finish(co, async move {
@@ -82,9 +82,9 @@ impl Stream {
         Ok(None)
     }
 
-    pub(crate) fn recv(&self, rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
-        let delimiter: Option<LuaString> = request.get("upto")?;
-        let n: Option<usize> = request.get("n")?;
+    pub(crate) fn recv(&self, rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {
+        let delimiter: Option<LuaString> = request.field("upto")?;
+        let n: Option<usize> = request.field("n")?;
 
         let until = match (delimiter, n) {
             (Some(delimiter), None) if !delimiter.as_bytes().is_empty() => {
@@ -93,6 +93,8 @@ impl Stream {
             (None, Some(n)) => Until::Bytes(n),
             _ => return Err(LuaError::runtime("recv: either a non empty upto or n")),
         };
+
+        request.finish()?;
 
         let Ok(mut reading) = self.reading.clone().try_lock_owned() else {
             return Err(LuaError::runtime("recv: another coroutine is reading"));

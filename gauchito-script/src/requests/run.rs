@@ -3,17 +3,17 @@ use std::process::{Output, Stdio};
 use mlua::prelude::*;
 use tokio::io::AsyncWriteExt;
 
-use super::Answer;
+use super::{Answer, Request};
 use crate::ScriptRuntime;
 use crate::objects::Text;
 
-pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
-    let argv: Vec<String> = request.sequence_values().skip(1).collect::<LuaResult<_>>()?;
-    let input = match request.get::<LuaValue>("input")? {
+pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {
+    let argv = request.rest()?;
+    let input = match request.field::<LuaValue>("input")? {
         LuaNil => None,
         value => Some(Text::read(value, "run: input")?),
     };
-    let cwd: Option<String> = request.get("cwd")?;
+    let cwd: Option<String> = request.field("cwd")?;
     let Some((program, args)) = argv.split_first() else {
         return Err(LuaError::runtime("run: no program to run"));
     };
@@ -30,6 +30,7 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
     }
 
     crate::ports::environment(&mut command, request)?;
+    request.finish()?;
 
     let mut child = match command.spawn() {
         Ok(child) => child,

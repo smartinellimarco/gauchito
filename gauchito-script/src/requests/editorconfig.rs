@@ -1,9 +1,11 @@
-use super::Answer;
+use super::{Answer, Request};
 use crate::ScriptRuntime;
 use mlua::prelude::*;
 
-pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
-    let path: String = request.get(2)?;
+pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {
+    let path: String = request.at(2)?;
+
+    request.finish()?;
 
     rt.host.work(
         co,

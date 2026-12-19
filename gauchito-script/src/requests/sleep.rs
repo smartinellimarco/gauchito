@@ -2,11 +2,13 @@ use std::time::Duration;
 
 use mlua::prelude::*;
 
-use super::Answer;
+use super::{Answer, Request};
 use crate::ScriptRuntime;
 
-pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
-    let ms: u64 = request.get(2)?;
+pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {
+    let ms: u64 = request.at(2)?;
+
+    request.finish()?;
 
     rt.host.scheduler.wait(co, async move {
         tokio::time::sleep(Duration::from_millis(ms)).await;

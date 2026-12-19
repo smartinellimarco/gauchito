@@ -1,15 +1,17 @@
 use gauchito_core::search;
 use mlua::prelude::*;
 
-use super::Answer;
+use super::{Answer, Request};
 use crate::ScriptRuntime;
 use crate::objects::LuaBuffer;
 
-pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
-    let buf: LuaUserDataRef<LuaBuffer> = request.get(2)?;
-    let pattern: String = request.get(3)?;
-    let from: Option<usize> = request.get(4)?;
-    let to: Option<usize> = request.get(5)?;
+pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {
+    let buf: LuaUserDataRef<LuaBuffer> = request.at(2)?;
+    let pattern: String = request.at(3)?;
+    let from: Option<usize> = request.at(4)?;
+    let to: Option<usize> = request.at(5)?;
+
+    request.finish()?;
 
     let (rope, from, to) = {
         let buf = buf.0.borrow();

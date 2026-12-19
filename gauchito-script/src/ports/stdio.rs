@@ -9,7 +9,7 @@ use tokio::io::AsyncWrite;
 use super::Port;
 use super::stream::Stream;
 use crate::ScriptRuntime;
-use crate::requests::Answer;
+use crate::requests::{Answer, Request};
 
 pub(crate) struct Stdio(Stream);
 
@@ -44,7 +44,7 @@ impl AsyncWrite for Stdout {
 }
 
 impl Port for Stdio {
-    fn send(&self, rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
+    fn send(&self, rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {
         if rt.host.screen.borrow().as_ref().is_some_and(|screen| screen.taken()) {
             return Err(LuaError::runtime("send: the screen has the terminal"));
         }
@@ -52,7 +52,7 @@ impl Port for Stdio {
         self.0.send(rt, co, request)
     }
 
-    fn recv(&self, rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
+    fn recv(&self, rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {
         if std::io::stdin().is_terminal() {
             return Err(LuaError::runtime("recv: stdin is the terminal"));
         }

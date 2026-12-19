@@ -6,15 +6,16 @@ use ropey::Rope;
 use gauchito_core::disk::{self, Stamp};
 use gauchito_core::{Buffer, text_from_utf8};
 
-use super::Answer;
 use super::stamp::LuaStamp;
+use super::{Answer, Request};
 use crate::ScriptRuntime;
 use crate::objects::LuaBuffer;
 
-pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
-    let path: String = request.get(2)?;
-    let buffer: Option<bool> = request.get("buffer")?;
-    let buffer = buffer == Some(true);
+pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {
+    let path: String = request.at(2)?;
+    let buffer = request.flag("buffer")?;
+
+    request.finish()?;
 
     if buffer {
         rt.host.work(

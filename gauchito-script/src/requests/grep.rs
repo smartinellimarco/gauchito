@@ -2,19 +2,21 @@ use gauchito_core::disk;
 use mlua::prelude::*;
 use std::path::Path;
 
-use super::Answer;
 use super::walk::filter_of;
+use super::{Answer, Request};
 use crate::ScriptRuntime;
 use crate::ports::LuaPort;
 
-pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
-    let dir: String = request.get(2)?;
-    let pattern: String = request.get(3)?;
+pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {
+    let dir: String = request.at(2)?;
+    let pattern: String = request.at(3)?;
     let filter = filter_of(request)?;
-    let skip_binary: Option<bool> = request.get("skip_binary")?;
-    let skip_binary = skip_binary == Some(true);
+    let skip_binary = request.flag("skip_binary")?;
+    let into = LuaPort::into(request, "grep")?;
 
-    let Some(into) = LuaPort::into(request, "grep")? else {
+    request.finish()?;
+
+    let Some(into) = into else {
         rt.host.work(
             co,
             move |stop| {

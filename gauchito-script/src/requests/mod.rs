@@ -7,6 +7,7 @@ mod input;
 mod r#match;
 mod post;
 mod read;
+mod request;
 mod run;
 mod search;
 mod sleep;
@@ -16,13 +17,13 @@ mod suspend;
 mod walk;
 mod write;
 
+pub(crate) use request::Request;
 pub(crate) use walk::filter_of;
 
 use mlua::prelude::*;
 
 use crate::ScriptRuntime;
-use crate::objects::known;
-use crate::ports::{self, LuaPort};
+use crate::ports;
 
 pub(crate) use stamp::parse as parse_stamp;
 
@@ -72,65 +73,49 @@ impl ScriptRuntime {
             return Ok(Some(Answer::nothing()));
         }
 
-        let LuaValue::Table(request) = request else {
+        let LuaValue::Table(table) = request else {
             return Err(LuaError::runtime(format!("unknown request: {}", request.to_string()?)));
         };
-        let name: Option<String> = request.get(1)?;
-        let Some(name) = name else {
-            return Err(LuaError::runtime("unknown request: a table without a name"));
+        let request = Request::new(table)?;
+        let Some((_, handler)) = REQUESTS.iter().find(|(name, _)| *name == request.name()) else {
+            return Err(LuaError::runtime(format!("unknown request: {}", request.name())));
         };
 
-        known(&request, &name, options(&name))?;
-
-        match name.as_str() {
-            "input" => input::ask(self, co, &request),
-            "post" => post::ask(self, &request),
-            "cancel" => cancel::ask(self, co, &request),
-            "suspend" => suspend::ask(self),
-            "sleep" => sleep::ask(self, co, &request),
-            "read" => read::ask(self, co, &request),
-            "write" => write::ask(self, co, &request),
-            "stat" => stat::ask(self, co, &request),
-            "mkdir" => entries::mkdir(self, co, &request),
-            "rename" => entries::rename(self, co, &request),
-            "copy" => entries::copy(self, co, &request),
-            "remove" => entries::remove(self, co, &request),
-            "editorconfig" => editorconfig::ask(self, co, &request),
-            "changed" => changed::ask(self, co, &request),
-            "run" => run::ask(self, co, &request),
-            "spawn" => ports::spawn(&request),
-            "send" => LuaPort::of(&request)?.send(self, co, &request),
-            "recv" => LuaPort::of(&request)?.recv(self, co, &request),
-            "close" => LuaPort::of(&request)?.close(self, co),
-            "kill" => LuaPort::of(&request)?.kill(),
-            "watch" => ports::watch(self, co, &request),
-            "listen" => ports::listen(&request),
-            "connect" => ports::connect(self, co, &request),
-            "walk" => walk::ask(self, co, &request),
-            "search" => search::ask(self, co, &request),
-            "match" => r#match::ask(self, co, &request),
-            "grep" => grep::ask(self, co, &request),
-            _ => Err(LuaError::runtime(format!("unknown request: {name}"))),
-        }
+        handler(self, co, &request)
     }
 }
 
-fn options(name: &str) -> &'static [&'static str] {
-    match name {
-        "input" => &["only", "timeout"],
-        "read" => &["buffer"],
-        "write" => &["expected", "force", "parents"],
-        "mkdir" | "rename" | "copy" => &["parents"],
-        "changed" => &["since"],
-        "run" => &["input", "cwd", "env"],
-        "spawn" => &["cwd", "env", "stderr"],
-        "recv" => &["upto", "n"],
-        "watch" => &["depth", "ignore", "skip_hidden", "exclude"],
-        "walk" => &["depth", "ignore", "skip_hidden", "exclude", "into"],
-        "grep" => &["depth", "ignore", "skip_hidden", "exclude", "skip_binary", "into"],
-        _ => &[],
-    }
-}
+type Handler = fn(&ScriptRuntime, LuaThread, &Request) -> LuaResult<Option<Answer>>;
+
+pub(crate) const REQUESTS: &[(&str, Handler)] = &[
+    ("input", input::ask),
+    ("post", post::ask),
+    ("cancel", cancel::ask),
+    ("suspend", suspend::ask),
+    ("sleep", sleep::ask),
+    ("read", read::ask),
+    ("write", write::ask),
+    ("stat", stat::ask),
+    ("mkdir", entries::mkdir),
+    ("rename", entries::rename),
+    ("copy", entries::copy),
+    ("remove", entries::remove),
+    ("editorconfig", editorconfig::ask),
+    ("changed", changed::ask),
+    ("run", run::ask),
+    ("spawn", ports::spawn),
+    ("send", ports::send),
+    ("recv", ports::recv),
+    ("close", ports::close),
+    ("kill", ports::kill),
+    ("watch", ports::watch),
+    ("listen", ports::listen),
+    ("connect", ports::connect),
+    ("walk", walk::ask),
+    ("search", search::ask),
+    ("match", r#match::ask),
+    ("grep", grep::ask),
+];
 
 fn fresh(co: &LuaThread) -> bool {
     let yielded = unsafe { mlua::ffi::lua_status(co.state()) } == mlua::ffi::LUA_YIELD;

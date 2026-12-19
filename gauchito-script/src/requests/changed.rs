@@ -7,13 +7,15 @@ use tokio::task::spawn_blocking;
 
 use gauchito_core::disk::{self, Stamp};
 
-use super::Answer;
 use super::stamp::{self, stamp_of};
+use super::{Answer, Request};
 use crate::{Host, ScriptRuntime};
 
-pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
-    let path: String = request.get(2)?;
-    let since = stamp_of(request.get("since")?, "changed: since")?;
+pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {
+    let path: String = request.at(2)?;
+    let since = stamp_of(request.field("since")?, "changed: since")?;
+
+    request.finish()?;
     let host = rt.host.clone();
 
     rt.host.scheduler.wait(co, async move { changed(&host, path, since).await });

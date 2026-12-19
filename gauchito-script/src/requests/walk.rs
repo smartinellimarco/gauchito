@@ -3,14 +3,18 @@ use std::path::Path;
 use gauchito_core::disk;
 use mlua::prelude::*;
 
-use super::Answer;
+use super::{Answer, Request};
 use crate::ScriptRuntime;
 use crate::ports::LuaPort;
 
-pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
-    let dir: String = request.get(2)?;
+pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {
+    let dir: String = request.at(2)?;
     let filter = filter_of(request)?;
-    let Some(into) = LuaPort::into(request, "walk")? else {
+    let into = LuaPort::into(request, "walk")?;
+
+    request.finish()?;
+
+    let Some(into) = into else {
         rt.host.work(
             co,
             move |stop| {
@@ -35,16 +39,14 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
     Ok(None)
 }
 
-pub(crate) fn filter_of(request: &LuaTable) -> LuaResult<disk::Filter> {
-    let depth: Option<usize> = request.get("depth")?;
-    let ignore: Option<bool> = request.get("ignore")?;
-    let skip_hidden: Option<bool> = request.get("skip_hidden")?;
-    let exclude: Option<Vec<String>> = request.get("exclude")?;
+pub(crate) fn filter_of(request: &Request) -> LuaResult<disk::Filter> {
+    let depth: Option<usize> = request.field("depth")?;
+    let exclude: Option<Vec<String>> = request.field("exclude")?;
 
     let filter = disk::Filter {
         depth,
-        ignore: ignore == Some(true),
-        skip_hidden: skip_hidden == Some(true),
+        ignore: request.flag("ignore")?,
+        skip_hidden: request.flag("skip_hidden")?,
         exclude: exclude.unwrap_or_default(),
     };
 
