@@ -1,3 +1,4 @@
+use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use ropey::Rope;
@@ -247,4 +248,38 @@ fn a_read_a_save_and_a_stat_of_a_file() {
     });
 
     report("a stat", took, Duration::from_millis(1));
+}
+
+#[test]
+#[ignore]
+fn a_walk_of_a_project() {
+    let root = std::env::temp_dir().join(format!("gauchito-perf-walk-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+
+    std::fs::create_dir_all(root.join(".git")).unwrap();
+    std::fs::create_dir_all(root.join("target")).unwrap();
+    std::fs::write(root.join(".gitignore"), "/target\n*.log\n").unwrap();
+
+    for folder in 0..50 {
+        let dir = root.join(format!("src/m{folder}"));
+
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(".gitignore"), "*.tmp\n").unwrap();
+
+        for file in 0..40 {
+            std::fs::write(dir.join(format!("f{file}.rs")), "").unwrap();
+            std::fs::write(dir.join(format!("f{file}.log")), "").unwrap();
+            std::fs::write(root.join(format!("target/m{folder}f{file}.o")), "").unwrap();
+        }
+    }
+
+    let filter = || disk::Filter { ignore: true, exclude: vec![".git".into()], ..disk::Filter::default() };
+    let took = each(20, |_| {
+        let mut count = 0;
+
+        disk::walk(&root, filter(), &AtomicBool::new(false), |_| count += 1).unwrap();
+        assert_eq!(count, 2_102);
+    });
+
+    report("walking 2000 files", took, Duration::from_millis(100));
 }

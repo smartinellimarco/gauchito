@@ -34,7 +34,7 @@ fn a_rename_moves_an_entry_and_never_lands_on_another() {
     rename(&dir.join("a.txt"), &dir.join("sub/a.txt"), true).unwrap();
     assert_eq!(fs::read_to_string(dir.join("sub/a.txt")).unwrap(), "a");
     assert_eq!(fs::read_to_string(dir.join("b.txt")).unwrap(), "b");
-    assert_eq!(entries(&dir), vec!["b.txt", "sub"]);
+    assert_eq!(names(&dir), vec!["b.txt", "sub"]);
 }
 
 #[test]
@@ -44,7 +44,7 @@ fn a_rename_that_only_changes_case_goes_through() {
     fs::write(dir.join("readme"), "r").unwrap();
 
     rename(&dir.join("readme"), &dir.join("README"), false).unwrap();
-    assert_eq!(entries(&dir), vec!["README"]);
+    assert_eq!(names(&dir), vec!["README"]);
 }
 
 #[test]
@@ -84,5 +84,5 @@ fn a_remove_takes_a_folder_with_everything_inside_and_a_link_without_its_target(
     remove(&dir.join("full")).unwrap();
     remove(&dir.join("link")).unwrap();
     assert_eq!(error(remove(&dir.join("full"))), "missing");
-    assert_eq!(entries(&dir), vec!["target"]);
+    assert_eq!(names(&dir), vec!["target"]);
 }

@@ -21,7 +21,7 @@ fn a_file_comes_back_byte_for_byte() {
 
     save(&path, &[&bytes], Expected::Stamp(stamped), false).unwrap();
     assert_eq!(fs::read(&path).unwrap(), original);
-    assert_eq!(entries(&dir), vec!["mixed.txt"]);
+    assert_eq!(names(&dir), vec!["mixed.txt"]);
 }
 
 #[test]
@@ -107,7 +107,7 @@ fn saving_keeps_a_hard_link_pointing_at_the_new_text() {
 
     assert_eq!(fs::read_to_string(&link).unwrap(), "new\n");
     assert_eq!(fs::metadata(&path).unwrap().nlink(), 2);
-    assert_eq!(entries(&dir), vec!["a.txt", "b.txt"]);
+    assert_eq!(names(&dir), vec!["a.txt", "b.txt"]);
 }
 
 #[test]
@@ -127,7 +127,7 @@ fn a_file_in_a_folder_that_takes_no_new_entries_still_saves() {
 
     result.unwrap();
     assert_eq!(fs::read_to_string(&path).unwrap(), "new\n");
-    assert_eq!(entries(&dir), vec!["keep.txt"]);
+    assert_eq!(names(&dir), vec!["keep.txt"]);
 }
 
 #[test]
@@ -165,7 +165,7 @@ fn a_missing_directory_refuses_the_save_unless_parents_makes_it() {
     let result = save(&path, &[b"hola"], Expected::Anything, false);
 
     assert_eq!(result.unwrap_err().to_string(), "no folder");
-    assert_eq!(entries(&dir), Vec::<String>::new());
+    assert_eq!(names(&dir), Vec::<String>::new());
 
     save(&path, &[b"hola"], Expected::Nothing, true).unwrap();
     assert_eq!(fs::read_to_string(&path).unwrap(), "hola");
@@ -197,7 +197,7 @@ fn a_read_only_file_is_refused_and_left_alone() {
 
     assert_eq!(result.unwrap_err().to_string(), "read only");
     assert_eq!(fs::read_to_string(&path).unwrap(), "locked\n");
-    assert_eq!(entries(&dir), vec!["locked.txt"]);
+    assert_eq!(names(&dir), vec!["locked.txt"]);
 }
 
 #[test]

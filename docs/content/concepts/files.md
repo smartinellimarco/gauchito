@@ -160,20 +160,45 @@ created, changed or removed under a folder and its subfolders, as a language ser
 local w = coroutine.yield({ 'watch', gauchito.cwd, exclude = { '.git', 'target' } })
 
 while true do
-    local changes = coroutine.yield({ 'recv', w })   -- { { path = '/abs/src/a.rs', kind = 'created' }, ... }
+    local changes = coroutine.yield({ 'recv', w })   -- { { path = 'src/a.rs', kind = 'created' }, ... }
     if not changes then break end
 end
 ```
 
 | Request | What |
 |---|---|
-| `watch` | starts watching `dir` and answers a handle at once; `exclude` leaves out every path with a part of that name |
+| `watch` | starts watching `dir`, with the options of `walk`, and answers a handle once it watches |
 | `recv` | answers the changes since the last `recv`, in order, waiting for the first: each `{ path, kind }`, `kind` being `'created'`, `'changed'` or `'removed'`; `nil` after `close` |
 | `close` | stops watching |
 
-A rename is its old path removed and its new one created. Your own writes show too, as changes of
-the file. Paths are absolute, as the system names them, so `/tmp` may come as `/private/tmp`. As with a program, only one coroutine at a time can
-`recv` from a watch, and the watch stops once nothing holds its handle.
+A path is relative to the folder watched and a folder ends in `/`, as `walk` names them, and the
+options leave out the paths `walk` leaves out. A removed path has nothing left to look at, so a
+removed folder comes without its `/`. A rename is its old path removed and its new one created. A
+folder removed or moved away comes alone, without what was under it, and so does a folder moved
+in. Your own writes show too, as changes of the file. As with a program, only one coroutine at a
+time can `recv` from a watch, and the watch stops once nothing holds its handle.
+
+`watch` answers once it watches, so a listing taken after the answer misses no change. To keep the
+listing of a folder up to date, as a file tree does, watch first, walk second, and apply each
+change to the listing:
+
+```lua
+local w = coroutine.yield({ 'watch', dir, ignore = true })
+local listing = {}
+for _, path in ipairs(coroutine.yield({ 'walk', dir, ignore = true })) do listing[path] = true end
+
+for _, change in ipairs(coroutine.yield({ 'recv', w })) do
+    if change.kind == 'created' then
+        listing[change.path] = true   -- a folder moved in: walk it for what it holds
+    elseif change.kind == 'removed' then
+        for path in pairs(listing) do
+            if path == change.path or path:sub(1, #change.path + 1) == change.path .. '/' then listing[path] = nil end
+        end
+    end
+end
+```
+
+When an ignore file changes, walk again: what it now leaves in or out doesn't show as a change.
 
 ## Making, moving and removing
 

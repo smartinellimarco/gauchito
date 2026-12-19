@@ -11,7 +11,17 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
     let dir: String = request.get(2)?;
     let filter = filter_of(request)?;
     let Some(into) = LuaPort::into(request, "walk")? else {
-        rt.host.work(co, move |_| disk::walk(Path::new(&dir), filter), Answer::value);
+        rt.host.work(
+            co,
+            move |stop| {
+                let mut paths = Vec::new();
+
+                disk::walk(Path::new(&dir), filter, stop, |path| paths.push(path))?;
+
+                Ok(paths)
+            },
+            Answer::value,
+        );
 
         return Ok(None);
     };
@@ -19,14 +29,14 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
 
     rt.host.stream(
         co,
-        move |stop, each| disk::walk_each(Path::new(&dir), filter, stop, each),
+        move |stop, each| disk::walk(Path::new(&dir), filter, stop, each),
         move |paths: Vec<String>| into.channel().is_some_and(|channel| channel.push(&host, Answer::value(paths))),
     );
 
     Ok(None)
 }
 
-pub(super) fn filter_of(request: &LuaTable) -> LuaResult<disk::Filter> {
+pub(crate) fn filter_of(request: &LuaTable) -> LuaResult<disk::Filter> {
     let depth: Option<usize> = request.get("depth")?;
     let ignore: Option<bool> = request.get("ignore")?;
     let skip_hidden: Option<bool> = request.get("skip_hidden")?;

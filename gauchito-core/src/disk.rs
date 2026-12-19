@@ -9,12 +9,14 @@ use anyhow::bail;
 use rustix::fs::{CWD, RenameFlags, renameat_with};
 use rustix::io::Errno;
 
+mod filter;
 mod grep;
 mod walk;
 mod watch;
 
-pub use grep::{Hit, grep, grep_each};
-pub use walk::{Filter, walk, walk_each};
+pub use filter::Filter;
+pub use grep::{Hit, grep};
+pub use walk::walk;
 pub use watch::{Change, TreeWatcher, Watcher};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

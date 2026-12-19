@@ -2956,6 +2956,33 @@
       {
         "fields": [
           {
+            "desc": "how many levels down, as in `walk`",
+            "name": "depth?",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "ignore?",
+            "type": [
+              {
+                "text": "boolean"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "skip_hidden?",
+            "type": [
+              {
+                "text": "boolean"
+              }
+            ]
+          },
+          {
             "desc": "names",
             "name": "exclude?",
             "type": [
@@ -2979,7 +3006,7 @@
             ]
           }
         ],
-        "prose": "Watches `dir` and every folder under it, and answers a handle at once; read what changed with\n`recv`. A path with a part named in `exclude`, like `.git` or `target`, is left out. Fails with\n`missing`, `is not a folder`, or the system's message.\n\n```lua\nlocal w = coroutine.yield({ 'watch', gauchito.cwd, exclude = { '.git', 'target' } })\n```\n",
+        "prose": "Watches `dir` and every folder under it, and answers a handle once it watches, so every change\nafter the answer is heard; read what changed with `recv`. It takes `walk`'s options and leaves\nout the paths `walk` leaves out. Fails with `missing`, `is not a folder`, or the system's\nmessage.\n\nAn ignore file that changes under `dir` is read again, and the paths it now leaves in or out\ndon't show as created or removed. The repository's exclude and git's global file aren't\nwatched: a new watch reads them as they are.\n\n```lua\nlocal w = coroutine.yield({ 'watch', gauchito.cwd, exclude = { '.git', 'target' } })\n```\n",
         "returns": [
           {
             "desc": "",
@@ -3033,7 +3060,7 @@
             ]
           }
         ],
-        "prose": "Answers what changed under a watched folder since the last `recv`, waiting for the first change,\nin the order they happened; nil after `close`. A rename is its old path removed and its new one\ncreated. Writes of your own show too. Only one coroutine at a time can read a watch.\n\nErrors: `recv: another coroutine is reading`.\n",
+        "prose": "Answers what changed under a watched folder since the last `recv`, waiting for the first change,\nin the order they happened; nil after `close`. A rename is its old path removed and its new one\ncreated, and a renamed path that can't be looked at shows as changed. A folder removed or moved\naway shows alone, without what was under it, and so does a folder moved in. Writes of your own\nshow too. Only one coroutine at a time can read a watch.\n\nErrors: `recv: another coroutine is reading`.\n",
         "returns": [
           {
             "desc": "nil after `close`",
@@ -3094,7 +3121,7 @@
       {
         "fields": [
           {
-            "desc": "absolute, as the system names it",
+            "desc": "relative to the folder watched, as `walk` names it; a removed folder has no `/`",
             "name": "path",
             "type": [
               {
@@ -4844,7 +4871,7 @@
             ]
           }
         ],
-        "prose": "Answers the paths under `dir`, relative to it, siblings sorted by name, and a folder ends in\n`/`. Every entry shows unless an option leaves it out: `ignore` applies ignore files\n(`.gitignore` in a repo, `.ignore` anywhere, git's global and exclude files), `skip_hidden`\ndrops the names that start with `.`, and `exclude` drops entries by name, with what's under\nthem.\n\nWith `into`, the paths go to that channel as it finds them, in lists: the first as soon as there\nis one, then what was found since the last a moment later, and the request answers true when the\nwalk is over. A picker shows what was found so far instead of waiting for a big folder. It stops\nearly once the channel is closed, or when its coroutine is cancelled.\n\nFails with `missing`, `is not a folder`, or the system's message. An entry it can't read is left\nout.\n\nErrors: `walk: into takes a channel`.\n\n```lua\nlocal paths = coroutine.yield({ 'walk', gauchito.cwd, ignore = true, exclude = { '.git' } })\n\nlocal found = gauchito.channel()\ncoroutine.yield(coroutine.create(function()\n    coroutine.yield({ 'walk', gauchito.cwd, ignore = true, into = found })\n    coroutine.yield({ 'close', found })\nend))\nlocal some = coroutine.yield({ 'recv', found })\n```\n",
+        "prose": "Answers the paths under `dir`, relative to it, siblings sorted by name, and a folder ends in\n`/`. Every entry shows unless an option leaves it out, and what is left out takes what's under\nit: `depth` keeps that many levels, `exclude` drops entries by name, `skip_hidden` drops the\nnames that start with `.`, and `ignore` applies ignore files. `watch` takes the same options.\n\nWith `ignore`, the first file that matches a path decides, in this order: the `.ignore` files\nfrom the path's folder up to `/`, the `.gitignore` files up to the repository's root, the\nrepository's `.git/info/exclude`, and git's global ignore file. A line that starts with `!`\nkeeps the path. A folder that holds `.git` or `.jj` is a repository's root, and outside one a\n`.gitignore` doesn't count. It is ripgrep's order, so a `!` line in a `.ignore` above the\nrepository keeps a file its `.gitignore` leaves out. Under `skip_hidden` a hidden name stays out\neven when an ignore file keeps it.\n\nWith `into`, the paths go to that channel as it finds them, in lists: the first as soon as there\nis one, then what was found since the last a moment later, and the request answers true when the\nwalk is over. A picker shows what was found so far instead of waiting for a big folder. It stops\nearly once the channel is closed, or when its coroutine is cancelled.\n\nFails with `missing`, `is not a folder`, or the system's message. An entry it can't read is left\nout.\n\nErrors: `walk: into takes a channel`.\n\n```lua\nlocal paths = coroutine.yield({ 'walk', gauchito.cwd, ignore = true, exclude = { '.git' } })\n\nlocal found = gauchito.channel()\ncoroutine.yield(coroutine.create(function()\n    coroutine.yield({ 'walk', gauchito.cwd, ignore = true, into = found })\n    coroutine.yield({ 'close', found })\nend))\nlocal some = coroutine.yield({ 'recv', found })\n```\n",
         "returns": [
           {
             "desc": "true with `into`",

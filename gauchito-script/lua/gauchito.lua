@@ -1108,9 +1108,14 @@ function gauchito.stamp(text) end
 ---@field since gauchito.Stamp | false
 ---@answer gauchito.Stamp | false stamp # false when the file is gone
 
---- Watches `dir` and every folder under it, and answers a handle at once; read what changed with
---- `recv`. A path with a part named in `exclude`, like `.git` or `target`, is left out. Fails with
---- `missing`, `is not a folder`, or the system's message.
+--- Watches `dir` and every folder under it, and answers a handle once it watches, so every change
+--- after the answer is heard; read what changed with `recv`. It takes `walk`'s options and leaves
+--- out the paths `walk` leaves out. Fails with `missing`, `is not a folder`, or the system's
+--- message.
+---
+--- An ignore file that changes under `dir` is read again, and the paths it now leaves in or out
+--- don't show as created or removed. The repository's exclude and git's global file aren't
+--- watched: a new watch reads them as they are.
 ---
 --- ```lua
 --- local w = coroutine.yield({ 'watch', gauchito.cwd, exclude = { '.git', 'target' } })
@@ -1118,6 +1123,9 @@ function gauchito.stamp(text) end
 ---@class gauchito.WatchRequest
 ---@field [1] "watch"
 ---@field [2] string # dir
+---@field depth? integer # how many levels down, as in `walk`
+---@field ignore? boolean
+---@field skip_hidden? boolean
 ---@field exclude? string[] # names
 ---@answer gauchito.Watch watch
 
@@ -1126,7 +1134,9 @@ function gauchito.stamp(text) end
 
 --- Answers what changed under a watched folder since the last `recv`, waiting for the first change,
 --- in the order they happened; nil after `close`. A rename is its old path removed and its new one
---- created. Writes of your own show too. Only one coroutine at a time can read a watch.
+--- created, and a renamed path that can't be looked at shows as changed. A folder removed or moved
+--- away shows alone, without what was under it, and so does a folder moved in. Writes of your own
+--- show too. Only one coroutine at a time can read a watch.
 ---
 --- Errors: `recv: another coroutine is reading`.
 ---@class gauchito.WatchRecvRequest
@@ -1142,7 +1152,7 @@ function gauchito.stamp(text) end
 
 --- One change under a watched folder.
 ---@class gauchito.Change
----@field path string # absolute, as the system names it
+---@field path string # relative to the folder watched, as `walk` names it; a removed folder has no `/`
 ---@field kind "created" | "changed" | "removed"
 
 -- # Programs
@@ -1316,10 +1326,17 @@ gauchito.stdio = nil
 ---@answer { from: integer, to: integer }[] hits
 
 --- Answers the paths under `dir`, relative to it, siblings sorted by name, and a folder ends in
---- `/`. Every entry shows unless an option leaves it out: `ignore` applies ignore files
---- (`.gitignore` in a repo, `.ignore` anywhere, git's global and exclude files), `skip_hidden`
---- drops the names that start with `.`, and `exclude` drops entries by name, with what's under
---- them.
+--- `/`. Every entry shows unless an option leaves it out, and what is left out takes what's under
+--- it: `depth` keeps that many levels, `exclude` drops entries by name, `skip_hidden` drops the
+--- names that start with `.`, and `ignore` applies ignore files. `watch` takes the same options.
+---
+--- With `ignore`, the first file that matches a path decides, in this order: the `.ignore` files
+--- from the path's folder up to `/`, the `.gitignore` files up to the repository's root, the
+--- repository's `.git/info/exclude`, and git's global ignore file. A line that starts with `!`
+--- keeps the path. A folder that holds `.git` or `.jj` is a repository's root, and outside one a
+--- `.gitignore` doesn't count. It is ripgrep's order, so a `!` line in a `.ignore` above the
+--- repository keeps a file its `.gitignore` leaves out. Under `skip_hidden` a hidden name stays out
+--- even when an ignore file keeps it.
 ---
 --- With `into`, the paths go to that channel as it finds them, in lists: the first as soon as there
 --- is one, then what was found since the last a moment later, and the request answers true when the

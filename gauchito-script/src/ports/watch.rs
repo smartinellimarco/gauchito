@@ -1,47 +1,45 @@
 use std::cell::RefCell;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use mlua::prelude::*;
 use tokio::sync::Mutex;
 use tokio::sync::mpsc::UnboundedReceiver;
 
-use gauchito_core::disk::{self, Change, TreeWatcher};
+use gauchito_core::disk::{Change, TreeWatcher};
 
 use super::{LuaPort, Port};
 use crate::ScriptRuntime;
-use crate::requests::Answer;
+use crate::requests::{Answer, filter_of};
 
 struct Watch {
     watcher: RefCell<Option<TreeWatcher>>,
-    changes: Arc<Mutex<UnboundedReceiver<(PathBuf, Change)>>>,
+    changes: Arc<Mutex<UnboundedReceiver<(String, Change)>>>,
 }
 
-pub(crate) fn watch(request: &LuaTable) -> LuaResult<Option<Answer>> {
+pub(crate) fn watch(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
     let dir: String = request.get(2)?;
-    let exclude: Vec<String> = request.get::<Option<Vec<String>>>("exclude")?.unwrap_or_default();
-
-    let real = match disk::resolve(Path::new(&dir)) {
-        Ok(real) => real,
-        Err(e) => return Ok(Some(Answer::failed(e.to_string()))),
-    };
-
+    let filter = filter_of(request)?;
     let (sender, changes) = tokio::sync::mpsc::unbounded_channel();
-    let watcher = TreeWatcher::new(&real, exclude, move |path, change| {
-        let _ = sender.send((path, change));
-    });
 
-    let watcher = match watcher {
-        Ok(watcher) => watcher,
-        Err(e) => return Ok(Some(Answer::failed(e.to_string()))),
-    };
+    rt.host.work(
+        co,
+        move |_| {
+            TreeWatcher::new(Path::new(&dir), filter, move |path, change| {
+                let _ = sender.send((path, change));
+            })
+        },
+        move |watcher| {
+            let watch = Watch { watcher: RefCell::new(Some(watcher)), changes: Arc::new(Mutex::new(changes)) };
 
-    let watch = Watch { watcher: RefCell::new(Some(watcher)), changes: Arc::new(Mutex::new(changes)) };
+            Answer::value(LuaPort::new(watch))
+        },
+    );
 
-    Ok(Some(Answer::value(LuaPort::new(watch))))
+    Ok(None)
 }
 
-fn changes_table(lua: &Lua, batch: Vec<(PathBuf, Change)>) -> LuaResult<LuaTable> {
+fn changes_table(lua: &Lua, batch: Vec<(String, Change)>) -> LuaResult<LuaTable> {
     let list = lua.create_table()?;
 
     for (path, change) in batch {
@@ -52,7 +50,7 @@ fn changes_table(lua: &Lua, batch: Vec<(PathBuf, Change)>) -> LuaResult<LuaTable
             Change::Removed => "removed",
         };
 
-        t.set("path", path.to_string_lossy().into_owned())?;
+        t.set("path", path)?;
         t.set("kind", kind)?;
         list.push(t)?;
     }

@@ -17,7 +17,13 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
     let Some(into) = LuaPort::into(request, "grep")? else {
         rt.host.work(
             co,
-            move |stop| disk::grep(Path::new(&dir), &pattern, filter, skip_binary, stop),
+            move |stop| {
+                let mut hits = Vec::new();
+
+                disk::grep(Path::new(&dir), &pattern, filter, skip_binary, stop, |hit| hits.push(hit))?;
+
+                Ok(hits)
+            },
             |hits| Answer::table(move |lua| lines_table(lua, hits)),
         );
 
@@ -27,7 +33,7 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
 
     rt.host.stream(
         co,
-        move |stop, each| disk::grep_each(Path::new(&dir), &pattern, filter, skip_binary, stop, each),
+        move |stop, each| disk::grep(Path::new(&dir), &pattern, filter, skip_binary, stop, each),
         move |hits: Vec<disk::Hit>| {
             let lines = Answer::table(move |lua| lines_table(lua, hits));
 

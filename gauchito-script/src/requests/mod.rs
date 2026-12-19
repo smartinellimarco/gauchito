@@ -17,6 +17,7 @@ mod walk;
 mod write;
 
 pub(crate) use input::event_table;
+pub(crate) use walk::filter_of;
 
 use mlua::prelude::*;
 
@@ -105,7 +106,7 @@ impl ScriptRuntime {
             "recv" => LuaPort::of(&request)?.recv(self, co, &request),
             "close" => LuaPort::of(&request)?.close(self, co),
             "kill" => LuaPort::of(&request)?.kill(),
-            "watch" => ports::watch(&request),
+            "watch" => ports::watch(self, co, &request),
             "listen" => ports::listen(&request),
             "connect" => ports::connect(self, co, &request),
             "walk" => walk::ask(self, co, &request),
@@ -127,7 +128,7 @@ fn options(name: &str) -> &'static [&'static str] {
         "run" => &["input", "cwd", "env"],
         "spawn" => &["cwd", "env", "stderr"],
         "recv" => &["upto", "n"],
-        "watch" => &["exclude"],
+        "watch" => &["depth", "ignore", "skip_hidden", "exclude"],
         "walk" => &["depth", "ignore", "skip_hidden", "exclude", "into"],
         "grep" => &["depth", "ignore", "skip_hidden", "exclude", "skip_binary", "into"],
         _ => &[],

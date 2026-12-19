@@ -387,7 +387,10 @@ local function owner()
         asks[window][msg.id] = { coroutine.running(), work }
         coroutine.yield(work)
         parts(window, msg.id, found)
-        if msg.args[1] == 'watch' and results[1] then parts(window, msg.id, results[1]) end
+        if msg.args[1] == 'watch' and results[1] then
+            put(window, { id = msg.id, more = true, value = {} })
+            parts(window, msg.id, results[1])
+        end
         asks[window][msg.id] = nil
 
         local answer = { rest = {} }
@@ -500,7 +503,8 @@ isn't, or the window has none, it carries them all. Either way it carries the ow
 the window can send what the owner lacks.
 
 An `ask` answers once, when the request is done. With `parts`, a `walk` or a `grep` sends what it
-finds as it finds it, and a `watch` sends changes until it is cancelled. Bytes, like a file's,
+finds as it finds it. A `watch` sends an empty list once it watches, then its changes until it is
+cancelled. Bytes, like a file's,
 travel as the body, and a stamp as its text, both ways: the text of one in `expected` or `since`
 is a stamp again at the owner. Everything else goes as JSON, which holds text: an
 answer with bytes inside a table, as what a program printed can be, is answered `'not text'`.
@@ -779,14 +783,17 @@ local paths = ask({ 'walk', '.' }, { ignore = true }, nil, function(some) show_m
 
 ## The owner's files
 
-A picker or a file tree shows the listing of a folder on the owner's machine. `mirror` asks for it
-and asks the owner to watch the folder. When something changes there the main loop gets an
-`owner` event with `what = 'changes'`, and lists again. It answers the listing and the id of the
-watch, to `stop` it:
+A picker or a file tree shows the listing of a folder on the owner's machine. `mirror` asks the
+owner to watch the folder and, once it watches, for the listing, so no change falls between the
+two. When something changes there the main loop gets an `owner` event with `what = 'changes'`, and
+lists again. It answers the listing and the id of the watch, to `stop` it, or nil and why the watch
+failed:
 
 ```lua,check
 local function mirror(dir, options)
-    local id = start({ kind = 'ask', args = { 'watch', dir }, options = { exclude = options and options.exclude } })
+    local id = start({ kind = 'ask', args = { 'watch', dir }, options = options or {} })
+    local watching = part(id)
+    if not watching.more then return nil, watching.err or watching.rest[1] end
     coroutine.yield(coroutine.create(function()
         while part(id).more do
             coroutine.yield({ 'post', { kind = 'owner', what = 'changes', path = dir } })

@@ -1,9 +1,13 @@
 use std::collections::HashMap;
+use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use notify::Watcher as _;
+use notify::event::{EventKind, ModifyKind, RemoveKind};
 
-use super::folder;
+use super::filter::{Filter, Selector};
+use super::{folder, look};
 
 // Folders watched for as long as anyone asks for them: the first ask starts watching, the last
 // letting go ends it. `on_change` runs on notify's own thread and says nothing of what changed:
@@ -65,50 +69,68 @@ pub struct TreeWatcher {
 impl TreeWatcher {
     pub fn new(
         dir: &Path,
-        exclude: Vec<String>,
-        on_change: impl Fn(PathBuf, Change) + Send + 'static,
+        filter: Filter,
+        on_change: impl Fn(String, Change) + Send + 'static,
     ) -> anyhow::Result<TreeWatcher> {
         folder(dir)?;
 
+        let root = fs::canonicalize(dir)?;
+        let watched = root.clone();
+        let mut selector = Selector::new(&root, filter);
         let mut inner = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
             let Ok(event) = event else {
                 return;
             };
 
-            for path in event.paths {
-                let excluded =
-                    path.components().any(|part| exclude.iter().any(|name| part.as_os_str() == name.as_str()));
-
-                if excluded {
-                    continue;
-                }
-
-                if let Some(change) = change_of(&event.kind, &path) {
-                    on_change(path, change);
+            for path in &event.paths {
+                if let Some((named, change)) = told(&mut selector, &root, &event.kind, path) {
+                    on_change(named, change);
                 }
             }
         })?;
 
-        inner.watch(dir, notify::RecursiveMode::Recursive)?;
+        inner.watch(&watched, notify::RecursiveMode::Recursive)?;
 
         Ok(TreeWatcher { _inner: inner })
     }
 }
 
-fn change_of(kind: &notify::EventKind, path: &Path) -> Option<Change> {
-    use notify::EventKind;
-    use notify::event::ModifyKind;
+fn told(selector: &mut Selector, root: &Path, kind: &EventKind, path: &Path) -> Option<(String, Change)> {
+    let relative = path.strip_prefix(root).ok()?;
 
+    if relative.as_os_str().is_empty() {
+        return None;
+    }
+
+    selector.heard(path);
+
+    let found = look(path, false);
+    let change = change_of(kind, &found)?;
+    let looked_dir = matches!(&found, Ok(Some(meta)) if meta.is_dir());
+    let removed_dir = matches!(kind, EventKind::Remove(RemoveKind::Folder));
+
+    if !selector.shows_with_folders(relative, looked_dir || removed_dir) {
+        return None;
+    }
+
+    let mut named = relative.to_string_lossy().into_owned();
+
+    if looked_dir && change != Change::Removed {
+        named.push('/');
+    }
+
+    Some((named, change))
+}
+
+fn change_of(kind: &EventKind, found: &io::Result<Option<fs::Metadata>>) -> Option<Change> {
     match kind {
         EventKind::Create(_) => Some(Change::Created),
         EventKind::Remove(_) => Some(Change::Removed),
-        EventKind::Modify(ModifyKind::Name(_)) => {
-            if path.exists() {
-                return Some(Change::Created);
-            }
-
-            Some(Change::Removed)
-        }
+        EventKind::Modify(ModifyKind::Name(_)) => match found {
+            Ok(Some(_)) => Some(Change::Created),
+            Ok(None) => Some(Change::Removed),
+            Err(_) => Some(Change::Changed),
+        },
         EventKind::Modify(_) | EventKind::Any | EventKind::Other => Some(Change::Changed),
         EventKind::Access(_) => None,
     }
