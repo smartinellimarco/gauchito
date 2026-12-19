@@ -201,3 +201,41 @@ fn a_listener_closed_before_its_reader_starts_waiting_still_wakes_it() {
 
     assert_eq!(text, "nil");
 }
+
+#[test]
+fn a_cancelled_reader_leaves_the_connection_for_the_next_one() {
+    let dir = scratch_dir("socket-cancelled");
+    let path = dir.join("s").display().to_string();
+
+    run(async {
+        let (rt, _keys) = runtime(vec![path.clone()]);
+
+        boot(
+            &rt,
+            "return function()
+                 local door = coroutine.yield({ 'listen', gauchito.argv[1] })
+                 reader = coroutine.yield({ 'start', function() coroutine.yield({ 'recv', door }) end })
+                 coroutine.yield({ 'input', only = 'go' })
+                 coroutine.yield({ 'cancel', reader })
+                 local guest = coroutine.yield({ 'recv', door })
+                 seen = coroutine.yield({ 'recv', guest, n = 4 })
+             end",
+        )
+        .unwrap();
+        rt.run_ready();
+
+        let go = rt.lua.load("return { kind = 'go' }").eval().unwrap();
+
+        rt.host.post(crate::Event::Posted(go));
+        tokio::time::sleep(Duration::from_millis(5)).await;
+
+        let mut there = std::os::unix::net::UnixStream::connect(&path).unwrap();
+
+        std::io::Write::write_all(&mut there, b"hola").unwrap();
+        tokio::time::sleep(Duration::from_millis(20)).await;
+
+        until_done(&rt).await;
+        assert_eq!(rt.error(), None);
+        assert_eq!(eval::<String>(&rt, "return seen"), "hola");
+    })
+}

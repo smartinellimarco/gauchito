@@ -16,8 +16,13 @@ use super::{LuaPort, Port};
 use crate::requests::Request;
 use crate::{Answer, ScriptRuntime};
 
+struct Accepting {
+    listener: UnixListener,
+    next: Option<UnixStream>,
+}
+
 struct Listening {
-    listener: Arc<Mutex<UnixListener>>,
+    accepting: Arc<Mutex<Accepting>>,
     held: File,
 }
 
@@ -81,7 +86,7 @@ fn bind(path: &Path) -> Result<Listening, ErrorKind> {
     }
 
     match UnixListener::bind(path) {
-        Ok(listener) => Ok(Listening { listener: Arc::new(Mutex::new(listener)), held }),
+        Ok(listener) => Ok(Listening { accepting: Arc::new(Mutex::new(Accepting { listener, next: None })), held }),
         Err(e) => {
             let _ = std::fs::remove_file(lock_of(path));
 
@@ -126,6 +131,19 @@ pub(crate) fn connect(rt: &ScriptRuntime, co: LuaThread, request: &Request) -> L
     Ok(None)
 }
 
+async fn accept(accepting: Arc<Mutex<Accepting>>) -> Answer {
+    let mut accepting = accepting.lock_owned().await;
+
+    if accepting.next.is_none() {
+        match accepting.listener.accept().await {
+            Ok((socket, _)) => accepting.next = Some(socket),
+            Err(e) => return Answer::failed(e.to_string()),
+        }
+    }
+
+    Answer::of(move |lua| accepting.next.take().map(connection).into_lua_multi(lua))
+}
+
 impl Listener {
     fn stop(&self) {
         if let Some(listening) = self.listening.borrow_mut().take() {
@@ -148,18 +166,15 @@ impl Port for Listener {
     fn recv(&self, rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {
         request.finish()?;
 
-        let listener = match self.listening.borrow().as_ref() {
-            Some(listening) => listening.listener.clone(),
+        let accepting = match self.listening.borrow().as_ref() {
+            Some(listening) => listening.accepting.clone(),
             None => return Ok(Some(Answer::nothing())),
         };
         let closed = self.closed.clone().notified_owned();
 
         rt.host.scheduler.wait(co, async move {
             tokio::select! {
-                accepted = async { listener.lock().await.accept().await } => match accepted {
-                    Ok((socket, _)) => Answer::of(move |lua| connection(socket).into_lua_multi(lua)),
-                    Err(e) => Answer::failed(e.to_string()),
-                },
+                answer = accept(accepting) => answer,
                 _ = closed => Answer::nothing(),
             }
         });
