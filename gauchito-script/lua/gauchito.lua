@@ -915,7 +915,8 @@ function gauchito.width(text) end
 ---@answer thread co # for `cancel`
 
 --- Stops what `co` waits on, closes it, and returns right away. An answer already on its way to
---- `co` is dropped. A program it ran is killed, and a write in flight finishes anyway. Cancelling
+--- `co` is dropped; an event, or what a `recv` took, goes back to its place for the next reader. A
+--- program it ran is killed, and a write in flight finishes anyway. Cancelling
 --- the coroutine of the config's function ends gau. Use it instead of `coroutine.close`, which gau
 --- doesn't hear about.
 ---

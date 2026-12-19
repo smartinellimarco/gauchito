@@ -119,10 +119,13 @@ impl Port for Stream {
 
             loop {
                 if let Some(end) = until.end(&reading.pending, ended) {
-                    let rest = reading.pending.split_off(end);
-                    let found = std::mem::replace(&mut reading.pending, rest);
+                    return Answer::of(move |lua| {
+                        let found = lua.create_string(&reading.pending[..end])?;
 
-                    return Answer::of(move |lua| lua.create_string(&found)?.into_lua_multi(lua));
+                        reading.pending.drain(..end);
+
+                        found.into_lua_multi(lua)
+                    });
                 }
 
                 if ended {

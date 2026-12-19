@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use mlua::prelude::*;
 
 use super::Port;
@@ -6,7 +8,7 @@ use crate::requests::Request;
 use crate::{Answer, ScriptRuntime};
 
 #[derive(Default)]
-pub(crate) struct Channel(Mailbox<Answer>);
+pub(crate) struct Channel(Rc<Mailbox<Answer>>);
 
 impl Channel {
     pub(crate) fn push(&self, value: Answer) -> bool {
@@ -36,7 +38,7 @@ impl Port for Channel {
     fn recv(&self, rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {
         request.finish()?;
 
-        if let Some(value) = self.0.take(|_| true) {
+        if let Some(value) = self.0.take() {
             return Ok(Some(value));
         }
 
@@ -46,7 +48,12 @@ impl Port for Channel {
 
         let value = self.0.recv(|_| true);
 
-        rt.host.scheduler.wait(co, async move { value.await.unwrap_or_else(|_| Answer::nothing()) });
+        rt.host.scheduler.wait(co, async move {
+            match value.await {
+                Ok(given) => Answer::of(move |lua| given.open().into_lua(lua)),
+                Err(_) => Answer::nothing(),
+            }
+        });
 
         Ok(None)
     }

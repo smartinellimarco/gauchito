@@ -149,6 +149,26 @@ fn a_cancelled_reader_gives_its_place_to_the_one_behind_it() {
 }
 
 #[test]
+fn a_value_given_to_a_reader_that_is_cancelled_goes_back_to_its_place() {
+    let seen = answered(
+        "local lock, log = gauchito.channel(), {}
+         local waits = coroutine.yield({ 'start', function()
+             coroutine.yield({ 'recv', lock })
+             log[#log + 1] = 'cancelled'
+         end })
+         coroutine.yield({ 'sleep', 1 })
+         coroutine.yield({ 'send', lock, 'uno' })
+         coroutine.yield({ 'send', lock, 'dos' })
+         coroutine.yield({ 'cancel', waits })
+         log[#log + 1] = coroutine.yield({ 'recv', lock })
+         log[#log + 1] = coroutine.yield({ 'recv', lock })
+         seen = table.concat(log, ' ')",
+    );
+
+    assert_eq!(seen, "uno dos");
+}
+
+#[test]
 fn close_wakes_every_reader_that_waits() {
     let seen = answered(
         "local ch, woke = gauchito.channel(), 0

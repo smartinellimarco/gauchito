@@ -46,7 +46,7 @@ const PACE: Duration = Duration::from_millis(50);
 
 pub(crate) struct Host {
     pub(crate) scheduler: Rc<Scheduler>,
-    pub(crate) inbox: Mailbox<Event>,
+    pub(crate) inbox: Rc<Mailbox<Event>>,
     pub(crate) files: Rc<Files>,
     pub(crate) clipboard: Clipboard,
     pub(crate) screen: RefCell<Option<Box<dyn Screen>>>,
@@ -56,7 +56,7 @@ impl Host {
     pub(crate) fn new(lua: &Lua) -> LuaResult<Host> {
         Ok(Host {
             scheduler: Rc::new(Scheduler::new(lua)?),
-            inbox: Mailbox::default(),
+            inbox: Rc::default(),
             files: Rc::default(),
             clipboard: Clipboard::default(),
             screen: RefCell::default(),

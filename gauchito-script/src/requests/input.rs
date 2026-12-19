@@ -35,7 +35,7 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaRe
         };
 
         match event {
-            Some(Ok(event)) => Answer::table(move |lua| event_table(lua, event)),
+            Some(Ok(event)) => Answer::table(move |lua| event_table(lua, event.open())),
             _ => Answer::nothing(),
         }
     });

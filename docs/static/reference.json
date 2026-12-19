@@ -48,7 +48,7 @@
             ]
           }
         ],
-        "prose": "Stops what `co` waits on, closes it, and returns right away. An answer already on its way to\n`co` is dropped. A program it ran is killed, and a write in flight finishes anyway. Cancelling\nthe coroutine of the config's function ends gau. Use it instead of `coroutine.close`, which gau\ndoesn't hear about.\n\nErrors: `cancel: a coroutine can't cancel itself`.\n",
+        "prose": "Stops what `co` waits on, closes it, and returns right away. An answer already on its way to\n`co` is dropped; an event, or what a `recv` took, goes back to its place for the next reader. A\nprogram it ran is killed, and a write in flight finishes anyway. Cancelling\nthe coroutine of the config's function ends gau. Use it instead of `coroutine.close`, which gau\ndoesn't hear about.\n\nErrors: `cancel: a coroutine can't cancel itself`.\n",
         "returns": [],
         "type": null
       },
