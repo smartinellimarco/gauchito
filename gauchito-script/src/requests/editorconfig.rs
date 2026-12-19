@@ -1,5 +1,5 @@
-use super::{Answer, Request};
-use crate::ScriptRuntime;
+use super::Request;
+use crate::{Answer, ScriptRuntime};
 use mlua::prelude::*;
 
 pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {

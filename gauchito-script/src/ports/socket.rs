@@ -13,8 +13,8 @@ use gauchito_core::disk::Refused;
 
 use super::stream::Stream;
 use super::{LuaPort, Port};
-use crate::ScriptRuntime;
-use crate::requests::{Answer, Request};
+use crate::requests::Request;
+use crate::{Answer, ScriptRuntime};
 
 struct Listening {
     listener: Arc<Mutex<UnixListener>>,
@@ -163,7 +163,7 @@ impl Port for Listener {
             tokio::select! {
                 accepted = listener.accept() => match accepted {
                     Ok((socket, _)) => Answer::of(move |lua| connection(socket).into_lua_multi(lua)),
-                    Err(_) => Answer::nothing(),
+                    Err(e) => Answer::failed(e.to_string()),
                 },
                 _ = closed.notified() => Answer::nothing(),
             }

@@ -3,9 +3,9 @@ use std::process::{Output, Stdio};
 use mlua::prelude::*;
 use tokio::io::AsyncWriteExt;
 
-use super::{Answer, Request};
-use crate::ScriptRuntime;
+use super::Request;
 use crate::objects::Text;
+use crate::{Answer, ScriptRuntime};
 
 pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {
     let argv = request.rest()?;

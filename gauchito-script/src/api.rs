@@ -9,9 +9,8 @@ use gauchito_core::marks::Namespace;
 use gauchito_core::{Buffer, Selection, Splice, paths};
 
 use crate::Host;
-use crate::objects::{LuaBuffer, LuaFrame, LuaMatcher, LuaNamespace, LuaSelection, LuaSplice, Text, known};
+use crate::objects::{LuaBuffer, LuaFrame, LuaMatcher, LuaNamespace, LuaSelection, LuaSplice, LuaStamp, Text, known};
 use crate::ports::{Channel, LuaPort, Stdio};
-use crate::requests::parse_stamp;
 
 const ALLOWED: &[&str] = &[
     "assert",
@@ -173,7 +172,7 @@ pub(crate) fn env(lua: &Lua, argv: Vec<String>, host: Rc<Host>) -> LuaResult<Lua
 
     gauchito.set("glob", glob)?;
 
-    gauchito.set("stamp", lua.create_function(parse_stamp)?)?;
+    gauchito.set("stamp", lua.create_function(LuaStamp::parse)?)?;
 
     let started = Instant::now();
     let now = lua.create_function(move |_, ()| Ok(started.elapsed().as_millis() as u64))?;

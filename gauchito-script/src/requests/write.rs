@@ -3,10 +3,9 @@ use std::path::{Path, PathBuf};
 use gauchito_core::disk::{self, Expected};
 use mlua::prelude::*;
 
-use super::stamp::{self, stamp_of};
-use super::{Answer, Request};
-use crate::ScriptRuntime;
-use crate::objects::Text;
+use super::Request;
+use crate::objects::{LuaStamp, Text};
+use crate::{Answer, ScriptRuntime};
 
 pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {
     let path: String = request.at(2)?;
@@ -22,7 +21,7 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaRe
         co,
         move || disk::resolve(&real).ok().and_then(|real| disk::works_in(&real)).into_iter().collect(),
         move || disk::save(Path::new(&path), &text.chunks(), expected, parents),
-        |stamp| stamp::answer(Some(stamp)),
+        |stamp| LuaStamp::answer(Some(stamp)),
     );
 
     Ok(None)
@@ -40,7 +39,7 @@ fn expected_of(request: &Request) -> LuaResult<Expected> {
         return Err(LuaError::runtime("write: needs expected, or force = true"));
     }
 
-    match stamp_of(expected, "write: expected")? {
+    match LuaStamp::read(expected, "write: expected")? {
         Some(stamp) => Ok(Expected::Stamp(stamp)),
         None => Ok(Expected::Nothing),
     }

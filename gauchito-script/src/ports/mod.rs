@@ -9,8 +9,8 @@ use std::rc::Rc;
 
 use mlua::prelude::*;
 
-use crate::ScriptRuntime;
-use crate::requests::{Answer, Request};
+use crate::requests::Request;
+use crate::{Answer, ScriptRuntime};
 
 pub(crate) use channel::Channel;
 pub(crate) use process::{environment, spawn};

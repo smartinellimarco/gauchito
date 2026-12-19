@@ -11,7 +11,6 @@ mod request;
 mod run;
 mod search;
 mod sleep;
-mod stamp;
 mod start;
 mod stat;
 mod suspend;
@@ -23,44 +22,8 @@ pub(crate) use walk::filter_of;
 
 use mlua::prelude::*;
 
-use crate::ScriptRuntime;
 use crate::ports;
-
-pub(crate) use stamp::parse as parse_stamp;
-
-type Make = dyn FnOnce(&Lua) -> LuaResult<LuaMultiValue>;
-
-pub(crate) struct Answer(Box<Make>);
-
-impl Answer {
-    pub(crate) fn of(make: impl FnOnce(&Lua) -> LuaResult<LuaMultiValue> + 'static) -> Answer {
-        Answer(Box::new(make))
-    }
-
-    pub(crate) fn table(make: impl FnOnce(&Lua) -> LuaResult<LuaTable> + 'static) -> Answer {
-        Answer::of(move |lua| make(lua)?.into_lua_multi(lua))
-    }
-
-    pub(crate) fn value(value: impl IntoLuaMulti + 'static) -> Answer {
-        Answer::of(move |lua| value.into_lua_multi(lua))
-    }
-
-    pub(crate) fn nothing() -> Answer {
-        Answer::value(())
-    }
-
-    pub(crate) fn done() -> Answer {
-        Answer::value(true)
-    }
-
-    pub(crate) fn failed(message: impl Into<String>) -> Answer {
-        Answer::value((LuaNil, message.into()))
-    }
-
-    pub(crate) fn into_lua(self, lua: &Lua) -> LuaResult<LuaMultiValue> {
-        (self.0)(lua)
-    }
-}
+use crate::{Answer, ScriptRuntime};
 
 impl ScriptRuntime {
     pub(crate) fn ask(&self, co: LuaThread, request: LuaValue) -> LuaResult<Option<Answer>> {

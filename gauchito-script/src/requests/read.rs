@@ -6,10 +6,9 @@ use ropey::Rope;
 use gauchito_core::disk::{self, Stamp};
 use gauchito_core::{Buffer, text_from_utf8};
 
-use super::stamp::LuaStamp;
-use super::{Answer, Request};
-use crate::ScriptRuntime;
-use crate::objects::LuaBuffer;
+use super::Request;
+use crate::objects::{LuaBuffer, LuaStamp};
+use crate::{Answer, ScriptRuntime};
 
 pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {
     let path: String = request.at(2)?;

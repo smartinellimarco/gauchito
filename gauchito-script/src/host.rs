@@ -11,12 +11,11 @@ use tokio::task::spawn_blocking;
 
 use gauchito_ui::Screen;
 
-use crate::Event;
 use crate::clipboard::Clipboard;
 use crate::files::Files;
 use crate::mailbox::Mailbox;
-use crate::requests::Answer;
 use crate::scheduler::Scheduler;
+use crate::{Answer, Event};
 
 struct StopOnDrop(Arc<AtomicBool>);
 
@@ -28,7 +27,7 @@ impl Drop for StopOnDrop {
 
 // Work on a thread of its own. Dropping it raises the flag the work looks at to stop. A panic there
 // is a failure like any other, so whoever waits always gets an answer.
-fn on_worker<T: Send + 'static>(
+pub(crate) fn on_worker<T: Send + 'static>(
     work: impl FnOnce(&AtomicBool) -> anyhow::Result<T> + Send + 'static,
 ) -> impl Future<Output = anyhow::Result<T>> {
     let stop = Arc::new(AtomicBool::new(false));
@@ -48,7 +47,7 @@ const PACE: Duration = Duration::from_millis(50);
 pub(crate) struct Host {
     pub(crate) scheduler: Rc<Scheduler>,
     pub(crate) inbox: Mailbox<Event>,
-    pub(crate) files: Files,
+    pub(crate) files: Rc<Files>,
     pub(crate) clipboard: Clipboard,
     pub(crate) screen: RefCell<Option<Box<dyn Screen>>>,
 }
@@ -58,7 +57,7 @@ impl Host {
         Ok(Host {
             scheduler: Rc::new(Scheduler::new(lua)?),
             inbox: Mailbox::default(),
-            files: Files::default(),
+            files: Rc::default(),
             clipboard: Clipboard::default(),
             screen: RefCell::default(),
         })

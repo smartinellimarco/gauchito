@@ -1,7 +1,9 @@
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
-use tokio::sync::Notify;
+use tokio::sync::futures::Notified;
+use tokio::sync::{Notify, mpsc};
 
 use gauchito_core::disk;
 
@@ -9,8 +11,8 @@ use gauchito_core::disk;
 pub(crate) struct Files {
     writing: Cell<usize>,
     works_in: RefCell<Vec<PathBuf>>,
-    pub(crate) changes: Notify,
-    pub(crate) watcher: RefCell<Option<disk::Watcher>>,
+    changes: Notify,
+    watcher: RefCell<Option<disk::Watcher>>,
 }
 
 impl Files {
@@ -46,5 +48,57 @@ impl Files {
 
     pub(crate) fn recheck(&self) {
         self.changes.notify_waiters();
+    }
+
+    pub(crate) fn changed(&self) -> Notified<'_> {
+        self.changes.notified()
+    }
+
+    pub(crate) fn watch(self: &Rc<Self>, folder: &Path) -> anyhow::Result<Watching> {
+        let mut watcher = self.watcher.borrow_mut();
+
+        if watcher.is_none() {
+            *watcher = Some(self.start_watcher()?);
+        }
+
+        if let Some(watcher) = watcher.as_mut() {
+            watcher.watch(folder)?;
+        }
+
+        Ok(Watching { files: self.clone(), folder: folder.to_path_buf() })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn watching(&self) -> usize {
+        self.watcher.borrow().as_ref().map_or(0, |watcher| watcher.watching())
+    }
+
+    fn start_watcher(self: &Rc<Self>) -> anyhow::Result<disk::Watcher> {
+        let (changes, mut heard) = mpsc::unbounded_channel();
+        let watcher = disk::Watcher::new(move || {
+            let _ = changes.send(());
+        })?;
+        let files = self.clone();
+
+        tokio::task::spawn_local(async move {
+            while heard.recv().await.is_some() {
+                files.recheck();
+            }
+        });
+
+        Ok(watcher)
+    }
+}
+
+pub(crate) struct Watching {
+    files: Rc<Files>,
+    folder: PathBuf,
+}
+
+impl Drop for Watching {
+    fn drop(&mut self) {
+        if let Some(watcher) = self.files.watcher.borrow_mut().as_mut() {
+            watcher.unwatch(&self.folder);
+        }
     }
 }

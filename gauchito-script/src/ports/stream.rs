@@ -4,9 +4,9 @@ use mlua::prelude::*;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::Mutex;
 
-use crate::ScriptRuntime;
 use crate::objects::Text;
-use crate::requests::{Answer, Request};
+use crate::requests::Request;
+use crate::{Answer, ScriptRuntime};
 
 pub(crate) type Source = Box<dyn AsyncRead + Send + Unpin>;
 pub(crate) type Sink = Box<dyn AsyncWrite + Send + Unpin>;
@@ -112,8 +112,9 @@ impl Stream {
                 let reading = &mut *reading;
 
                 match reading.source.read_buf(&mut reading.pending).await {
-                    Ok(0) | Err(_) => return Answer::nothing(),
+                    Ok(0) => return Answer::nothing(),
                     Ok(_) => {}
+                    Err(e) => return Answer::failed(e.to_string()),
                 }
             }
         });

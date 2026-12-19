@@ -1233,8 +1233,8 @@ function gauchito.stamp(text) end
 ---@answer true done
 
 --- Reads a spawned program's stdout: up to and with `upto`, or exactly `n` bytes. Answers nil once
---- the output ends, or fails to read, before the answer is complete; what it read stays for the
---- next `recv`, as it does for a cancelled one. Only one coroutine at a time can read a program.
+--- the output ends before the answer is complete, and nil and the system's message when it can't be
+--- read; what it read stays for the next `recv`, as it does for a cancelled one. Only one coroutine at a time can read a program.
 ---
 --- Errors: `recv: either a non empty upto or n`; `recv: another coroutine is reading`.
 ---
@@ -1267,8 +1267,8 @@ function gauchito.stamp(text) end
 ---@answer true done
 
 --- Starts listening on a unix socket at `path` and answers the listener. Each `recv` on it answers
---- the next connection, which sends and reads as a spawned program does, and nil once the listener
---- is closed. `close` stops listening and removes the socket's file, as dropping the listener does.
+--- the next connection, which sends and reads as a spawned program does, nil once the listener is
+--- closed, and nil and the system's message when a connection can't be taken. `close` stops listening and removes the socket's file, as dropping the listener does.
 ---
 --- Only one listener at a time holds a path, and it holds it until it closes or its gau ends, however
 --- it ends: a socket left there by a listener that died is taken over. A path that someone listens
@@ -1307,10 +1307,10 @@ function gauchito.stamp(text) end
 ---
 --- The screen draws on the terminal, so a `send` once gau has taken it is an error. It never takes
 --- it when stdout is a file or a pipe, or when the config asks for no frame, mouse, suspend or
---- input from the terminal. Keys come from the terminal, so a `recv` when stdin is the terminal is
---- an error too.
+--- input from the terminal. Keys come from the terminal, so when stdin is the terminal a `recv`
+--- answers nil and `stdin is the terminal`.
 ---
---- Errors: `send: the screen has the terminal`; `recv: stdin is the terminal`.
+--- Errors: `send: the screen has the terminal`.
 ---
 --- ```lua
 --- coroutine.yield({ 'send', gauchito.stdio, 'hola\n' })

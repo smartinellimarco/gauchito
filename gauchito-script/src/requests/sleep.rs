@@ -2,8 +2,8 @@ use std::time::Duration;
 
 use mlua::prelude::*;
 
-use super::{Answer, Request};
-use crate::ScriptRuntime;
+use super::Request;
+use crate::{Answer, ScriptRuntime};
 
 pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {
     let ms: u64 = request.at(2)?;

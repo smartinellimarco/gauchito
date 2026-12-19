@@ -39,6 +39,7 @@ path, since you already have it. The reference says which request answers which:
 | `'not a stamp'` | the text given to `gauchito.stamp` didn't come from `tostring` of a stamp | a bug in the config or in the peer: show it |
 | `'too long'` | the path given to `listen` is longer than a socket's can be | listen at a shorter path, and say where it was |
 | `'nobody listens'` | the socket's file is there but its listener is gone | listen there, or start whoever listens |
+| `'stdin is the terminal'` | nothing was piped to `gau`, so `gauchito.stdio` has nothing to read | start without it |
 | `'closed'` | the program's stdin or the channel was closed with `close` | a bug in the config: nothing more goes there |
 
 Any other message comes from the system, a program, or the regex parser, and is meant to be shown

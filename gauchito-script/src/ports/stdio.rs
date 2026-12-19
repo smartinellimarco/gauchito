@@ -8,8 +8,8 @@ use tokio::io::AsyncWrite;
 
 use super::Port;
 use super::stream::Stream;
-use crate::ScriptRuntime;
-use crate::requests::{Answer, Request};
+use crate::requests::Request;
+use crate::{Answer, ScriptRuntime};
 
 pub(crate) struct Stdio(Stream);
 
@@ -54,7 +54,7 @@ impl Port for Stdio {
 
     fn recv(&self, rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {
         if std::io::stdin().is_terminal() {
-            return Err(LuaError::runtime("recv: stdin is the terminal"));
+            return Ok(Some(Answer::failed("stdin is the terminal")));
         }
 
         self.0.recv(rt, co, request)

@@ -1,7 +1,7 @@
 use mlua::prelude::*;
 
-use super::{Answer, Request};
-use crate::ScriptRuntime;
+use super::Request;
+use crate::{Answer, ScriptRuntime};
 
 pub(super) fn ask(rt: &ScriptRuntime, _co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {
     request.finish()?;

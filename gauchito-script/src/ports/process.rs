@@ -7,8 +7,8 @@ use tokio::process::{Child, Command};
 
 use super::stream::Stream;
 use super::{LuaPort, Port};
-use crate::ScriptRuntime;
-use crate::requests::{Answer, Request};
+use crate::requests::Request;
+use crate::{Answer, ScriptRuntime};
 
 struct Process {
     child: RefCell<Child>,

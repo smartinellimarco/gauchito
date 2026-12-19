@@ -1,3 +1,4 @@
+mod answer;
 mod api;
 mod clipboard;
 mod event;
@@ -21,6 +22,7 @@ use gauchito_ui::{Input, Screen};
 
 use host::Host;
 
+pub(crate) use answer::Answer;
 pub(crate) use event::Event;
 
 pub struct ScriptRuntime {
@@ -31,7 +33,6 @@ pub struct ScriptRuntime {
     config: RefCell<Option<LuaFunction>>,
 }
 
-// The main coroutine runs the config from its first line, and then the function it returns.
 const MAIN: &str = "
 local config = ...
 

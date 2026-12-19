@@ -10,8 +10,7 @@ use mlua::prelude::*;
 use tokio::sync::Notify;
 use tokio::task::AbortHandle;
 
-use crate::requests::Answer;
-use crate::{Event, ScriptRuntime};
+use crate::{Answer, Event, ScriptRuntime};
 
 type Work = Pin<Box<dyn Future<Output = Answer>>>;
 

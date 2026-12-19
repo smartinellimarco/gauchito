@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use gauchito_core::disk;
 use mlua::prelude::*;
 
-use super::{Answer, Request};
-use crate::ScriptRuntime;
+use super::Request;
+use crate::{Answer, ScriptRuntime};
 
 pub(super) fn mkdir(rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {
     let path = path(request, 2)?;

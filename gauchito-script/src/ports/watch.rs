@@ -9,8 +9,8 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use gauchito_core::disk::{Change, TreeWatcher};
 
 use super::{LuaPort, Port};
-use crate::ScriptRuntime;
-use crate::requests::{Answer, Request, filter_of};
+use crate::requests::{Request, filter_of};
+use crate::{Answer, ScriptRuntime};
 
 struct Watch {
     watcher: RefCell<Option<TreeWatcher>>,

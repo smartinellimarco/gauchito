@@ -1,9 +1,9 @@
 use mlua::prelude::*;
 
 use super::Port;
-use crate::ScriptRuntime;
 use crate::mailbox::Mailbox;
-use crate::requests::{Answer, Request};
+use crate::requests::Request;
+use crate::{Answer, ScriptRuntime};
 
 #[derive(Default)]
 pub(crate) struct Channel(Mailbox<Answer>);
