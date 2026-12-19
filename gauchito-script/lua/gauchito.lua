@@ -931,7 +931,7 @@ function gauchito.width(text) end
 ---@field [2] integer # ms
 
 --- Makes a channel: a queue one coroutine waits on while others send to it. It is how background
---- coroutines hand their results over, and where `walk` and `grep` put what they find with `into`.
+--- coroutines hand their results over.
 ---@return gauchito.Channel
 function gauchito.channel() end
 
@@ -1347,8 +1347,12 @@ gauchito.stdio = nil
 ---@field [5]? integer # to
 ---@answer { from: integer, to: integer }[] hits
 
---- Answers the paths under `dir`, relative to it, siblings sorted by name, and a folder ends in
---- `/`. Every entry shows unless an option leaves it out, and what is left out takes what's under
+--- Lists the paths under `dir`, relative to it, siblings sorted by name, and a folder ends in `/`.
+--- It answers a handle at once: `recv` on it answers the paths found since the last `recv`, waiting
+--- for the first, and nil once the walk is over, or all of them with `all = true`. It stops with
+--- `close`, or once nothing holds its handle.
+---
+--- Every entry shows unless an option leaves it out, and what is left out takes what's under
 --- it: `depth` keeps that many levels, `exclude` drops entries by name, `skip_hidden` drops the
 --- names that start with `.`, and `ignore` applies ignore files. `watch` takes the same options.
 ---
@@ -1360,25 +1364,12 @@ gauchito.stdio = nil
 --- repository keeps a file its `.gitignore` leaves out. Under `skip_hidden` a hidden name stays out
 --- even when an ignore file keeps it.
 ---
---- With `into`, the paths go to that channel as it finds them, in lists: the first as soon as there
---- is one, then what was found since the last a moment later, and the request answers true when the
---- walk is over. A picker shows what was found so far instead of waiting for a big folder. It stops
---- early once the channel is closed, or when its coroutine is cancelled.
----
 --- Fails with `missing`, `is not a folder`, or the system's message. An entry it can't read is left
 --- out.
 ---
---- Errors: `walk: into takes a channel`.
----
 --- ```lua
---- local paths = coroutine.yield({ 'walk', gauchito.cwd, ignore = true, exclude = { '.git' } })
----
---- local found = gauchito.channel()
---- coroutine.yield({ 'start', function()
----     coroutine.yield({ 'walk', gauchito.cwd, ignore = true, into = found })
----     coroutine.yield({ 'close', found })
---- end })
---- local some = coroutine.yield({ 'recv', found })
+--- local found <close> = coroutine.yield({ 'walk', gauchito.cwd, ignore = true, exclude = { '.git' } })
+--- local paths = coroutine.yield({ 'recv', found, all = true })
 --- ```
 ---@class gauchito.WalkRequest
 ---@field [1] "walk"
@@ -1387,19 +1378,19 @@ gauchito.stdio = nil
 ---@field ignore? boolean
 ---@field skip_hidden? boolean
 ---@field exclude? string[]
----@field into? gauchito.Channel # where the paths go as they are found
----@answer string[] | true paths # true with `into`
+---@answer gauchito.Process found # its `recv` answers a `string[]`
 
---- Answers every line under `dir` that matches the regex `pattern`, in the regular files `walk`
---- lists, symlinks left out, as `{ path, line, column, text }`: the path relative to `dir`, the
---- line and the byte of the first match in it from 0, and the line without its line break. It takes
---- `walk`'s options, and `skip_binary` skips a file with a NUL byte, as rg does.
+--- Finds every line under `dir` that matches the regex `pattern`, in the regular files `walk` lists,
+--- symlinks left out. It answers a handle, read as `walk`'s, and each hit is
+--- `{ path, line, column, text }`: the path relative to `dir`, the line and the byte of the first
+--- match in it from 0, and the line without its line break. It takes `walk`'s options, and `skip_binary` skips a file with a NUL byte, as rg does.
 ---
 --- Fails as `walk` does, with `missing`, `is not a folder`, or the system's message, and with the
 --- regex's message when the pattern doesn't parse.
 ---
 --- ```lua
---- local hits = coroutine.yield({ 'grep', gauchito.cwd, 'TODO', ignore = true, skip_binary = true })
+--- local found <close> = coroutine.yield({ 'grep', gauchito.cwd, 'TODO', ignore = true, skip_binary = true })
+--- local hits = coroutine.yield({ 'recv', found, all = true })
 --- ```
 ---@class gauchito.GrepRequest
 ---@field [1] "grep"
@@ -1410,8 +1401,7 @@ gauchito.stdio = nil
 ---@field skip_hidden? boolean
 ---@field exclude? string[]
 ---@field skip_binary? boolean
----@field into? gauchito.Channel # where the hits go as they are found, as in `walk`
----@answer { path: string, line: integer, column: integer, text: string }[] | true hits # true with `into`
+---@answer gauchito.Process found # its `recv` answers a `{ path: string, line: integer, column: integer, text: string }[]`
 
 --- Makes a matcher over `items`, the list `match` ranks. The list goes into the host once, so a
 --- query on a big one doesn't cross it again. `paths = true` scores the way a file picker wants: a
@@ -1426,7 +1416,7 @@ function gauchito.matcher(items, opts) end
 ---@field len integer # how many items
 local matcher = {}
 
---- Puts `items` at the end of the list, as a walk into a channel hands them over. A match already
+--- Puts `items` at the end of the list, as `recv` on a walk answers them. A match already
 --- asked ranks the list as it was.
 ---@param items string[]
 function matcher:add(items) end

@@ -277,7 +277,7 @@ fn a_walk_of_a_project() {
     let took = each(20, |_| {
         let mut count = 0;
 
-        disk::walk(&root, filter(), &AtomicBool::new(false), |_| count += 1).unwrap();
+        disk::Walk::new(&root, filter()).unwrap().run(&AtomicBool::new(false), |_| count += 1);
         assert_eq!(count, 2_102);
     });
 

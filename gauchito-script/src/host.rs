@@ -3,10 +3,8 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
 
 use mlua::prelude::*;
-use tokio::sync::mpsc;
 use tokio::task::spawn_blocking;
 
 use gauchito_ui::Screen;
@@ -41,9 +39,6 @@ pub(crate) fn on_worker<T: Send + 'static>(
     }
 }
 
-const BATCH: usize = 16384;
-const PACE: Duration = Duration::from_millis(50);
-
 pub(crate) struct Host {
     pub(crate) scheduler: Rc<Scheduler>,
     pub(crate) inbox: Rc<Mailbox<Event>>,
@@ -72,36 +67,6 @@ impl Host {
         self.scheduler.wait(co, async move {
             match on_worker(work).await {
                 Ok(done) => answer(done),
-                Err(e) => Answer::failed(e.to_string()),
-            }
-        });
-    }
-
-    pub(crate) fn stream<T: Send + 'static>(
-        self: &Rc<Self>,
-        co: LuaThread,
-        work: impl FnOnce(&AtomicBool, &mut dyn FnMut(T)) -> anyhow::Result<()> + Send + 'static,
-        deliver: impl Fn(Vec<T>) -> bool + 'static,
-    ) {
-        self.scheduler.wait(co, async move {
-            let (out, mut found) = mpsc::unbounded_channel();
-            let worker = on_worker(move |stop| {
-                work(stop, &mut |item| {
-                    let _ = out.send(item);
-                })
-            });
-            let mut items = Vec::new();
-
-            while found.recv_many(&mut items, BATCH).await > 0 {
-                if !deliver(std::mem::take(&mut items)) {
-                    return Answer::done();
-                }
-
-                tokio::time::sleep(PACE).await;
-            }
-
-            match worker.await {
-                Ok(()) => Answer::done(),
                 Err(e) => Answer::failed(e.to_string()),
             }
         });

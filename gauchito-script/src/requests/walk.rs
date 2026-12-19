@@ -2,38 +2,34 @@ use std::path::Path;
 
 use gauchito_core::disk;
 use mlua::prelude::*;
+use tokio::sync::mpsc;
 
 use super::Request;
-use crate::ports::LuaPort;
+use crate::host::on_worker;
+use crate::ports::{Found, LuaPort};
 use crate::{Answer, ScriptRuntime};
 
 pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {
     let dir: String = request.at(2)?;
     let filter = filter_of(request)?;
-    let into = LuaPort::into(request, "walk")?;
 
     request.finish()?;
 
-    let Some(into) = into else {
-        rt.host.work(
-            co,
-            move |stop| {
-                let mut paths = Vec::new();
-
-                disk::walk(Path::new(&dir), filter, stop, |path| paths.push(path))?;
-
-                Ok(paths)
-            },
-            Answer::value,
-        );
-
-        return Ok(None);
-    };
-
-    rt.host.stream(
+    rt.host.work(
         co,
-        move |stop, each| disk::walk(Path::new(&dir), filter, stop, each),
-        move |paths: Vec<String>| into.channel().is_some_and(|channel| channel.push(Answer::value(paths))),
+        move |_| disk::Walk::new(Path::new(&dir), filter),
+        |walk| {
+            let (sender, paths) = mpsc::unbounded_channel();
+            let walking = on_worker(move |stop| {
+                walk.run(stop, |path| {
+                    let _ = sender.send(path);
+                });
+
+                Ok(())
+            });
+
+            Answer::value(LuaPort::new(Found::new(walking, paths, |lua, paths| lua.create_sequence_from(paths))))
+        },
     );
 
     Ok(None)

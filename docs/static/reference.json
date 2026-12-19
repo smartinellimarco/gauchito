@@ -78,7 +78,7 @@
         "kind": "function",
         "name": "gauchito.channel",
         "params": [],
-        "prose": "Makes a channel: a queue one coroutine waits on while others send to it. It is how background\ncoroutines hand their results over, and where `walk` and `grep` put what they find with `into`.\n",
+        "prose": "Makes a channel: a queue one coroutine waits on while others send to it. It is how background\ncoroutines hand their results over.\n",
         "returns": [
           {
             "desc": "",
@@ -4885,22 +4885,6 @@
                 "text": "string[]"
               }
             ]
-          },
-          {
-            "desc": "where the paths go as they are found",
-            "name": "into?",
-            "type": [
-              {
-                "text": ""
-              },
-              {
-                "href": "../background-work/#channel",
-                "text": "Channel"
-              },
-              {
-                "text": ""
-              }
-            ]
           }
         ],
         "id": "walk-request",
@@ -4917,14 +4901,21 @@
             ]
           }
         ],
-        "prose": "Answers the paths under `dir`, relative to it, siblings sorted by name, and a folder ends in\n`/`. Every entry shows unless an option leaves it out, and what is left out takes what's under\nit: `depth` keeps that many levels, `exclude` drops entries by name, `skip_hidden` drops the\nnames that start with `.`, and `ignore` applies ignore files. `watch` takes the same options.\n\nWith `ignore`, the first file that matches a path decides, in this order: the `.ignore` files\nfrom the path's folder up to `/`, the `.gitignore` files up to the repository's root, the\nrepository's `.git/info/exclude`, and git's global ignore file. A line that starts with `!`\nkeeps the path. A folder that holds `.git` or `.jj` is a repository's root, and outside one a\n`.gitignore` doesn't count. It is ripgrep's order, so a `!` line in a `.ignore` above the\nrepository keeps a file its `.gitignore` leaves out. Under `skip_hidden` a hidden name stays out\neven when an ignore file keeps it.\n\nWith `into`, the paths go to that channel as it finds them, in lists: the first as soon as there\nis one, then what was found since the last a moment later, and the request answers true when the\nwalk is over. A picker shows what was found so far instead of waiting for a big folder. It stops\nearly once the channel is closed, or when its coroutine is cancelled.\n\nFails with `missing`, `is not a folder`, or the system's message. An entry it can't read is left\nout.\n\nErrors: `walk: into takes a channel`.\n\n```lua\nlocal paths = coroutine.yield({ 'walk', gauchito.cwd, ignore = true, exclude = { '.git' } })\n\nlocal found = gauchito.channel()\ncoroutine.yield({ 'start', function()\n    coroutine.yield({ 'walk', gauchito.cwd, ignore = true, into = found })\n    coroutine.yield({ 'close', found })\nend })\nlocal some = coroutine.yield({ 'recv', found })\n```\n",
+        "prose": "Lists the paths under `dir`, relative to it, siblings sorted by name, and a folder ends in `/`.\nIt answers a handle at once: `recv` on it answers the paths found since the last `recv`, waiting\nfor the first, and nil once the walk is over, or all of them with `all = true`. It stops with\n`close`, or once nothing holds its handle.\n\nEvery entry shows unless an option leaves it out, and what is left out takes what's under\nit: `depth` keeps that many levels, `exclude` drops entries by name, `skip_hidden` drops the\nnames that start with `.`, and `ignore` applies ignore files. `watch` takes the same options.\n\nWith `ignore`, the first file that matches a path decides, in this order: the `.ignore` files\nfrom the path's folder up to `/`, the `.gitignore` files up to the repository's root, the\nrepository's `.git/info/exclude`, and git's global ignore file. A line that starts with `!`\nkeeps the path. A folder that holds `.git` or `.jj` is a repository's root, and outside one a\n`.gitignore` doesn't count. It is ripgrep's order, so a `!` line in a `.ignore` above the\nrepository keeps a file its `.gitignore` leaves out. Under `skip_hidden` a hidden name stays out\neven when an ignore file keeps it.\n\nFails with `missing`, `is not a folder`, or the system's message. An entry it can't read is left\nout.\n\n```lua\nlocal found <close> = coroutine.yield({ 'walk', gauchito.cwd, ignore = true, exclude = { '.git' } })\nlocal paths = coroutine.yield({ 'recv', found, all = true })\n```\n",
         "returns": [
           {
-            "desc": "true with `into`",
-            "name": "paths",
+            "desc": "its `recv` answers a `string[]`",
+            "name": "found",
             "type": [
               {
-                "text": "string[] | true"
+                "text": ""
+              },
+              {
+                "href": "../programs/#process",
+                "text": "Process"
+              },
+              {
+                "text": ""
               }
             ]
           }
@@ -4977,22 +4968,6 @@
                 "text": "boolean"
               }
             ]
-          },
-          {
-            "desc": "where the hits go as they are found, as in `walk`",
-            "name": "into?",
-            "type": [
-              {
-                "text": ""
-              },
-              {
-                "href": "../background-work/#channel",
-                "text": "Channel"
-              },
-              {
-                "text": ""
-              }
-            ]
           }
         ],
         "id": "grep-request",
@@ -5018,14 +4993,21 @@
             ]
           }
         ],
-        "prose": "Answers every line under `dir` that matches the regex `pattern`, in the regular files `walk`\nlists, symlinks left out, as `{ path, line, column, text }`: the path relative to `dir`, the\nline and the byte of the first match in it from 0, and the line without its line break. It takes\n`walk`'s options, and `skip_binary` skips a file with a NUL byte, as rg does.\n\nFails as `walk` does, with `missing`, `is not a folder`, or the system's message, and with the\nregex's message when the pattern doesn't parse.\n\n```lua\nlocal hits = coroutine.yield({ 'grep', gauchito.cwd, 'TODO', ignore = true, skip_binary = true })\n```\n",
+        "prose": "Finds every line under `dir` that matches the regex `pattern`, in the regular files `walk` lists,\nsymlinks left out. It answers a handle, read as `walk`'s, and each hit is\n`{ path, line, column, text }`: the path relative to `dir`, the line and the byte of the first\nmatch in it from 0, and the line without its line break. It takes `walk`'s options, and `skip_binary` skips a file with a NUL byte, as rg does.\n\nFails as `walk` does, with `missing`, `is not a folder`, or the system's message, and with the\nregex's message when the pattern doesn't parse.\n\n```lua\nlocal found <close> = coroutine.yield({ 'grep', gauchito.cwd, 'TODO', ignore = true, skip_binary = true })\nlocal hits = coroutine.yield({ 'recv', found, all = true })\n```\n",
         "returns": [
           {
-            "desc": "true with `into`",
-            "name": "hits",
+            "desc": "its `recv` answers a `{ path: string, line: integer, column: integer, text: string }[]`",
+            "name": "found",
             "type": [
               {
-                "text": "{ path: string, line: integer, column: integer, text: string }[] | true"
+                "text": ""
+              },
+              {
+                "href": "../programs/#process",
+                "text": "Process"
+              },
+              {
+                "text": ""
               }
             ]
           }
@@ -5114,7 +5096,7 @@
             ]
           }
         ],
-        "prose": "Puts `items` at the end of the list, as a walk into a channel hands them over. A match already\nasked ranks the list as it was.\n",
+        "prose": "Puts `items` at the end of the list, as `recv` on a walk answers them. A match already\nasked ranks the list as it was.\n",
         "returns": [],
         "type": null
       },

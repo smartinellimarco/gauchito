@@ -179,36 +179,39 @@ The search runs on a copy of the text as it was when you asked (see
 ## Listing a folder
 
 ```lua
-local paths = coroutine.yield({ 'walk', gauchito.cwd, ignore = true, exclude = { '.git' } })
+local found <close> = coroutine.yield({ 'walk', gauchito.cwd, ignore = true, exclude = { '.git' } })
+local paths = coroutine.yield({ 'recv', found, all = true })
 -- { 'README.md', 'src/', 'src/main.rs', ... }
 ```
 
-It answers every path under the folder, relative to it, sorted by name, with folders ending in `/`.
+`walk` answers a handle to what it finds, and `recv` with `all = true` waits for all of it: every
+path under the folder, relative to it, sorted by name, with folders ending in `/`.
 Everything is listed unless an option leaves it out: `gau` applies no ignore file and hides nothing
 on its own. The [reference](../../reference/search/#walk-request) has the options.
 
 When it fails, it answers `nil` and a message (see [Errors](@/concepts/errors.md#request-failures)).
 
-A big folder takes a while to list. With `into = channel`, `walk` sends the paths to a
-[channel](@/concepts/background.md) as it finds them, a list at a time, so a picker can show the
-first ones at once:
+A big folder takes a while to list. Without `all`, `recv` answers the paths found since the last
+one, waiting for the first, so a picker can show some at once:
 
 ```lua
-local found = gauchito.channel()
-coroutine.yield({ 'start', function()
-    coroutine.yield({ 'walk', gauchito.cwd, ignore = true, into = found })
-    coroutine.yield({ 'close', found })
-end })
-
-local paths = coroutine.yield({ 'recv', found })   -- the first list; nil once the walk is over
+while true do
+    local paths = coroutine.yield({ 'recv', found })   -- nil once the walk is over
+    if not paths then break end
+    show(paths)
+end
 ```
 
-`grep` takes `into` the same way.
+A reader that asks at once gets many short lists; one that sleeps between two gets fewer and
+longer ones. The walk stops with `close`, or once nothing holds its handle. `<close>` lets go of it
+when the block ends, also when the coroutine is [cancelled](@/concepts/background.md#cancelling),
+so a search that was replaced doesn't keep reading the disk.
 
 ## Grep
 
 ```lua
-local hits = coroutine.yield({ 'grep', gauchito.cwd, 'TODO', ignore = true, skip_binary = true })
+local found <close> = coroutine.yield({ 'grep', gauchito.cwd, 'TODO', ignore = true, skip_binary = true })
+local hits = coroutine.yield({ 'recv', found, all = true })
 -- { { path = 'src/main.rs', line = 41, column = 7, text = '    // TODO: ...' }, ... }
 ```
 
@@ -226,7 +229,8 @@ A fuzzy matcher ranks a list of strings by how well they match what the user is 
 file picker does. First you hand the list to `gau`, once:
 
 ```lua
-local files = coroutine.yield({ 'walk', gauchito.cwd, ignore = true })
+local found <close> = coroutine.yield({ 'walk', gauchito.cwd, ignore = true })
+local files = coroutine.yield({ 'recv', found, all = true })
 local matcher = gauchito.matcher(files, { paths = true })
 ```
 

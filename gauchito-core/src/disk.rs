@@ -18,8 +18,8 @@ mod walk;
 mod watch;
 
 pub use filter::Filter;
-pub use grep::{Hit, grep};
-pub use walk::walk;
+pub use grep::{Grep, Hit};
+pub use walk::Walk;
 pub use watch::{Change, TreeWatcher, Watcher};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

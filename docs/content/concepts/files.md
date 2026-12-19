@@ -175,8 +175,7 @@ A path is relative to the folder watched and a folder ends in `/`, as `walk` nam
 options leave out the paths `walk` leaves out. A removed path has nothing left to look at, so a
 removed folder comes without its `/`. A rename is its old path removed and its new one created. A
 folder removed or moved away comes alone, without what was under it, and so does a folder moved
-in. Your own writes show too, as changes of the file. As with a program, only one coroutine at a
-time can `recv` from a watch, and the watch stops once nothing holds its handle.
+in. Your own writes show too, as changes of the file. The watch stops once nothing holds its handle.
 
 `watch` answers once it watches, so a listing taken after the answer misses no change. To keep the
 listing of a folder up to date, as a file tree does, watch first, walk second, and apply each
@@ -185,7 +184,8 @@ change to the listing:
 ```lua
 local w = coroutine.yield({ 'watch', dir, ignore = true })
 local listing = {}
-for _, path in ipairs(coroutine.yield({ 'walk', dir, ignore = true })) do listing[path] = true end
+local found <close> = coroutine.yield({ 'walk', dir, ignore = true })
+for _, path in ipairs(coroutine.yield({ 'recv', found, all = true })) do listing[path] = true end
 
 for _, change in ipairs(coroutine.yield({ 'recv', w })) do
     if change.kind == 'created' then

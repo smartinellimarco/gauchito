@@ -221,7 +221,7 @@ fn a_listing_with_its_changes_applied_is_a_new_listing() {
             "{UNTIL_SEEN}
              local function listing()
                  local set = {{}}
-                 for _, path in ipairs(coroutine.yield({{ 'walk', dir }})) do set[path] = true end
+                 for _, path in ipairs(coroutine.yield({{ 'recv', coroutine.yield({{ 'walk', dir }}), all = true }})) do set[path] = true end
                  return set
              end
              local function text(set)
@@ -246,7 +246,7 @@ fn a_listing_with_its_changes_applied_is_a_new_listing() {
                  if kind == 'created' then
                      list[path] = true
                      if path:sub(-1) == '/' then
-                         for _, inside in ipairs(coroutine.yield({{ 'walk', dir .. '/' .. path }})) do list[path .. inside] = true end
+                         for _, inside in ipairs(coroutine.yield({{ 'recv', coroutine.yield({{ 'walk', dir .. '/' .. path }}), all = true }})) do list[path .. inside] = true end
                      end
                  elseif kind == 'removed' then
                      for listed in pairs(list) do

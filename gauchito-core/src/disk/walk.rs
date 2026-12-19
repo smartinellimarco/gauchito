@@ -1,36 +1,40 @@
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::filter::{Filter, Selector};
 use super::folder;
 
-pub fn walk(dir: &Path, filter: Filter, cancelled: &AtomicBool, mut each: impl FnMut(String)) -> anyhow::Result<()> {
-    folder(dir)?;
-
-    entries(dir, filter, cancelled, &mut |path, kind| {
-        let mut path = path.to_string_lossy().into_owned();
-
-        if kind.is_dir() {
-            path.push('/');
-        }
-
-        each(path);
-    })
+pub struct Walk {
+    pub(super) root: PathBuf,
+    selector: Selector,
 }
 
-pub(super) fn entries(
-    dir: &Path,
-    filter: Filter,
-    cancelled: &AtomicBool,
-    each: &mut dyn FnMut(&Path, fs::FileType),
-) -> anyhow::Result<()> {
-    let root = fs::canonicalize(dir)?;
-    let mut selector = Selector::new(&root, filter);
+impl Walk {
+    pub fn new(dir: &Path, filter: Filter) -> anyhow::Result<Walk> {
+        folder(dir)?;
 
-    visit(&root, Path::new(""), &mut selector, cancelled, each);
+        let root = fs::canonicalize(dir)?;
+        let selector = Selector::new(&root, filter);
 
-    Ok(())
+        Ok(Walk { root, selector })
+    }
+
+    pub fn run(self, cancelled: &AtomicBool, mut each: impl FnMut(String)) {
+        self.entries(cancelled, &mut |path, kind| {
+            let mut path = path.to_string_lossy().into_owned();
+
+            if kind.is_dir() {
+                path.push('/');
+            }
+
+            each(path);
+        });
+    }
+
+    pub(super) fn entries(mut self, cancelled: &AtomicBool, each: &mut dyn FnMut(&Path, fs::FileType)) {
+        visit(&self.root, Path::new(""), &mut self.selector, cancelled, each);
+    }
 }
 
 fn visit(

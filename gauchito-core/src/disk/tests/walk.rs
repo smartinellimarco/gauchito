@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use ignore::WalkBuilder;
 
 use super::dir;
-use crate::disk::{Filter, walk};
+use crate::disk::{Filter, Walk};
 
 fn project() -> Filter {
     Filter { ignore: true, exclude: vec![".git".into()], ..Filter::default() }
@@ -14,7 +14,7 @@ fn project() -> Filter {
 fn listed(root: &Path, filter: Filter) -> Vec<String> {
     let mut paths = Vec::new();
 
-    walk(root, filter, &AtomicBool::new(false), |path| paths.push(path)).unwrap();
+    Walk::new(root, filter).unwrap().run(&AtomicBool::new(false), |path| paths.push(path));
 
     paths
 }
@@ -58,7 +58,7 @@ fn walk_leaves_out_what_its_filter_says() {
     );
     assert_eq!(listed(&root, Filter::default()).len(), 8);
 
-    let missing = walk(&root.join("nope"), Filter::default(), &AtomicBool::new(false), |_| {}).unwrap_err();
+    let missing = Walk::new(&root.join("nope"), Filter::default()).err().unwrap();
 
     assert_eq!(missing.to_string(), "missing");
 }
@@ -72,11 +72,10 @@ fn a_walk_stops_once_cancelled() {
     let cancelled = AtomicBool::new(false);
     let mut paths = Vec::new();
 
-    walk(&root, Filter::default(), &cancelled, |path| {
+    Walk::new(&root, Filter::default()).unwrap().run(&cancelled, |path| {
         paths.push(path);
         cancelled.store(true, Ordering::Relaxed);
-    })
-    .unwrap();
+    });
 
     assert_eq!(paths, ["a.txt"]);
 }

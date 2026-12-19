@@ -11,7 +11,8 @@ the start of the tutorial's main function.
 local picker
 
 local function pick_file()
-    local files = coroutine.yield({ 'walk', gauchito.cwd, ignore = true, exclude = { '.git' } })
+    local found <close> = coroutine.yield({ 'walk', gauchito.cwd, ignore = true, exclude = { '.git' } })
+    local files = coroutine.yield({ 'recv', found, all = true })
     local matcher = gauchito.matcher(files, { paths = true })
     picker = { files = files, query = '', selected = 1 }
     picker.hits = coroutine.yield({ 'match', matcher, '', 50 })
@@ -43,18 +44,15 @@ making the matcher.
 
 ## Filling it as the walk goes
 
-A big project takes a while to list. With `into`, `walk` sends the paths to a channel as it finds
-them, and [`matcher:add`](../../reference/search/#matcher-add) takes them, so the picker opens at once and fills in. One coroutine walks,
-another reads the channel and tells the main loop:
+A big project takes a while to list. `recv` without `all` answers the paths found since the last
+one, and [`matcher:add`](../../reference/search/#matcher-add) takes them, so the picker opens at
+once and fills in. A coroutine reads them and tells the main loop, and its `sleep` says how often
+the list grows:
 
 ```lua,check
 local function fill(files, matcher)
-    local found = gauchito.channel()
     coroutine.yield({ 'start', function()
-        coroutine.yield({ 'walk', gauchito.cwd, ignore = true, exclude = { '.git' }, into = found })
-        coroutine.yield({ 'close', found })
-    end })
-    coroutine.yield({ 'start', function()
+        local found <close> = coroutine.yield({ 'walk', gauchito.cwd, ignore = true, exclude = { '.git' } })
         while true do
             local paths = coroutine.yield({ 'recv', found })
             if not paths then break end
@@ -63,6 +61,7 @@ local function fill(files, matcher)
             end
             matcher:add(paths)
             coroutine.yield({ 'post', { kind = 'filled' } })
+            coroutine.yield({ 'sleep', 50 })
         end
     end })
 end

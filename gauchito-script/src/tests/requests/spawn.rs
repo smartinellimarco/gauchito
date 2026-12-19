@@ -127,6 +127,21 @@ fn recv_answers_what_arrived_and_with_all_everything_to_the_end() {
 }
 
 #[test]
+fn a_port_nobody_else_holds_is_still_read_to_its_end() {
+    let seen = answered(
+        "coroutine.yield({ 'start', function()
+             for _ = 1, 10 do
+                 coroutine.yield({ 'sleep', 5 })
+                 collectgarbage()
+             end
+         end })
+         seen = coroutine.yield({ 'recv', coroutine.yield({ 'spawn', 'sh', '-c', 'sleep 0.2; echo hola' }), all = true })",
+    );
+
+    assert_eq!(seen, "hola\n");
+}
+
+#[test]
 fn recv_takes_one_option() {
     let error = failed(
         "local cat = coroutine.yield({ 'spawn', 'cat' })

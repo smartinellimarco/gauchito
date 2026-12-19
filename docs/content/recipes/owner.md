@@ -216,6 +216,8 @@ hold a function there, and then asking for it calls that function at the owner:
 local allowed = { read = true, write = true, stat = true, walk = true, grep = true, run = true, watch = true }
 allowed.mkdir, allowed.rename, allowed.copy, allowed.remove = true, true, true, true
 
+local PORTS, PACE = { walk = true, grep = true, watch = true }, 50
+
 local function owner()
     local docs, asks, windows, left, named = {}, {}, 0, 0, 0
     local session = os.time() .. '-' .. math.random(1 << 30)
@@ -352,11 +354,18 @@ local function owner()
         if next(d.links) == nil then drop(d) end
     end
 
-    local function parts(window, id, port)
-        while true do
-            local part = coroutine.yield({ 'recv', port })
-            if part == nil or not put(window, { id = id, more = true, value = part }) then return end
+    local function gather(window, msg, port, why)
+        local found <close> = port
+        if not found then return nil, why end
+        if not msg.parts then return coroutine.yield({ 'recv', found, all = true }) end
+
+        local part = {}
+        while part do
+            if not put(window, { id = msg.id, more = true, value = part }) then return nil, 'gone' end
+            coroutine.yield({ 'sleep', PACE })
+            part = coroutine.yield({ 'recv', found })
         end
+        return true
     end
 
     local function plain(value)
@@ -365,7 +374,7 @@ local function owner()
     end
 
     local function ask(window, msg, body)
-        local request, found, results = msg.options, gauchito.channel(), nil
+        local request, results = msg.options, nil
         local service = allowed[msg.args[1]]
         for i, value in ipairs(msg.args) do
             request[i] = value
@@ -374,21 +383,14 @@ local function owner()
             if type(request[name]) == 'string' then request[name] = gauchito.stamp(request[name]) end
         end
         if body ~= '' then request[#request + 1] = body end
-        if msg.parts then request.into = found end
 
-        local work = coroutine.yield({ 'start', function()
-            if type(service) == 'function' then
-                results = table.pack(service(table.unpack(request, 2)))
-            else
-                results = table.pack(coroutine.yield(request))
-            end
-            coroutine.yield({ 'close', found })
-        end })
-        asks[window][msg.id] = { coroutine.running(), work }
-        parts(window, msg.id, found)
-        if msg.args[1] == 'watch' and results[1] then
-            put(window, { id = msg.id, more = true, value = {} })
-            parts(window, msg.id, results[1])
+        asks[window][msg.id] = coroutine.running()
+        if type(service) == 'function' then
+            results = table.pack(service(table.unpack(request, 2)))
+        elseif PORTS[msg.args[1]] then
+            results = table.pack(gather(window, msg, coroutine.yield(request)))
+        else
+            results = table.pack(coroutine.yield(request))
         end
         asks[window][msg.id] = nil
 
@@ -405,11 +407,9 @@ local function owner()
     end
 
     local function cancel(window, id)
-        local running = asks[window][id] or {}
+        local running = asks[window][id]
         asks[window][id] = nil
-        for _, co in ipairs(running) do
-            coroutine.yield({ 'cancel', co })
-        end
+        if running then coroutine.yield({ 'cancel', running }) end
     end
 
     local function quit()
@@ -501,9 +501,10 @@ one. When the name is the owner's, the answer carries only the ops the window la
 isn't, or the window has none, it carries them all. Either way it carries the owner's vector, so
 the window can send what the owner lacks.
 
-An `ask` answers once, when the request is done. With `parts`, a `walk` or a `grep` sends what it
-finds as it finds it. A `watch` sends an empty list once it watches, then its changes until it is
-cancelled. Bytes, like a file's,
+An `ask` answers once, when the request is done. `PORTS` are the requests that answer a port, and
+`gather` reads it at the owner: whole, or with `parts` a list at a time, every `PACE` milliseconds,
+after an empty one that says it started. That is how a window hears a `watch` until it cancels it.
+Bytes, like a file's,
 travel as the body, and a stamp as its text, both ways: the text of one in `expected` or `since`
 is a stamp again at the owner. Everything else goes as JSON, which holds text: an
 answer with bytes inside a table, as what a program printed can be, is answered `'not text'`.
@@ -790,7 +791,7 @@ failed:
 
 ```lua,check
 local function mirror(dir, options)
-    local id = start({ kind = 'ask', args = { 'watch', dir }, options = options or {} })
+    local id = start({ kind = 'ask', args = { 'watch', dir }, options = options or {}, parts = true })
     local watching = part(id)
     if not watching.more then return nil, watching.err or watching.rest[1] end
     coroutine.yield({ 'start', function()

@@ -1,10 +1,12 @@
 mod channel;
+mod found;
 mod process;
 mod socket;
 mod stdio;
 mod stream;
 mod watch;
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use mlua::prelude::*;
@@ -13,6 +15,7 @@ use crate::requests::Request;
 use crate::{Answer, ScriptRuntime};
 
 pub(crate) use channel::Channel;
+pub(crate) use found::Found;
 pub(crate) use process::{environment, spawn};
 pub(crate) use socket::{connect, listen};
 pub(crate) use stdio::Stdio;
@@ -30,40 +33,34 @@ pub(crate) trait Port {
     fn kill(&self) -> LuaResult<Option<Answer>> {
         Err(LuaError::runtime("kill: not a program"))
     }
-
-    fn channel(&self) -> Option<&Channel> {
-        None
-    }
 }
 
-pub(crate) struct LuaPort(pub(crate) Rc<dyn Port>);
+pub(crate) struct LuaPort(RefCell<Option<Rc<dyn Port>>>);
 
 impl LuaPort {
     pub(crate) fn new(port: impl Port + 'static) -> LuaPort {
-        LuaPort(Rc::new(port))
+        LuaPort(RefCell::new(Some(Rc::new(port))))
     }
 
     fn of(request: &Request) -> LuaResult<Rc<dyn Port>> {
         let port: LuaUserDataRef<LuaPort> = request.at(2)?;
+        let port = port.0.borrow().clone();
 
-        Ok(port.0.clone())
-    }
-
-    pub(crate) fn into(request: &Request, who: &str) -> LuaResult<Option<Rc<dyn Port>>> {
-        let port: Option<LuaUserDataRef<LuaPort>> = request.field("into")?;
-        let Some(port) = port else {
-            return Ok(None);
-        };
-
-        if port.0.channel().is_none() {
-            return Err(LuaError::runtime(format!("{who}: into takes a channel")));
-        }
-
-        Ok(Some(port.0.clone()))
+        port.ok_or_else(|| LuaError::runtime(format!("{}: the block that held it ended", request.name())))
     }
 }
 
-impl LuaUserData for LuaPort {}
+impl LuaUserData for LuaPort {
+    fn add_methods<M: LuaUserDataMethods<Self>>(methods: &mut M) {
+        methods.add_meta_method(LuaMetaMethod::Close, |_, this, _: LuaValue| {
+            let port = this.0.borrow_mut().take();
+
+            drop(port);
+
+            Ok(())
+        });
+    }
+}
 
 pub(crate) fn send(rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {
     request.finish()?;

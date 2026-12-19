@@ -1467,6 +1467,13 @@ local function relative(path)
     return path
 end
 
+-- Everything a walk or a grep finds, as one list. Cancelled meanwhile, the work stops with it.
+local function whole(request)
+    local found <close>, why = coroutine.yield(request)
+    if not found then return nil, why end
+    return coroutine.yield({ 'recv', found, all = true })
+end
+
 local function branch(path)
     local dir = path and path:match('^(.*)/[^/]*$') or '.'
     local out = coroutine.yield({ 'run', 'git', 'rev-parse', '--abbrev-ref', 'HEAD', cwd = dir })
@@ -3864,7 +3871,7 @@ end
 
 local function list_files(dir)
     local files = {}
-    for _, path in ipairs(coroutine.yield({ 'walk', dir, ignore = true, exclude = { '.git' } }) or {}) do
+    for _, path in ipairs(whole({ 'walk', dir, ignore = true, exclude = { '.git' } }) or {}) do
         if path:sub(-1) ~= '/' then table.insert(files, path) end
     end
     return files
@@ -3893,7 +3900,7 @@ command(
 
 local function explorer(dir)
     local items = { { label = '../', path = dir .. '/..', dir = true } }
-    for _, line in ipairs(coroutine.yield({ 'walk', dir, depth = 1, ignore = true, exclude = { '.git' } }) or {}) do
+    for _, line in ipairs(whole({ 'walk', dir, depth = 1, ignore = true, exclude = { '.git' } }) or {}) do
         table.insert(items, { label = line, path = dir .. '/' .. line:gsub('/$', ''), dir = line:sub(-1) == '/' })
     end
     picker({
@@ -3999,7 +4006,7 @@ command('global_search', 'Global search in workspace folder', function()
         -- The query is the regex, searched again on every change, like Helix.
         search = function(regex)
             if regex == '' then return {} end
-            local lines = coroutine.yield({
+            local lines = whole({
                 'grep',
                 cwd,
                 regex:find('%u') and regex or '(?i)' .. regex,

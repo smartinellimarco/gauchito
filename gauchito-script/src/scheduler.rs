@@ -31,9 +31,11 @@ impl Drop for Wait {
     }
 }
 
+// `asked` keeps alive what the coroutine asked for, as the port it reads, until it asks again.
 struct Coroutine {
     co: LuaThread,
     wait: Option<Wait>,
+    asked: LuaValue,
 }
 
 // A cooperative scheduler: every coroutine it started and hasn't ended, and a queue of the ones
@@ -63,8 +65,14 @@ impl Scheduler {
     }
 
     pub(crate) fn start(&self, co: LuaThread) {
-        self.coroutines.borrow_mut().insert(co.to_pointer(), Coroutine { co: co.clone(), wait: None });
+        self.coroutines.borrow_mut().insert(co.to_pointer(), Coroutine { co: co.clone(), wait: None, asked: LuaNil });
         self.answer(co, Answer::value(()));
+    }
+
+    fn asked(&self, co: &LuaThread, request: LuaValue) {
+        if let Some(coroutine) = self.coroutines.borrow_mut().get_mut(&co.to_pointer()) {
+            coroutine.asked = request;
+        }
     }
 
     pub(crate) fn holds(&self, co: &LuaThread) -> bool {
@@ -247,9 +255,13 @@ impl ScriptRuntime {
                 return Ok(true);
             }
 
-            match self.ask(co.clone(), request)? {
+            match self.ask(co.clone(), request.clone())? {
                 Some(now) => answer = now,
-                None => return Ok(false),
+                None => {
+                    self.host.scheduler.asked(co, request);
+
+                    return Ok(false);
+                }
             }
         }
     }

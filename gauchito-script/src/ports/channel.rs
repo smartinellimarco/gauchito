@@ -10,12 +10,6 @@ use crate::{Answer, ScriptRuntime};
 #[derive(Default)]
 pub(crate) struct Channel(Rc<Mailbox<Answer>>);
 
-impl Channel {
-    pub(crate) fn push(&self, value: Answer) -> bool {
-        self.0.send(value)
-    }
-}
-
 impl Port for Channel {
     fn send(&self, _rt: &ScriptRuntime, _co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {
         let value: LuaValue = request.at(3)?;
@@ -24,15 +18,11 @@ impl Port for Channel {
             return Err(LuaError::runtime("send: nothing to send"));
         }
 
-        if !self.push(Answer::value(value)) {
+        if !self.0.send(Answer::value(value)) {
             return Ok(Some(Answer::failed("closed")));
         }
 
         Ok(Some(Answer::done()))
-    }
-
-    fn channel(&self) -> Option<&Channel> {
-        Some(self)
     }
 
     fn recv(&self, rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {

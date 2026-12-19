@@ -1,21 +1,12 @@
-use std::cell::RefCell;
 use std::path::Path;
-use std::sync::Arc;
 
 use mlua::prelude::*;
-use tokio::sync::Mutex;
-use tokio::sync::mpsc::UnboundedReceiver;
 
 use gauchito_core::disk::{Change, TreeWatcher};
 
-use super::{LuaPort, Port};
+use super::{Found, LuaPort};
 use crate::requests::{Request, filter_of};
 use crate::{Answer, ScriptRuntime};
-
-struct Watch {
-    watcher: RefCell<Option<TreeWatcher>>,
-    changes: Arc<Mutex<UnboundedReceiver<(String, Change)>>>,
-}
 
 pub(crate) fn watch(rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {
     let dir: String = request.at(2)?;
@@ -33,9 +24,13 @@ pub(crate) fn watch(rt: &ScriptRuntime, co: LuaThread, request: &Request) -> Lua
             })
         },
         move |watcher| {
-            let watch = Watch { watcher: RefCell::new(Some(watcher)), changes: Arc::new(Mutex::new(changes)) };
+            let watching = async move {
+                drop(watcher);
 
-            Answer::value(LuaPort::new(watch))
+                Ok(())
+            };
+
+            Answer::value(LuaPort::new(Found::new(watching, changes, changes_table)))
         },
     );
 
@@ -59,36 +54,4 @@ fn changes_table(lua: &Lua, batch: Vec<(String, Change)>) -> LuaResult<LuaTable>
     }
 
     Ok(list)
-}
-
-impl Port for Watch {
-    fn recv(&self, rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {
-        request.finish()?;
-
-        let changes = self.changes.clone();
-
-        rt.host.scheduler.wait(co, async move {
-            let mut changes = changes.lock().await;
-
-            let Some(first) = changes.recv().await else {
-                return Answer::nothing();
-            };
-
-            let mut batch = vec![first];
-
-            while let Ok(next) = changes.try_recv() {
-                batch.push(next);
-            }
-
-            Answer::table(move |lua| changes_table(lua, batch))
-        });
-
-        Ok(None)
-    }
-
-    fn close(&self, _rt: &ScriptRuntime, _co: LuaThread) -> LuaResult<Option<Answer>> {
-        self.watcher.borrow_mut().take();
-
-        Ok(Some(Answer::done()))
-    }
 }

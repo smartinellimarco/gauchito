@@ -3,12 +3,12 @@ use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
 use super::dir;
-use crate::disk::{Filter, Hit, grep};
+use crate::disk::{Filter, Grep, Hit};
 
 fn found(root: &Path, pattern: &str, filter: Filter, skip_binary: bool) -> anyhow::Result<Vec<Hit>> {
     let mut hits = Vec::new();
 
-    grep(root, pattern, filter, skip_binary, &AtomicBool::new(false), |hit| hits.push(hit))?;
+    Grep::new(root, pattern, filter, skip_binary)?.run(&AtomicBool::new(false), |hit| hits.push(hit));
 
     Ok(hits)
 }

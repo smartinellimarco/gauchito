@@ -1,10 +1,12 @@
 use gauchito_core::disk;
 use mlua::prelude::*;
 use std::path::Path;
+use tokio::sync::mpsc;
 
 use super::Request;
 use super::walk::filter_of;
-use crate::ports::LuaPort;
+use crate::host::on_worker;
+use crate::ports::{Found, LuaPort};
 use crate::{Answer, ScriptRuntime};
 
 pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaResult<Option<Answer>> {
@@ -12,33 +14,23 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaRe
     let pattern: String = request.at(3)?;
     let filter = filter_of(request)?;
     let skip_binary = request.flag("skip_binary")?;
-    let into = LuaPort::into(request, "grep")?;
 
     request.finish()?;
 
-    let Some(into) = into else {
-        rt.host.work(
-            co,
-            move |stop| {
-                let mut hits = Vec::new();
-
-                disk::grep(Path::new(&dir), &pattern, filter, skip_binary, stop, |hit| hits.push(hit))?;
-
-                Ok(hits)
-            },
-            |hits| Answer::table(move |lua| lines_table(lua, hits)),
-        );
-
-        return Ok(None);
-    };
-
-    rt.host.stream(
+    rt.host.work(
         co,
-        move |stop, each| disk::grep(Path::new(&dir), &pattern, filter, skip_binary, stop, each),
-        move |hits: Vec<disk::Hit>| {
-            let lines = Answer::table(move |lua| lines_table(lua, hits));
+        move |_| disk::Grep::new(Path::new(&dir), &pattern, filter, skip_binary),
+        |grep| {
+            let (sender, hits) = mpsc::unbounded_channel();
+            let searching = on_worker(move |stop| {
+                grep.run(stop, |hit| {
+                    let _ = sender.send(hit);
+                });
 
-            into.channel().is_some_and(|channel| channel.push(lines))
+                Ok(())
+            });
+
+            Answer::value(LuaPort::new(Found::new(searching, hits, lines_table)))
         },
     );
 
