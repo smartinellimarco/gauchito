@@ -1,8 +1,9 @@
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{FileTypeExt, PermissionsExt, symlink};
+use std::os::unix::net::UnixListener;
 use std::path::Path;
 
 use super::*;
-use crate::disk::{copy, create_folder, remove, rename};
+use crate::disk::{copy, create_folder, make_fifo, remove, rename, works_in};
 
 fn error(result: anyhow::Result<()>) -> String {
     result.unwrap_err().to_string()
@@ -85,4 +86,52 @@ fn a_remove_takes_a_folder_with_everything_inside_and_a_link_without_its_target(
     remove(&dir.join("link")).unwrap();
     assert_eq!(error(remove(&dir.join("full"))), "missing");
     assert_eq!(names(&dir), vec!["target"]);
+}
+
+#[test]
+fn a_copy_of_a_fifo_is_a_fifo_and_waits_for_nobody() {
+    let dir = dir("entries-fifo");
+
+    fs::create_dir(dir.join("src")).unwrap();
+    make_fifo(&dir.join("src/pipe")).unwrap();
+
+    copy(&dir.join("src"), &dir.join("dst"), false).unwrap();
+    assert!(fs::symlink_metadata(dir.join("dst/pipe")).unwrap().file_type().is_fifo());
+}
+
+#[test]
+fn a_copy_that_fails_removes_what_it_made() {
+    let dir = dir("entries-undone");
+
+    for n in 0..20 {
+        let inner = dir.join(format!("src/inner{n}"));
+
+        fs::create_dir_all(&inner).unwrap();
+        fs::write(inner.join("f.txt"), "f").unwrap();
+        fs::set_permissions(&inner, fs::Permissions::from_mode(0o555)).unwrap();
+    }
+
+    let _listener = UnixListener::bind(dir.join("src/inner.sock")).unwrap();
+
+    assert!(copy(&dir.join("src"), &dir.join("dst"), false).is_err());
+    assert_eq!(names(&dir), vec!["src"]);
+
+    fs::remove_file(dir.join("src/inner.sock")).unwrap();
+    copy(&dir.join("src"), &dir.join("dst"), false).unwrap();
+    assert_eq!(fs::metadata(dir.join("dst/inner0")).unwrap().permissions().mode() & 0o777, 0o555);
+
+    for n in 0..20 {
+        for side in ["src", "dst"] {
+            fs::set_permissions(dir.join(format!("{side}/inner{n}")), fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+}
+
+#[test]
+fn a_write_works_in_the_nearest_folder_that_is_there() {
+    let dir = dir("entries-works-in");
+    let real = fs::canonicalize(&dir).unwrap();
+
+    assert_eq!(works_in(&dir.join("a.txt")), Some(real.clone()));
+    assert_eq!(works_in(&dir.join("x/y/a.txt")), Some(real));
 }

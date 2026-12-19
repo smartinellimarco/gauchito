@@ -1,6 +1,9 @@
+use std::ffi::CString;
 use std::fmt;
 use std::fs;
 use std::io::{self, Write};
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::FileTypeExt;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -129,6 +132,27 @@ pub fn resolve(path: &Path) -> anyhow::Result<PathBuf> {
     }
 }
 
+// The real path and the folder to watch for it: a folder is watched itself, anything else in the
+// folder it is in.
+pub fn watched(path: &Path) -> anyhow::Result<(PathBuf, PathBuf)> {
+    let real = resolve(path)?;
+    let is_dir = look(&real, true)?.is_some_and(|meta| meta.is_dir());
+    let folder = match real.parent() {
+        Some(parent) if !is_dir => parent.to_path_buf(),
+        _ => real.clone(),
+    };
+
+    Ok((real, folder))
+}
+
+// The folder a write to `path` works in: the nearest one above it that is already there, since
+// `parents` makes the rest inside it.
+pub fn works_in(path: &Path) -> Option<PathBuf> {
+    let path = std::path::absolute(path).ok()?;
+
+    path.ancestors().skip(1).find_map(|folder| fs::canonicalize(folder).ok())
+}
+
 fn locate(path: &Path) -> anyhow::Result<PathBuf> {
     let path = std::path::absolute(path)?;
     let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
@@ -226,7 +250,15 @@ pub fn copy(from: &Path, to: &Path, parents: bool) -> anyhow::Result<()> {
     has_folder(to, parents)?;
     absent(to)?;
 
-    copy_entry(from, to)
+    let mut folders = Vec::new();
+
+    copy_entry(from, to, &mut folders)?;
+
+    for (folder, permissions) in folders {
+        fs::set_permissions(folder, permissions)?;
+    }
+
+    Ok(())
 }
 
 pub fn remove(path: &Path) -> anyhow::Result<()> {
@@ -241,7 +273,11 @@ pub fn remove(path: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn copy_entry(from: &Path, to: &Path) -> anyhow::Result<()> {
+type Folders = Vec<(PathBuf, fs::Permissions)>;
+
+// A folder's permissions wait in `folders`, the inner ones first, until everything is copied: a
+// read-only folder takes no entries, and gives none back when a copy that failed is removed.
+fn copy_entry(from: &Path, to: &Path, folders: &mut Folders) -> anyhow::Result<()> {
     let meta = fs::symlink_metadata(from)?;
 
     if meta.is_symlink() {
@@ -253,18 +289,55 @@ fn copy_entry(from: &Path, to: &Path) -> anyhow::Result<()> {
     if meta.is_dir() {
         fs::create_dir(to)?;
 
-        for entry in fs::read_dir(from)? {
-            let entry = entry?;
+        if let Err(e) = copy_inside(from, to, folders) {
+            let _ = fs::remove_dir_all(to);
 
-            copy_entry(&entry.path(), &to.join(entry.file_name()))?;
+            return Err(e);
         }
 
+        folders.push((to.to_path_buf(), meta.permissions()));
+
+        return Ok(());
+    }
+
+    if meta.file_type().is_fifo() {
+        make_fifo(to)?;
         fs::set_permissions(to, meta.permissions())?;
 
         return Ok(());
     }
 
-    fs::copy(from, to)?;
+    if !meta.is_file() {
+        return Err(io::Error::from(Errno::OPNOTSUPP).into());
+    }
+
+    if let Err(e) = fs::copy(from, to) {
+        let _ = fs::remove_file(to);
+
+        return Err(e.into());
+    }
+
+    Ok(())
+}
+
+fn copy_inside(from: &Path, to: &Path, folders: &mut Folders) -> anyhow::Result<()> {
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+
+        copy_entry(&entry.path(), &to.join(entry.file_name()), folders)?;
+    }
+
+    Ok(())
+}
+
+// mkfifo(3), as `cp -R` copies a FIFO: opening one to read it waits for a writer
+// (https://pubs.opengroup.org/onlinepubs/9799919799/utilities/cp.html).
+fn make_fifo(path: &Path) -> io::Result<()> {
+    let path = CString::new(path.as_os_str().as_bytes())?;
+
+    if unsafe { libc::mkfifo(path.as_ptr(), 0o600) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
 
     Ok(())
 }

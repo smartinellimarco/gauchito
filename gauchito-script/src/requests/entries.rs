@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use gauchito_core::disk;
 use mlua::prelude::*;
@@ -7,45 +7,44 @@ use super::Answer;
 use crate::ScriptRuntime;
 
 pub(super) fn mkdir(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
-    let path: String = request.get(2)?;
+    let path = path(request, 2)?;
     let parents = parents(request)?;
 
-    finish(rt, co, move || disk::create_folder(Path::new(&path), parents));
+    finish(rt, co, vec![path.clone()], move || disk::create_folder(&path, parents));
 
     Ok(None)
 }
 
 pub(super) fn rename(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
-    let (from, to) = pair(request)?;
+    let (from, to) = (path(request, 2)?, path(request, 3)?);
     let parents = parents(request)?;
 
-    finish(rt, co, move || disk::rename(&from, &to, parents));
+    finish(rt, co, vec![from.clone(), to.clone()], move || disk::rename(&from, &to, parents));
 
     Ok(None)
 }
 
 pub(super) fn copy(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
-    let (from, to) = pair(request)?;
+    let (from, to) = (path(request, 2)?, path(request, 3)?);
     let parents = parents(request)?;
 
-    finish(rt, co, move || disk::copy(&from, &to, parents));
+    finish(rt, co, vec![to.clone()], move || disk::copy(&from, &to, parents));
 
     Ok(None)
 }
 
 pub(super) fn remove(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
-    let path: String = request.get(2)?;
+    let path = path(request, 2)?;
 
-    finish(rt, co, move || disk::remove(Path::new(&path)));
+    finish(rt, co, vec![path.clone()], move || disk::remove(&path));
 
     Ok(None)
 }
 
-fn pair(request: &LuaTable) -> LuaResult<(PathBuf, PathBuf)> {
-    let from: String = request.get(2)?;
-    let to: String = request.get(3)?;
+fn path(request: &LuaTable, at: usize) -> LuaResult<PathBuf> {
+    let path: String = request.get(at)?;
 
-    Ok((PathBuf::from(from), PathBuf::from(to)))
+    Ok(PathBuf::from(path))
 }
 
 fn parents(request: &LuaTable) -> LuaResult<bool> {
@@ -54,6 +53,13 @@ fn parents(request: &LuaTable) -> LuaResult<bool> {
     Ok(parents == Some(true))
 }
 
-fn finish(rt: &ScriptRuntime, co: LuaThread, work: impl FnOnce() -> anyhow::Result<()> + Send + 'static) {
-    rt.host.write(co, work, |()| Answer::done());
+fn finish(
+    rt: &ScriptRuntime,
+    co: LuaThread,
+    writes: Vec<PathBuf>,
+    work: impl FnOnce() -> anyhow::Result<()> + Send + 'static,
+) {
+    let folders = move || writes.iter().filter_map(|path| disk::works_in(path)).collect();
+
+    rt.host.write(co, folders, work, |()| Answer::done());
 }

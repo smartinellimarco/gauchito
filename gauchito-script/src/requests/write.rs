@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use gauchito_core::disk::{self, Expected};
 use mlua::prelude::*;
@@ -15,8 +15,11 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
     let parents: Option<bool> = request.get("parents")?;
     let parents = parents == Some(true);
 
+    let real = PathBuf::from(&path);
+
     rt.host.write(
         co,
+        move || disk::resolve(&real).ok().and_then(|real| disk::works_in(&real)).into_iter().collect(),
         move || disk::save(Path::new(&path), &text.chunks(), expected, parents),
         |stamp| stamp::answer(Some(stamp)),
     );

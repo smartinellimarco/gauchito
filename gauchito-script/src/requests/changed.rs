@@ -22,16 +22,15 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
 }
 
 async fn changed(host: &Rc<Host>, path: String, since: Option<Stamp>) -> Answer {
-    let resolved = spawn_blocking(move || disk::resolve(Path::new(&path)).map(|real| (real.is_dir(), real)))
+    let watched = spawn_blocking(move || disk::watched(Path::new(&path)))
         .await
         .expect("the work on a blocking thread never panics");
 
-    let (is_dir, real) = match resolved {
-        Ok(resolved) => resolved,
+    let (real, folder) = match watched {
+        Ok(watched) => watched,
         Err(e) => return Answer::failed(e.to_string()),
     };
-    let watched = if is_dir { real.as_path() } else { real.parent().unwrap_or(&real) };
-    let _watching = match Watching::new(host, watched) {
+    let _watching = match Watching::new(host, &folder) {
         Ok(watching) => watching,
         Err(e) => return Answer::failed(e.to_string()),
     };
@@ -41,20 +40,22 @@ async fn changed(host: &Rc<Host>, path: String, since: Option<Stamp>) -> Answer 
 
         change.as_mut().enable();
 
+        if host.files.works_in(&folder) {
+            change.await;
+
+            continue;
+        }
+
         let looked = real.clone();
         let stamp =
             spawn_blocking(move || disk::stamp(&looked)).await.expect("the work on a blocking thread never panics");
 
         let now = match stamp {
             Ok(now) => now,
-            Err(_) => {
-                change.await;
-
-                continue;
-            }
+            Err(e) => return Answer::failed(e.to_string()),
         };
 
-        if now != since && !host.files.writing() {
+        if now != since && !host.files.works_in(&folder) {
             return stamp::answer(now);
         }
 

@@ -2825,7 +2825,7 @@
             ]
           }
         ],
-        "prose": "Copies a file, or a folder with everything inside it, to `to` and answers true. A symlink is\ncopied as a link. It never lands on something already at `to`.\n\nFails with `missing`, `exists`, `no folder` (unless `parents = true`), `inside itself`, or the\nsystem's message.\n",
+        "prose": "Copies a file, or a folder with everything inside it, to `to` and answers true. A symlink is\ncopied as a link, and a FIFO as a new FIFO. It never lands on something already at `to`.\n\nFails with `missing`, `exists`, `no folder` (unless `parents = true`), `inside itself`, or the\nsystem's message, as for a socket or a device, which can't be copied. A copy that fails removes\nwhat it made, except the folders `parents` made.\n",
         "returns": [
           {
             "desc": "",
@@ -2932,7 +2932,7 @@
             ]
           }
         ],
-        "prose": "Answers the file's stamp once it differs from `since`, right away if it already does. `false`\nmeans the file is gone. It never answers while a write of this gau is in flight.\n\nA write of your own changes the stamp too, and its answer reaches you first. One request is one\nanswer: to keep watching, ask again with `since` set to the last answer.\n\nThrough a symlink it watches the file the link names, even one that isn't there yet, and answers\nonce it appears.\n\nFails with the system's message when the path can't be resolved or its folder can't be watched,\nas when the folder doesn't exist.\n\nErrors: `changed: since must be a stamp or false`.\n",
+        "prose": "Answers the file's stamp once it differs from `since`, right away if it already does. `false`\nmeans the file is gone. It never answers while this gau writes in the folder it watches: the\none the file is in, or `path` itself when it is a folder.\n\nA write of your own changes the stamp too, and its answer reaches you first. One request is one\nanswer: to keep watching, ask again with `since` set to the last answer.\n\nThrough a symlink it watches the file the link names, even one that isn't there yet, and answers\nonce it appears.\n\nFails with the system's message when the path can't be resolved or looked at, or its folder\ncan't be watched, as when the folder doesn't exist.\n\nErrors: `changed: since must be a stamp or false`.\n",
         "returns": [
           {
             "desc": "false when the file is gone",

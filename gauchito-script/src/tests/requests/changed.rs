@@ -1,3 +1,5 @@
+use std::os::unix::fs::PermissionsExt;
+
 use super::*;
 
 const WATCH: &str = r#"
@@ -290,6 +292,64 @@ fn cancelling_a_wait_on_changed_stops_watching_its_folder() {
         keys.send(key('x')).unwrap();
         settle(&rt).await;
         assert_eq!(rt.host.files.watcher.borrow().as_ref().map(|watcher| watcher.watching()), Some(0));
+    })
+}
+
+#[test]
+fn changed_waits_only_for_the_writes_in_its_folder() {
+    run(async {
+        let dir = std::fs::canonicalize(scratch_dir("changed-elsewhere")).unwrap();
+        let path = dir.join("watched.txt");
+        let elsewhere = [dir.join("elsewhere")];
+        let here = [dir.clone()];
+        std::fs::write(&path, "before\n").unwrap();
+        let (rt, keys) = runtime(vec![path.display().to_string()]);
+        boot(&rt, WATCH).unwrap();
+        settle(&rt).await;
+
+        rt.host.files.enter(&elsewhere);
+        rt.host.files.enter(&here);
+        std::fs::write(&path, "after, and longer\n").unwrap();
+        keys.send(key('x')).unwrap();
+        settle(&rt).await;
+        assert!(!rt.done());
+
+        rt.host.files.leave(&here);
+        rt.host.files.recheck();
+        until_done(&rt).await;
+        assert_eq!(rt.error(), None);
+        assert_eq!(eval::<String>(&rt, "return seen"), "modified");
+    })
+}
+
+#[test]
+fn changed_answers_the_systems_message_once_its_file_cant_be_looked_at() {
+    run(async {
+        let dir = scratch_dir("changed-closed");
+        let path = dir.join("watched.txt");
+        std::fs::write(&path, "before\n").unwrap();
+        let (rt, _keys) = runtime(vec![path.display().to_string()]);
+        boot(
+            &rt,
+            r#"
+                return function()
+                    local path = gauchito.argv[1]
+                    local stamp = coroutine.yield({ 'stat', path })
+                    local now, err = coroutine.yield({ 'changed', path, since = stamp })
+                    seen = tostring(now) .. ' ' .. tostring(err)
+                end
+                "#,
+        )
+        .unwrap();
+        settle(&rt).await;
+        assert!(!rt.done());
+
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o000)).unwrap();
+        rt.host.files.recheck();
+        until_done(&rt).await;
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(rt.error(), None);
+        assert_eq!(eval::<String>(&rt, "return seen"), "nil Permission denied (os error 13)");
     })
 }
 

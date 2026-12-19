@@ -214,8 +214,9 @@ Each answers `true`, or `nil` and the reason. None of them lands on something th
 another onto it. A rename that only changes the case of a name goes through.
 
 `rename`, `copy` and `remove` take a symlink as the link itself, never what it points to. A folder is
-copied and removed with everything inside it; `remove` deletes for good, with no trash. `parents =
-true` makes the missing folders on the way, as for `write`.
+copied and removed with everything inside it; `remove` deletes for good, with no trash. A copy that
+fails removes what it had made, so it can be asked again. `parents = true` makes the missing folders
+on the way, as for `write`.
 
 Like a write, one that started finishes even if `gau` quits.
 

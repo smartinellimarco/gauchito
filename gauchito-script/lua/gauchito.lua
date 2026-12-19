@@ -1061,10 +1061,11 @@ function gauchito.stamp(text) end
 ---@answer true done
 
 --- Copies a file, or a folder with everything inside it, to `to` and answers true. A symlink is
---- copied as a link. It never lands on something already at `to`.
+--- copied as a link, and a FIFO as a new FIFO. It never lands on something already at `to`.
 ---
 --- Fails with `missing`, `exists`, `no folder` (unless `parents = true`), `inside itself`, or the
---- system's message.
+--- system's message, as for a socket or a device, which can't be copied. A copy that fails removes
+--- what it made, except the folders `parents` made.
 ---@class gauchito.CopyRequest
 ---@field [1] "copy"
 ---@field [2] string # from
@@ -1090,7 +1091,8 @@ function gauchito.stamp(text) end
 ---@answer table<string, string> properties
 
 --- Answers the file's stamp once it differs from `since`, right away if it already does. `false`
---- means the file is gone. It never answers while a write of this gau is in flight.
+--- means the file is gone. It never answers while this gau writes in the folder it watches: the
+--- one the file is in, or `path` itself when it is a folder.
 ---
 --- A write of your own changes the stamp too, and its answer reaches you first. One request is one
 --- answer: to keep watching, ask again with `since` set to the last answer.
@@ -1098,8 +1100,8 @@ function gauchito.stamp(text) end
 --- Through a symlink it watches the file the link names, even one that isn't there yet, and answers
 --- once it appears.
 ---
---- Fails with the system's message when the path can't be resolved or its folder can't be watched,
---- as when the folder doesn't exist.
+--- Fails with the system's message when the path can't be resolved or looked at, or its folder
+--- can't be watched, as when the folder doesn't exist.
 ---
 --- Errors: `changed: since must be a stamp or false`.
 ---@class gauchito.ChangedRequest

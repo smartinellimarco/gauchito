@@ -1,6 +1,7 @@
 use std::cell::{Cell, RefCell, RefMut};
 use std::collections::{HashMap, VecDeque};
 use std::ffi::c_void;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -117,6 +118,7 @@ impl Host {
     pub(crate) fn write<T: Send + 'static>(
         self: &Rc<Self>,
         co: LuaThread,
+        folders: impl FnOnce() -> Vec<PathBuf> + Send + 'static,
         work: impl FnOnce() -> anyhow::Result<T> + Send + 'static,
         answer: impl FnOnce(T) -> Answer + 'static,
     ) {
@@ -125,8 +127,13 @@ impl Host {
         self.files.begin_write();
 
         tokio::task::spawn_local(async move {
+            let folders = spawn_blocking(folders).await.expect("the work on a blocking thread never panics");
+
+            host.files.enter(&folders);
+
             let done = spawn_blocking(work).await;
 
+            host.files.leave(&folders);
             host.files.end_write();
 
             let answer = match done {
