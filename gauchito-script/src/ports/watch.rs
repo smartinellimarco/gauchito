@@ -64,7 +64,7 @@ impl Port for Watch {
             return Err(LuaError::runtime("recv: another coroutine is reading"));
         };
 
-        rt.host.wait(co, async move {
+        rt.host.scheduler.wait(co, async move {
             let Some(first) = changes.recv().await else {
                 return Answer::nothing();
             };

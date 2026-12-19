@@ -10,16 +10,11 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
         return Err(LuaError::runtime("cancel: a coroutine can't cancel itself"));
     }
 
-    rt.host.stop_waiting(&target);
-
-    let library: LuaTable = rt.lua.globals().get("coroutine")?;
-    let close: LuaFunction = library.get("close")?;
-
-    close.call::<LuaMultiValue>(&target)?;
-
-    if rt.host.main.borrow().as_ref() == Some(&target) {
-        rt.host.done.set(true);
+    if rt.host.inbox.reads(&target) {
+        rt.host.inbox.take_reader();
     }
+
+    rt.host.scheduler.end(&target, Ok(()))?;
 
     Ok(Some(Answer::nothing()))
 }

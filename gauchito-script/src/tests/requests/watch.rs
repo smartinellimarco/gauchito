@@ -255,11 +255,11 @@ fn a_listing_with_its_changes_applied_is_a_new_listing() {
                  end
              end
 
-             seen = text(list) .. ' | ' .. text(listing())"
+             seen = text(list) .. ' | ' .. text(listing()) .. ' | ' .. table.concat(changes, ' ')"
         ),
     );
 
-    let (applied, walked) = seen.split_once(" | ").unwrap();
+    let parts: Vec<&str> = seen.split(" | ").collect();
 
-    assert_eq!(applied, walked);
+    assert_eq!(parts[0], parts[1], "{}", parts[2]);
 }

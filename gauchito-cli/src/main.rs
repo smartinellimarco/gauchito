@@ -60,25 +60,8 @@ async fn run(argv: Vec<String>) -> anyhow::Result<()> {
 
     let (screen, _restore) = terminal::new(input.clone())?.unzip();
     terminal::watch_signals(input)?;
-    script.start(screen.map(|screen| Box::new(screen) as Box<dyn Screen>))?;
 
-    let outcome = loop {
-        script.run_ready();
-
-        if let Some(e) = script.error() {
-            break Err(anyhow::anyhow!(e));
-        }
-
-        if script.done() {
-            break Ok(());
-        }
-
-        script.woken().await;
-    };
-
-    script.writes_done().await;
-
-    outcome
+    script.run(screen.map(|screen| Box::new(screen) as Box<dyn Screen>)).await
 }
 
 #[cfg(test)]

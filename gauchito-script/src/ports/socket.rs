@@ -111,7 +111,7 @@ pub(crate) fn listen(request: &LuaTable) -> LuaResult<Option<Answer>> {
 pub(crate) fn connect(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
     let path: String = request.get(2)?;
 
-    rt.host.wait(co, async move {
+    rt.host.scheduler.wait(co, async move {
         match UnixStream::connect(&path).await {
             Ok(socket) => Answer::of(move |lua| connection(socket).into_lua_multi(lua)),
             Err(e) if e.kind() == ErrorKind::NotFound => Answer::failed(Refused::Missing.to_string()),
@@ -152,7 +152,7 @@ impl Port for Listener {
         };
         let closed = self.closed.clone();
 
-        rt.host.wait(co, async move {
+        rt.host.scheduler.wait(co, async move {
             tokio::select! {
                 accepted = listener.accept() => match accepted {
                     Ok((socket, _)) => Answer::of(move |lua| connection(socket).into_lua_multi(lua)),

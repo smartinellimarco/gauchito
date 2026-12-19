@@ -64,9 +64,8 @@ impl Stream {
     pub(crate) fn send(&self, rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
         let text = Text::read(request.get(3)?, "send")?;
         let sink = self.sink.clone();
-        let (sent, answer) = tokio::sync::oneshot::channel();
 
-        tokio::task::spawn_local(async move {
+        rt.host.scheduler.finish(co, async move {
             let mut sink = sink.lock().await;
 
             let result = match sink.as_mut() {
@@ -74,14 +73,9 @@ impl Stream {
                 None => Err("closed".to_string()),
             };
 
-            let _ = sent.send(result);
-        });
-
-        rt.host.wait(co, async move {
-            match answer.await {
-                Ok(Ok(())) => Answer::done(),
-                Ok(Err(e)) => Answer::failed(e),
-                Err(_) => Answer::failed("closed"),
+            match result {
+                Ok(()) => Answer::done(),
+                Err(e) => Answer::failed(e),
             }
         });
 
@@ -104,7 +98,7 @@ impl Stream {
             return Err(LuaError::runtime("recv: another coroutine is reading"));
         };
 
-        rt.host.wait(co, async move {
+        rt.host.scheduler.wait(co, async move {
             loop {
                 if let Some(end) = until.end(&reading.pending) {
                     let rest = reading.pending.split_off(end);
@@ -128,7 +122,7 @@ impl Stream {
     pub(crate) fn close(&self, rt: &ScriptRuntime, co: LuaThread) -> LuaResult<Option<Answer>> {
         let sink = self.sink.clone();
 
-        rt.host.wait(co, async move {
+        rt.host.scheduler.wait(co, async move {
             let closed = sink.lock().await.take();
 
             if let Some(mut closed) = closed {

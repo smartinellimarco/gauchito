@@ -34,7 +34,7 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
     let mut child = match command.spawn() {
         Ok(child) => child,
         Err(e) => {
-            rt.host.answer(co, Answer::failed(format!("{program}: {e}")));
+            rt.host.scheduler.answer(co, Answer::failed(format!("{program}: {e}")));
 
             return Ok(None);
         }
@@ -42,7 +42,7 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
 
     let stdin = child.stdin.take();
 
-    rt.host.wait(co, async move {
+    rt.host.scheduler.wait(co, async move {
         let feed = async move {
             if let (Some(mut stdin), Some(input)) = (stdin, input) {
                 for chunk in input.chunks() {

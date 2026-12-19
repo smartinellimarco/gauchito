@@ -27,7 +27,7 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
             tokio::time::sleep(Duration::from_millis(ms)).await;
 
             if let Some(co) = host.inbox.take_reader() {
-                host.answer(co, Answer::nothing());
+                host.scheduler.answer(co, Answer::nothing());
             }
         });
 

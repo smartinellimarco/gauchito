@@ -64,13 +64,11 @@ impl Answer {
 impl ScriptRuntime {
     pub(crate) fn ask(&self, co: LuaThread, request: LuaValue) -> LuaResult<Option<Answer>> {
         if let LuaValue::Thread(other) = request {
-            if self.started.contains_key(&other)? || !fresh(&other) {
+            if self.host.scheduler.holds(&other) || !fresh(&other) {
                 return Err(LuaError::runtime("a coroutine starts once: that one already ran"));
             }
 
-            self.started.set(&other, true)?;
-
-            self.host.ready.borrow_mut().push_back((other, Answer::nothing()));
+            self.host.scheduler.start(other);
 
             return Ok(Some(Answer::nothing()));
         }

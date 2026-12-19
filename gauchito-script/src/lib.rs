@@ -19,7 +19,6 @@ use tokio::sync::mpsc;
 use gauchito_ui::{Input, Screen};
 
 use host::Host;
-use requests::Answer;
 
 pub(crate) use inbox::{Event, Reader};
 
@@ -27,7 +26,6 @@ pub struct ScriptRuntime {
     lua: Lua,
     env: LuaTable,
     host: Rc<Host>,
-    started: LuaTable,
     input: RefCell<Option<mpsc::UnboundedReceiver<Input>>>,
     main: RefCell<Option<LuaFunction>>,
 }
@@ -35,15 +33,10 @@ pub struct ScriptRuntime {
 impl ScriptRuntime {
     pub fn new(argv: Vec<String>, input: mpsc::UnboundedReceiver<Input>) -> anyhow::Result<Self> {
         let lua = Lua::new();
-        let host = Rc::new(Host::default());
+        let host = Rc::new(Host::new(&lua)?);
         let env = api::env(&lua, argv, host.clone())?;
-        let started = lua.create_table()?;
-        let weak = lua.create_table()?;
 
-        weak.set("__mode", "k")?;
-        started.set_metatable(Some(weak))?;
-
-        Ok(ScriptRuntime { lua, env, host, started, input: RefCell::new(Some(input)), main: RefCell::new(None) })
+        Ok(ScriptRuntime { lua, env, host, input: RefCell::new(Some(input)), main: RefCell::new(None) })
     }
 
     pub fn load_config(&self, path: &Path) -> anyhow::Result<()> {
@@ -68,7 +61,7 @@ impl ScriptRuntime {
         Ok(())
     }
 
-    pub fn start(&self, screen: Option<Box<dyn Screen>>) -> anyhow::Result<()> {
+    fn start(&self, screen: Option<Box<dyn Screen>>) -> anyhow::Result<()> {
         if let Some(screen) = &screen {
             self.lua.set_app_data(api::Clusters(screen.clusters()));
         }
@@ -76,15 +69,10 @@ impl ScriptRuntime {
         *self.host.screen.borrow_mut() = screen;
         self.read_input();
 
-        let Some(main) = self.main.borrow_mut().take() else {
-            self.host.done.set(true);
-
-            return Ok(());
-        };
-        let main = self.lua.create_thread(main)?;
-
-        *self.host.main.borrow_mut() = Some(main.clone());
-        self.step(main, Answer::nothing());
+        match self.main.borrow_mut().take() {
+            Some(main) => self.start_main(main)?,
+            None => self.host.scheduler.decide(Ok(())),
+        }
 
         Ok(())
     }
@@ -103,29 +91,6 @@ impl ScriptRuntime {
             host.inbox.close();
             host.deliver();
         });
-    }
-
-    pub fn run_ready(&self) {
-        while !self.host.done.get() && self.host.error.borrow().is_none() {
-            let next = self.host.ready.borrow_mut().pop_front();
-            let Some((co, answer)) = next else {
-                return;
-            };
-
-            self.step(co, answer);
-        }
-    }
-
-    pub async fn woken(&self) {
-        self.host.wake.notified().await
-    }
-
-    pub fn error(&self) -> Option<String> {
-        self.host.error.borrow_mut().take()
-    }
-
-    pub fn done(&self) -> bool {
-        self.host.done.get()
     }
 }
 

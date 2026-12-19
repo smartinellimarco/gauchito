@@ -1,6 +1,4 @@
-use std::cell::{Cell, RefCell, RefMut};
-use std::collections::{HashMap, VecDeque};
-use std::ffi::c_void;
+use std::cell::{RefCell, RefMut};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -8,8 +6,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use mlua::prelude::*;
-use tokio::sync::{Notify, mpsc};
-use tokio::task::{AbortHandle, spawn_blocking};
+use tokio::sync::mpsc;
+use tokio::task::spawn_blocking;
 
 use gauchito_ui::Screen;
 
@@ -17,6 +15,7 @@ use crate::clipboard::Clipboard;
 use crate::files::Files;
 use crate::inbox::{Event, Inbox, Next};
 use crate::requests::{Answer, event_table};
+use crate::scheduler::Scheduler;
 
 struct StopOnDrop(Arc<AtomicBool>);
 
@@ -26,41 +25,35 @@ impl Drop for StopOnDrop {
     }
 }
 
+// A panic there is a failure like any other, so whoever waits always gets an answer.
+fn on_worker<T: Send + 'static>(
+    work: impl FnOnce() -> anyhow::Result<T> + Send + 'static,
+) -> impl Future<Output = anyhow::Result<T>> {
+    let worker = spawn_blocking(work);
+
+    async move { worker.await? }
+}
+
 const BATCH: usize = 16384;
 const PACE: Duration = Duration::from_millis(50);
 
-#[derive(Default)]
 pub(crate) struct Host {
+    pub(crate) scheduler: Rc<Scheduler>,
     pub(crate) inbox: Inbox,
     pub(crate) files: Files,
     pub(crate) clipboard: Clipboard,
     pub(crate) screen: RefCell<Option<Box<dyn Screen>>>,
-
-    pub(crate) tasks: RefCell<HashMap<*const c_void, AbortHandle>>,
-    pub(crate) ready: RefCell<VecDeque<(LuaThread, Answer)>>,
-    pub(crate) main: RefCell<Option<LuaThread>>,
-    pub(crate) done: Cell<bool>,
-    pub(crate) error: RefCell<Option<String>>,
-    pub(crate) wake: Notify,
 }
 
 impl Host {
-    pub(crate) fn answer(&self, co: LuaThread, answer: Answer) {
-        self.tasks.borrow_mut().remove(&co.to_pointer());
-        self.ready.borrow_mut().push_back((co, answer));
-        self.wake.notify_one();
-    }
-
-    pub(crate) fn wait(self: &Rc<Self>, co: LuaThread, work: impl Future<Output = Answer> + 'static) {
-        let host = self.clone();
-        let waiting = co.clone();
-        let task = tokio::task::spawn_local(async move {
-            let answer = work.await;
-
-            host.answer(waiting, answer);
-        });
-
-        self.tasks.borrow_mut().insert(co.to_pointer(), task.abort_handle());
+    pub(crate) fn new(lua: &Lua) -> LuaResult<Host> {
+        Ok(Host {
+            scheduler: Rc::new(Scheduler::new(lua)?),
+            inbox: Inbox::default(),
+            files: Files::default(),
+            clipboard: Clipboard::default(),
+            screen: RefCell::default(),
+        })
     }
 
     pub(crate) fn work<T: Send + 'static>(
@@ -69,12 +62,11 @@ impl Host {
         work: impl FnOnce(&AtomicBool) -> anyhow::Result<T> + Send + 'static,
         answer: impl FnOnce(T) -> Answer + 'static,
     ) {
-        self.wait(co, async move {
+        self.scheduler.wait(co, async move {
             let stop = Arc::new(AtomicBool::new(false));
             let _stop = StopOnDrop(stop.clone());
-            let done = spawn_blocking(move || work(&stop)).await.expect("the work on a blocking thread never panics");
 
-            match done {
+            match on_worker(move || work(&stop)).await {
                 Ok(done) => answer(done),
                 Err(e) => Answer::failed(e.to_string()),
             }
@@ -87,11 +79,11 @@ impl Host {
         work: impl FnOnce(&AtomicBool, &mut dyn FnMut(T)) -> anyhow::Result<()> + Send + 'static,
         deliver: impl Fn(Vec<T>) -> bool + 'static,
     ) {
-        self.wait(co, async move {
+        self.scheduler.wait(co, async move {
             let stop = Arc::new(AtomicBool::new(false));
             let stopper = StopOnDrop(stop.clone());
             let (out, mut found) = mpsc::unbounded_channel();
-            let worker = spawn_blocking(move || {
+            let worker = on_worker(move || {
                 work(&stop, &mut |item| {
                     let _ = out.send(item);
                 })
@@ -108,7 +100,7 @@ impl Host {
 
             drop(stopper);
 
-            match worker.await.expect("the work on a blocking thread never panics") {
+            match worker.await {
                 Ok(()) => Answer::done(),
                 Err(e) => Answer::failed(e.to_string()),
             }
@@ -126,37 +118,24 @@ impl Host {
 
         self.files.begin_write();
 
-        tokio::task::spawn_local(async move {
-            let folders = spawn_blocking(folders).await.expect("the work on a blocking thread never panics");
+        // Leaving the folders, waking who waits on them and answering go in one turn, so the answer of
+        // a write comes before anyone else hears of it.
+        self.scheduler.finish(co, async move {
+            let folders = on_worker(|| Ok(folders())).await.unwrap_or_default();
 
             host.files.enter(&folders);
 
-            let done = spawn_blocking(work).await;
+            let done = on_worker(work).await;
 
             host.files.leave(&folders);
             host.files.end_write();
-
-            let answer = match done {
-                Ok(Ok(done)) => answer(done),
-                Ok(Err(e)) => Answer::failed(e.to_string()),
-                Err(e) => Answer::failed(e.to_string()),
-            };
-
-            host.answer(co, answer);
             host.files.recheck();
+
+            match done {
+                Ok(done) => answer(done),
+                Err(e) => Answer::failed(e.to_string()),
+            }
         });
-    }
-
-    pub(crate) fn stop_waiting(&self, co: &LuaThread) {
-        let task = self.tasks.borrow_mut().remove(&co.to_pointer());
-
-        if let Some(task) = task {
-            task.abort();
-        }
-
-        if self.inbox.reads(co) {
-            self.inbox.take_reader();
-        }
     }
 
     pub(crate) fn post(&self, event: Event) {
@@ -167,11 +146,8 @@ impl Host {
     pub(crate) fn deliver(&self) {
         match self.inbox.next() {
             Next::Wait => {}
-            Next::Event(co, event) => self.answer(co, Answer::table(move |lua| event_table(lua, event))),
-            Next::Ended => {
-                *self.error.borrow_mut() = Some("no input left".into());
-                self.wake.notify_one();
-            }
+            Next::Event(co, event) => self.scheduler.answer(co, Answer::table(move |lua| event_table(lua, event))),
+            Next::Ended => self.scheduler.decide(Err("no input left".into())),
         }
     }
 

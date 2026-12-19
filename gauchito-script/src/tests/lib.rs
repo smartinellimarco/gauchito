@@ -13,6 +13,16 @@ mod reference;
 mod requests;
 mod scheduler;
 
+impl ScriptRuntime {
+    fn done(&self) -> bool {
+        self.host.scheduler.outcome() == Some(Ok(()))
+    }
+
+    fn error(&self) -> Option<String> {
+        self.host.scheduler.outcome()?.err()
+    }
+}
+
 fn run<F: Future>(f: F) -> F::Output {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -27,14 +37,14 @@ async fn settle(rt: &ScriptRuntime) {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
         rt.run_ready();
-        if rt.done() || rt.host.error.borrow().is_some() {
+        if rt.host.scheduler.outcome().is_some() {
             return;
         }
         if busy(&rt.host) {
-            if tokio::time::timeout_at(deadline, rt.woken()).await.is_err() {
+            if tokio::time::timeout_at(deadline, rt.host.scheduler.woken()).await.is_err() {
                 panic!("the host was still busy after 5s");
             }
-        } else if tokio::time::timeout(Duration::from_millis(20), rt.woken()).await.is_err() {
+        } else if tokio::time::timeout(Duration::from_millis(20), rt.host.scheduler.woken()).await.is_err() {
             return;
         }
     }
@@ -45,10 +55,7 @@ async fn settle(rt: &ScriptRuntime) {
 fn busy(host: &Host) -> bool {
     let watching = host.files.watcher.borrow().as_ref().map_or(0, |watcher| watcher.watching());
 
-    !host.ready.borrow().is_empty()
-        || host.tasks.borrow().len() > watching
-        || host.files.writing()
-        || host.inbox.timed()
+    host.scheduler.pending() > watching || host.files.writing() || host.inbox.timed()
 }
 
 fn eval<T: FromLuaMulti>(rt: &ScriptRuntime, source: &str) -> T {
@@ -122,7 +129,9 @@ impl Screen for FakeScreen {
 
 fn boot(rt: &ScriptRuntime, source: &str) -> anyhow::Result<()> {
     rt.load(source)?;
-    rt.start(Some(Box::new(FakeScreen(Drawn::default(), true))))
+    rt.start(Some(Box::new(FakeScreen(Drawn::default(), true))))?;
+    rt.run_ready();
+    Ok(())
 }
 
 fn key(c: char) -> KeyEvent {
@@ -164,12 +173,12 @@ fn scratch_dir(name: &str) -> PathBuf {
 // Real file system events, which FSEvents can be slow to deliver.
 async fn until_done(rt: &ScriptRuntime) {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
-    while !rt.done() && rt.host.error.borrow().is_none() {
+    while rt.host.scheduler.outcome().is_none() {
         rt.run_ready();
-        if rt.done() {
+        if rt.host.scheduler.outcome().is_some() {
             return;
         }
-        if tokio::time::timeout_at(deadline, rt.woken()).await.is_err() {
+        if tokio::time::timeout_at(deadline, rt.host.scheduler.woken()).await.is_err() {
             panic!("the config was still waiting after 2s");
         }
     }
@@ -183,6 +192,7 @@ fn boot_on(rt: &ScriptRuntime, source: &str, clusters: bool) -> Drawn {
     let drawn = Drawn::default();
     rt.load(source).unwrap();
     rt.start(Some(Box::new(FakeScreen(drawn.clone(), clusters)))).unwrap();
+    rt.run_ready();
     drawn
 }
 

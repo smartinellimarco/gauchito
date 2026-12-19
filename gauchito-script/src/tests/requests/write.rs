@@ -128,8 +128,7 @@ fn a_write_still_writing_when_the_config_returns_is_waited_for() {
         let dir = scratch_dir("write-at-exit");
         let path = dir.join("late.txt");
         let (rt, _keys) = runtime(vec![path.display().to_string()]);
-        boot(
-            &rt,
+        rt.load(
             r#"
                 return function()
                     coroutine.yield(coroutine.create(function()
@@ -141,14 +140,7 @@ fn a_write_still_writing_when_the_config_returns_is_waited_for() {
                 "#,
         )
         .unwrap();
-        // Like the cli loop: stop as soon as the config is done, not once everything settles.
-        while !rt.done() {
-            rt.run_ready();
-            if !rt.done() {
-                rt.woken().await;
-            }
-        }
-        rt.writes_done().await;
+        rt.run(None).await.unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "written\n");
     })
 }

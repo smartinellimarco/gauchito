@@ -1,43 +1,226 @@
+use std::cell::RefCell;
+use std::collections::{HashMap, VecDeque};
+use std::ffi::c_void;
+use std::rc::Rc;
+
 use mlua::prelude::*;
+use tokio::sync::Notify;
+use tokio::task::AbortHandle;
 
 use crate::requests::Answer;
 use crate::{Event, ScriptRuntime};
 
-impl ScriptRuntime {
-    pub(crate) fn step(&self, co: LuaThread, answer: Answer) {
-        if co.status() != LuaThreadStatus::Resumable {
-            return;
+struct Coroutine {
+    co: LuaThread,
+    wait: Option<AbortHandle>,
+}
+
+// A cooperative scheduler: every coroutine it started and hasn't ended, and a queue of the ones
+// with an answer to go on with (https://www.lua.org/pil/9.4.html). The run is the life of the main
+// coroutine, and its end is the outcome.
+pub(crate) struct Scheduler {
+    close: LuaFunction,
+    coroutines: RefCell<HashMap<*const c_void, Coroutine>>,
+    ready: RefCell<VecDeque<(LuaThread, Answer)>>,
+    main: RefCell<Option<LuaThread>>,
+    outcome: RefCell<Option<Result<(), String>>>,
+    wake: Notify,
+}
+
+impl Scheduler {
+    pub(crate) fn new(lua: &Lua) -> LuaResult<Scheduler> {
+        let library: LuaTable = lua.globals().get("coroutine")?;
+
+        Ok(Scheduler {
+            close: library.get("close")?,
+            coroutines: RefCell::default(),
+            ready: RefCell::default(),
+            main: RefCell::default(),
+            outcome: RefCell::default(),
+            wake: Notify::new(),
+        })
+    }
+
+    pub(crate) fn start(&self, co: LuaThread) {
+        self.coroutines.borrow_mut().insert(co.to_pointer(), Coroutine { co: co.clone(), wait: None });
+        self.answer(co, Answer::nothing());
+    }
+
+    pub(crate) fn holds(&self, co: &LuaThread) -> bool {
+        self.coroutines.borrow().contains_key(&co.to_pointer())
+    }
+
+    pub(crate) fn answer(&self, co: LuaThread, answer: Answer) {
+        if let Some(coroutine) = self.coroutines.borrow_mut().get_mut(&co.to_pointer()) {
+            coroutine.wait = None;
+            self.ready.borrow_mut().push_back((co, answer));
         }
 
-        let is_main = self.host.main.borrow().as_ref() == Some(&co);
+        self.wake();
+    }
 
-        if let Err(e) = self.try_step(co, answer) {
-            if is_main {
-                *self.host.error.borrow_mut() = Some(e.to_string());
-            } else {
-                self.host.post(Event::Failure(e.to_string()));
-            }
+    pub(crate) fn wait(self: &Rc<Self>, co: LuaThread, work: impl Future<Output = Answer> + 'static) {
+        let at = co.to_pointer();
+        let task = self.finish(co, work);
+
+        if let Some(coroutine) = self.coroutines.borrow_mut().get_mut(&at) {
+            coroutine.wait = Some(task);
         }
     }
 
-    fn try_step(&self, co: LuaThread, answer: Answer) -> LuaResult<()> {
+    // Work that a cancel doesn't stop: the coroutine's end can't reach its task.
+    pub(crate) fn finish(self: &Rc<Self>, co: LuaThread, work: impl Future<Output = Answer> + 'static) -> AbortHandle {
+        let scheduler = self.clone();
+        let task = tokio::task::spawn_local(async move {
+            let answer = work.await;
+
+            scheduler.answer(co, answer);
+        });
+
+        task.abort_handle()
+    }
+
+    pub(crate) fn end(&self, co: &LuaThread, result: Result<(), String>) -> LuaResult<()> {
+        let ended = self.coroutines.borrow_mut().remove(&co.to_pointer());
+
+        if let Some(task) = ended.and_then(|coroutine| coroutine.wait) {
+            task.abort();
+        }
+
+        if self.is_main(co) {
+            self.decide(result);
+        }
+
+        self.close.call::<LuaMultiValue>(co)?;
+
+        Ok(())
+    }
+
+    pub(crate) fn decide(&self, outcome: Result<(), String>) {
+        self.outcome.borrow_mut().get_or_insert(outcome);
+        self.wake();
+    }
+
+    pub(crate) fn outcome(&self) -> Option<Result<(), String>> {
+        self.outcome.borrow().clone()
+    }
+
+    pub(crate) fn wake(&self) {
+        self.wake.notify_one();
+    }
+
+    pub(crate) async fn woken(&self) {
+        self.wake.notified().await
+    }
+
+    #[cfg(test)]
+    pub(crate) fn pending(&self) -> usize {
+        let waits = self.coroutines.borrow().values().filter(|coroutine| coroutine.wait.is_some()).count();
+
+        self.ready.borrow().len() + waits
+    }
+
+    fn is_main(&self, co: &LuaThread) -> bool {
+        self.main.borrow().as_ref() == Some(co)
+    }
+
+    fn end_all(&self) -> LuaResult<()> {
+        let left: Vec<LuaThread> = self.coroutines.borrow().values().map(|coroutine| coroutine.co.clone()).collect();
+
+        for co in left {
+            self.end(&co, Ok(()))?;
+        }
+
+        Ok(())
+    }
+}
+
+impl ScriptRuntime {
+    pub async fn run(&self, screen: Option<Box<dyn gauchito_ui::Screen>>) -> anyhow::Result<()> {
+        let scheduler = &self.host.scheduler;
+
+        self.start(screen)?;
+
+        let outcome = loop {
+            self.run_ready();
+
+            if let Some(outcome) = scheduler.outcome() {
+                break outcome;
+            }
+
+            scheduler.woken().await;
+        };
+
+        scheduler.end_all()?;
+
+        while self.host.files.writing() {
+            scheduler.woken().await;
+        }
+
+        outcome.map_err(anyhow::Error::msg)
+    }
+
+    pub(crate) fn start_main(&self, main: LuaFunction) -> LuaResult<()> {
+        let main = self.lua.create_thread(main)?;
+
+        *self.host.scheduler.main.borrow_mut() = Some(main.clone());
+        self.host.scheduler.start(main);
+
+        Ok(())
+    }
+
+    pub(crate) fn run_ready(&self) {
+        while self.host.scheduler.outcome().is_none() {
+            let next = self.host.scheduler.ready.borrow_mut().pop_front();
+            let Some((co, answer)) = next else {
+                return;
+            };
+
+            self.step(co, answer);
+        }
+    }
+
+    fn step(&self, co: LuaThread, answer: Answer) {
+        if !self.host.scheduler.holds(&co) {
+            return;
+        }
+
+        let result = match self.try_step(&co, answer) {
+            Ok(false) => return,
+            Ok(true) => Ok(()),
+            Err(e) => Err(e.to_string()),
+        };
+
+        if let Err(message) = &result
+            && !self.host.scheduler.is_main(&co)
+        {
+            self.host.post(Event::Failure(message.clone()));
+        }
+
+        if let Err(e) = self.host.scheduler.end(&co, result) {
+            self.host.post(Event::Failure(e.to_string()));
+        }
+    }
+
+    // Whether the coroutine came to its end. One that the config closed by hand is over too.
+    fn try_step(&self, co: &LuaThread, answer: Answer) -> LuaResult<bool> {
         let mut answer = answer;
 
         loop {
+            if co.status() != LuaThreadStatus::Resumable {
+                return Ok(true);
+            }
+
             let args = answer.into_lua(&self.lua)?;
             let request: LuaValue = co.resume(args)?;
 
             if co.status() == LuaThreadStatus::Finished {
-                if self.host.main.borrow().as_ref() == Some(&co) {
-                    self.host.done.set(true);
-                }
-
-                return Ok(());
+                return Ok(true);
             }
 
             match self.ask(co.clone(), request)? {
                 Some(now) => answer = now,
-                None => return Ok(()),
+                None => return Ok(false),
             }
         }
     }

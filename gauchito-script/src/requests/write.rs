@@ -44,11 +44,3 @@ fn expected_of(request: &LuaTable) -> LuaResult<Expected> {
         None => Ok(Expected::Nothing),
     }
 }
-
-impl ScriptRuntime {
-    pub async fn writes_done(&self) {
-        while self.host.files.writing() {
-            self.woken().await;
-        }
-    }
-}

@@ -16,7 +16,7 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaR
     let since = stamp_of(request.get("since")?, "changed: since")?;
     let host = rt.host.clone();
 
-    rt.host.wait(co, async move { changed(&host, path, since).await });
+    rt.host.scheduler.wait(co, async move { changed(&host, path, since).await });
 
     Ok(None)
 }
@@ -81,7 +81,7 @@ impl Watching {
             watcher.watch(&dir).map_err(LuaError::external)?;
         }
 
-        host.wake.notify_one();
+        host.scheduler.wake();
 
         Ok(Watching { host: host.clone(), dir })
     }

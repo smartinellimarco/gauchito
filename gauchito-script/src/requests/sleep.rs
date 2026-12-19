@@ -8,7 +8,7 @@ use crate::ScriptRuntime;
 pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &LuaTable) -> LuaResult<Option<Answer>> {
     let ms: u64 = request.get(2)?;
 
-    rt.host.wait(co, async move {
+    rt.host.scheduler.wait(co, async move {
         tokio::time::sleep(Duration::from_millis(ms)).await;
 
         Answer::nothing()

@@ -38,7 +38,7 @@ impl Channel {
         }
 
         match queue.waiting() {
-            Some(reader) => host.answer(reader, value),
+            Some(reader) => host.scheduler.answer(reader, value),
             None => queue.values.push_back(value),
         }
 
@@ -87,7 +87,7 @@ impl Port for Channel {
         queue.closed = true;
 
         while let Some(reader) = queue.waiting() {
-            rt.host.answer(reader, Answer::nothing());
+            rt.host.scheduler.answer(reader, Answer::nothing());
         }
 
         Ok(Some(Answer::done()))

@@ -265,3 +265,60 @@ fn handing_over_a_finished_coroutine_is_an_error() {
         assert!(rt.error().unwrap().contains("a coroutine starts once"));
     })
 }
+
+#[test]
+fn a_coroutine_is_closed_however_it_ends() {
+    run(async {
+        let (rt, _keys) = runtime(vec![]);
+        rt.load(
+            r#"
+                closed = {}
+                local function hold(name)
+                    return setmetatable({}, { __close = function() table.insert(closed, name) end })
+                end
+                local function job(name, last)
+                    coroutine.yield(coroutine.create(function()
+                        local held <close> = hold(name)
+                        last()
+                    end))
+                end
+                return function()
+                    job('returned', function() end)
+                    coroutine.yield({ 'sleep', 1 })
+                    job('failed', function() error('boom') end)
+                    coroutine.yield({ 'sleep', 1 })
+                    job('malformed', function() coroutine.yield({ 'sleep', 1, ms = 1 }) end)
+                    coroutine.yield({ 'sleep', 1 })
+                    job('waiting', function() coroutine.yield({ 'sleep', 1000000 }) end)
+                    coroutine.yield({ 'sleep', 1 })
+                end
+                "#,
+        )
+        .unwrap();
+        rt.run(None).await.unwrap();
+        assert_eq!(eval::<String>(&rt, "return table.concat(closed, ' ')"), "returned failed malformed waiting");
+    })
+}
+
+#[test]
+fn cancel_keeps_working_when_the_config_replaces_close() {
+    run(async {
+        let (rt, _keys) = runtime(vec![]);
+        boot(
+            &rt,
+            r#"
+                coroutine.close = nil
+                return function()
+                    local co = coroutine.create(function() coroutine.yield({ 'sleep', 1000000 }) end)
+                    coroutine.yield(co)
+                    coroutine.yield({ 'cancel', co })
+                    status = coroutine.status(co)
+                end
+                "#,
+        )
+        .unwrap();
+        settle(&rt).await;
+        assert_eq!(rt.error(), None);
+        assert_eq!(eval::<String>(&rt, "return status"), "dead");
+    })
+}
