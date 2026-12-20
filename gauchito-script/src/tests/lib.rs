@@ -168,16 +168,16 @@ fn scratch_dir(name: &str) -> PathBuf {
     dir
 }
 
-// Real file system events, which FSEvents can be slow to deliver.
+// Real file system events, which FSEvents can be slow to deliver: the limit only ends a hang.
 async fn until_done(rt: &ScriptRuntime) {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
     while rt.host.scheduler.outcome().is_none() {
         rt.run_ready();
         if rt.host.scheduler.outcome().is_some() {
             return;
         }
         if tokio::time::timeout_at(deadline, rt.host.scheduler.woken()).await.is_err() {
-            panic!("the config was still waiting after 2s");
+            panic!("the config was still waiting after 30s");
         }
     }
 }

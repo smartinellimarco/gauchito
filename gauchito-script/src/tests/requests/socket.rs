@@ -82,7 +82,8 @@ fn a_socket_that_is_taken_or_missing_answers_why() {
 fn listen_takes_over_a_socket_whose_listener_died() {
     let dir = scratch_dir("socket-stale");
 
-    drop(std::os::unix::net::UnixListener::bind(dir.join("s")).unwrap());
+    // One that listened would live on in a program another test starts meanwhile.
+    tokio::net::UnixSocket::new_stream().unwrap().bind(dir.join("s")).unwrap();
 
     let text = seen(
         "local dead, left = coroutine.yield({ 'connect', path })
