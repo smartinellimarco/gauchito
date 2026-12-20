@@ -2979,7 +2979,7 @@
         "kind": "request",
         "name": "input",
         "params": [],
-        "prose": "Waits for the next event. Only one coroutine can wait on `input` at a time.\n\n`only` takes the next event of that `kind` and leaves the others queued, in order. `timeout`\nanswers nil when no event comes in that many milliseconds; with 0 and nothing queued, at once.\nIt also answers nil once the terminal's input has ended and nothing queued fits.\n\nKeys, the mouse, resizes and pastes come from the terminal, so asking for them takes it; with an\n`only` of any other kind, like one of your own posted events or `signal`, it is left alone.\n\nErrors: `input: another coroutine is reading`.\n\n```lua\nlocal key = coroutine.yield({ 'input', only = 'key', timeout = 1000 })\nif key and key.ch == 'g' then place(0) end\n```\n",
+        "prose": "Waits for the next event. Only one coroutine can wait on `input` at a time.\n\n`only` takes the next event of that `kind` and leaves the others queued, in order. `timeout`\nanswers nil when no event comes in that many milliseconds; with 0 and nothing queued, at once.\nA terminal that closes says so with a `signal`.\n\nKeys, the mouse, resizes and pastes come from the terminal, so asking for them takes it; with an\n`only` of any other kind, like one of your own posted events or `signal`, it is left alone.\n\nErrors: `input: another coroutine is reading`.\n\n```lua\nlocal key = coroutine.yield({ 'input', only = 'key', timeout = 1000 })\nif key and key.ch == 'g' then place(0) end\n```\n",
         "returns": [
           {
             "desc": "nil when `timeout` ran out",

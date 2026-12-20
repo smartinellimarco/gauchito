@@ -3,10 +3,11 @@ use std::rc::Rc;
 use mlua::prelude::*;
 
 use gauchito_core::lines::last_line;
-use gauchito_ui::{Color, CursorShape, Frame, Modifier, Span, Style};
+use gauchito_ui::{Color, CursorShape, Frame, Modifier, Span, Style, atoms};
 
-use super::{LuaBuffer, known};
+use super::{LuaBuffer, color, known};
 use crate::Host;
+use crate::api::Clusters;
 
 pub(crate) struct LuaFrame {
     host: Rc<Host>,
@@ -19,7 +20,7 @@ impl LuaFrame {
             let screen = host.screen("frame")?;
             let (width, height) = screen.size().map_err(LuaError::external)?;
 
-            Frame::new(width, height, screen.clusters())
+            Frame::new(width, height)
         };
 
         Ok(LuaFrame { host, frame })
@@ -50,9 +51,9 @@ impl LuaFrame {
 
         let text = value.to_string()?;
 
-        match text.parse() {
-            Ok(color) => Ok(Some(color)),
-            Err(_) => Err(LuaError::runtime(format!("{name}: unknown color {text}"))),
+        match color::parse(&text) {
+            Some(color) => Ok(Some(color)),
+            None => Err(LuaError::runtime(format!("{name}: unknown color {text}"))),
         }
     }
 
@@ -125,14 +126,14 @@ impl LuaUserData for LuaFrame {
     }
 
     fn add_methods<M: LuaUserDataMethods<Self>>(methods: &mut M) {
-        methods.add_method_mut("text", |_, this, (x, y, text, style): (u16, u16, String, Option<LuaTable>)| {
+        methods.add_method_mut("text", |lua, this, (x, y, text, style): (u16, u16, String, Option<LuaTable>)| {
             let mut drawn = Style::default();
 
             if let Some(style) = style {
                 drawn = LuaFrame::read_style(&style)?;
             }
 
-            this.frame.text(x, y, &text, drawn);
+            this.frame.text(x, y, &atoms(&text, Clusters::of(lua)), drawn);
 
             Ok(())
         });

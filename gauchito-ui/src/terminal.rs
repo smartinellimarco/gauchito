@@ -5,13 +5,12 @@ use std::time::{Duration, Instant};
 
 use crate::{Cursor, CursorShape, Input, Screen};
 use ratatui_core::buffer::Buffer;
-use ratatui_core::layout::{Position, Rect};
+use ratatui_core::layout::Position;
 use ratatui_termina::TerminaBackend;
 use termina::escape::csi::{Csi, Cursor as Move, DecModeSetting, DecPrivateMode, DecPrivateModeCode, Device, Mode};
 use termina::event::KeyEventKind;
 use termina::style::CursorStyle;
 use termina::{Event, EventReader, PlatformTerminal, Terminal as _};
-use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::mpsc::UnboundedSender;
 
 const SAVE_CURSOR: &str = "\x1b7";
@@ -29,8 +28,7 @@ const MOUSE: [DecPrivateModeCode; 5] = [
 type Drawn = ratatui_core::terminal::Terminal<TerminaBackend<PlatformTerminal>>;
 
 pub struct Terminal {
-    idle: Option<PlatformTerminal>,
-    inner: Option<Drawn>,
+    drawn: Drawn,
     input: UnboundedSender<Input>,
     taken: Rc<Cell<bool>>,
     mouse: bool,
@@ -143,16 +141,10 @@ pub fn new(input: UnboundedSender<Input>) -> anyhow::Result<Option<(Terminal, Re
     terminal.enter_cooked_mode()?;
 
     let taken = Rc::new(Cell::new(false));
-    let screen =
-        Terminal { idle: Some(terminal), inner: None, input, taken: taken.clone(), mouse: false, clusters, turned_on };
+    let drawn = Drawn::new(TerminaBackend::new(terminal))?;
+    let screen = Terminal { drawn, input, taken: taken.clone(), mouse: false, clusters, turned_on };
 
     Ok(Some((screen, Restore { taken, turned_on })))
-}
-
-impl Terminal {
-    fn drawn(&mut self) -> &mut Drawn {
-        self.inner.as_mut().expect("the terminal is taken before it is used")
-    }
 }
 
 impl Screen for Terminal {
@@ -161,19 +153,21 @@ impl Screen for Terminal {
     }
 
     fn take(&mut self) -> anyhow::Result<()> {
-        let Some(mut terminal) = self.idle.take() else { return Ok(()) };
+        if self.taken.get() {
+            return Ok(());
+        }
+
         let turned_on = self.turned_on;
+        let terminal = self.drawn.backend_mut().terminal_mut();
 
         terminal.enter_raw_mode()?;
-        enter(&mut terminal, turned_on)?;
+        enter(terminal, turned_on)?;
         terminal.set_panic_hook(move |out| {
             let _ = leave(out, turned_on);
         });
-        self.taken.set(true);
-
         read_keys(terminal.event_reader(), self.input.clone());
 
-        self.inner = Some(ratatui_core::terminal::Terminal::new(TerminaBackend::new(terminal))?);
+        self.taken.set(true);
 
         Ok(())
     }
@@ -183,13 +177,13 @@ impl Screen for Terminal {
     }
 
     fn size(&self) -> anyhow::Result<(u16, u16)> {
-        let size = self.inner.as_ref().expect("the terminal is taken before it is used").size()?;
+        let size = self.drawn.size()?;
 
         Ok((size.width, size.height))
     }
 
     fn mouse(&mut self, on: bool) -> anyhow::Result<()> {
-        mouse(self.drawn().backend_mut(), on)?;
+        mouse(self.drawn.backend_mut(), on)?;
         self.mouse = on;
 
         Ok(())
@@ -197,7 +191,7 @@ impl Screen for Terminal {
 
     fn suspend(&mut self) -> anyhow::Result<()> {
         let (turned_on, with_mouse) = (self.turned_on, self.mouse);
-        let backend = self.drawn().backend_mut();
+        let backend = self.drawn.backend_mut();
 
         leave(backend, turned_on)?;
         backend.terminal_mut().enter_cooked_mode()?;
@@ -211,16 +205,14 @@ impl Screen for Terminal {
             mouse(backend, true)?;
         }
 
-        let size = self.drawn().size()?;
-
-        self.drawn().resize(Rect::new(0, 0, size.width, size.height))?;
-        self.drawn().hide_cursor()?;
+        self.drawn.clear()?;
+        self.drawn.hide_cursor()?;
 
         Ok(())
     }
 
     fn draw(&mut self, cells: &Buffer, cursor: Option<Cursor>) -> anyhow::Result<()> {
-        self.drawn().draw(|frame| {
+        self.drawn.draw(|frame| {
             let area = cells.area.intersection(frame.area());
 
             for position in area.positions() {
@@ -233,7 +225,7 @@ impl Screen for Terminal {
         })?;
 
         if let Some(cursor) = cursor {
-            let backend = self.drawn().backend_mut();
+            let backend = self.drawn.backend_mut();
 
             write!(backend, "{}", Csi::Cursor(Move::CursorStyle(cursor_style(cursor.shape))))?;
             backend.flush()?;
@@ -264,21 +256,4 @@ fn read_keys(reader: EventReader, input: UnboundedSender<Input>) {
             let _ = input.send(next);
         }
     });
-}
-
-pub fn watch_signals(input: UnboundedSender<Input>) -> anyhow::Result<()> {
-    let mut term = signal(SignalKind::terminate())?;
-    let mut hangup = signal(SignalKind::hangup())?;
-
-    tokio::task::spawn_local(async move {
-        loop {
-            let name = tokio::select! {
-                _ = term.recv() => "term",
-                _ = hangup.recv() => "hup",
-            };
-            let _ = input.send(Input::Signal(name));
-        }
-    });
-
-    Ok(())
 }

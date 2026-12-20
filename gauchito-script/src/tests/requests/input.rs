@@ -14,24 +14,25 @@ fn keys_sent_before_anyone_asks_are_kept_in_order() {
 }
 
 #[test]
-fn asking_past_the_last_key_answers_nil() {
+fn the_end_of_the_terminal_ends_nothing_and_its_signal_still_arrives() {
     run(async {
         let (rt, keys) = runtime(vec![]);
         keys.send(key('a')).unwrap();
         drop(keys);
         boot(
             &rt,
-            r#"
-                return function()
-                    first = coroutine.yield({ 'input' }).ch
-                    past = coroutine.yield({ 'input' }) == nil
-                end
-                "#,
+            "return function()
+                 seen = coroutine.yield({ 'input' }).ch
+                 seen = seen .. coroutine.yield({ 'input' }).name
+             end",
         )
         .unwrap();
         settle(&rt).await;
+        assert!(!rt.done());
+        rt.host.post(crate::Event::Signal("hup"));
+        settle(&rt).await;
         assert_eq!(rt.error(), None);
-        assert_eq!(eval::<(String, bool)>(&rt, "return first, past"), ("a".into(), true));
+        assert_eq!(eval::<String>(&rt, "return seen"), "ahup");
     })
 }
 
@@ -198,9 +199,9 @@ fn a_resize_arrives_as_an_event_with_the_new_size() {
 #[test]
 fn a_signal_reaches_the_reader_as_an_event() {
     run(async {
-        let (rt, keys) = runtime(vec![]);
+        let (rt, _keys) = runtime(vec![]);
         boot(&rt, "return function() name = coroutine.yield({ 'input', only = 'signal' }).name end").unwrap();
-        keys.0.send(Input::Signal("term")).unwrap();
+        rt.host.post(crate::Event::Signal("term"));
         settle(&rt).await;
         assert_eq!(eval::<String>(&rt, "return name"), "term");
     })

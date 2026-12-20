@@ -10,7 +10,7 @@ use mlua::prelude::*;
 use tokio::sync::Notify;
 use tokio::task::AbortHandle;
 
-use crate::{Answer, Event, ScriptRuntime};
+use crate::{Answer, Event, ScriptRuntime, signals};
 
 type Work = Pin<Box<dyn Future<Output = Answer>>>;
 
@@ -176,6 +176,7 @@ impl ScriptRuntime {
     pub async fn run(&self, screen: Option<Box<dyn gauchito_ui::Screen>>) -> anyhow::Result<()> {
         let scheduler = &self.host.scheduler;
 
+        signals::watch(self.host.clone())?;
         self.start(screen)?;
 
         let outcome = loop {

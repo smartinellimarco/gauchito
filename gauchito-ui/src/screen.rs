@@ -9,7 +9,6 @@ pub enum Input {
     Mouse(MouseEvent),
     Resize(u16, u16),
     Paste(String),
-    Signal(&'static str),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

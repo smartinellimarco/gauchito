@@ -10,6 +10,7 @@ mod ports;
 mod program;
 mod requests;
 mod scheduler;
+mod signals;
 
 use std::cell::RefCell;
 use std::path::Path;
@@ -102,8 +103,6 @@ impl ScriptRuntime {
             while let Some(next) = input.recv().await {
                 host.post(Event::Input(next));
             }
-
-            host.inbox.close();
         });
     }
 }

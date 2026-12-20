@@ -5,7 +5,7 @@ use ratatui_core::buffer::Buffer as Cells;
 use ratatui_core::layout::{Position, Rect};
 use ratatui_core::style::Style;
 
-use crate::layout::{Atom, Line, atoms};
+use crate::layout::{Atom, Line};
 use crate::screen::{Cursor, CursorShape, Screen};
 
 #[derive(Clone, Copy)]
@@ -23,13 +23,12 @@ pub struct Frame {
 struct Canvas {
     cells: Cells,
     cursor: Option<Cursor>,
-    clusters: bool,
 }
 
 impl Frame {
-    pub fn new(width: u16, height: u16, clusters: bool) -> Frame {
+    pub fn new(width: u16, height: u16) -> Frame {
         let area = Rect::new(0, 0, width, height);
-        let canvas = Canvas { cells: Cells::empty(area), cursor: None, clusters };
+        let canvas = Canvas { cells: Cells::empty(area), cursor: None };
 
         Frame { canvas: Rc::new(RefCell::new(canvas)), area, clip: area }
     }
@@ -48,10 +47,8 @@ impl Frame {
         Frame { canvas: self.canvas.clone(), area, clip: self.clip.intersection(area) }
     }
 
-    pub fn text(&mut self, x: u16, y: u16, text: &str, style: Style) {
-        let clusters = self.canvas.borrow().clusters;
-
-        self.put_all(x as i64, y, &atoms(text, clusters), style);
+    pub fn text(&mut self, x: u16, y: u16, atoms: &[Atom], style: Style) {
+        self.put_all(x as i64, y, atoms, style);
     }
 
     pub fn line(&mut self, x: u16, y: u16, line: &Line, col: usize, spans: &[Span]) {

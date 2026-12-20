@@ -28,8 +28,8 @@ work. On a `resize`, draw again.
 A key event says which key it was in `code`, and the character it typed, if any, in `ch`:
 
 A key that types a character has `code = 'char'` and the character in `ch`, as typed: `'a'`,
-`'A'`, `'ñ'`, `'?'`. Space has a name of its own, `code = 'space'`, and `ch = ' '`. Every other key is named by its `code`, `'enter'`, `'esc'`, `'left'`, `'f5'`,
-and has no `ch`. The [reference](../../reference/input/#key) lists every code.
+`'A'`, `'ñ'`, `'?'`. Space has a name of its own, `code = 'space'`, and `ch = ' '`. Every other key
+is named by its `code`, `'enter'`, `'esc'`, `'left'`, `'f5'`, and has no `ch`. The [reference](../../reference/input/#key) lists every code.
 
 `ctrl`, `alt` and `shift` are booleans. A character already includes its shift, so shift-a arrives
 as `ch = 'A'` and `shift = true`:

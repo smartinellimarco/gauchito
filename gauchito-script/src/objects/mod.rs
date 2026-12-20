@@ -1,4 +1,5 @@
 mod buffer;
+mod color;
 mod frame;
 mod matcher;
 mod namespace;

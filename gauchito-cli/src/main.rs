@@ -58,8 +58,7 @@ async fn run(argv: Vec<String>) -> anyhow::Result<()> {
 
     script.load_config(&config)?;
 
-    let (screen, _restore) = terminal::new(input.clone())?.unzip();
-    terminal::watch_signals(input)?;
+    let (screen, _restore) = terminal::new(input)?.unzip();
 
     script.run(screen.map(|screen| Box::new(screen) as Box<dyn Screen>)).await
 }

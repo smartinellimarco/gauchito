@@ -518,3 +518,36 @@ fn a_span_takes_positions_of_the_buffer() {
         })
     }
 }
+
+#[test]
+fn a_color_is_a_name_of_the_reference_a_number_or_six_hex_digits() {
+    use gauchito_ui::Color;
+    run(async {
+        let (rt, _keys) = runtime(vec![]);
+        let drawn = boot_drawing(
+            &rt,
+            r##"
+                return function()
+                    local f = gauchito.frame()
+                    for i, fg in ipairs({ 'dark-gray', 'Bright_Red', 'grey', 'reset', '#0aFF10', 200 }) do
+                        ok, why = pcall(f.text, f, i, 0, 'x', { fg = fg })
+                        refused = (refused or '') .. (ok and '' or tostring(why))
+                    end
+                    for _, fg in ipairs({ 'silver', '12', '#12345', '#+12345', '', true }) do
+                        wrong = (wrong or 0) + (pcall(f.text, f, 0, 0, 'x', { fg = fg }) and 0 or 1)
+                    end
+                    f:draw()
+                end
+                "##,
+        );
+        settle(&rt).await;
+        assert_eq!(eval::<i64>(&rt, "return wrong"), 6);
+        let colors: Vec<_> = drawn.borrow()[0].styles[1..7].iter().map(|style| style.fg).collect();
+        assert_eq!(eval::<String>(&rt, "return refused"), "");
+        assert_eq!(
+            colors,
+            [Color::DarkGray, Color::LightRed, Color::Gray, Color::Reset, Color::Rgb(10, 255, 16), Color::Indexed(200)]
+                .map(Some)
+        );
+    })
+}

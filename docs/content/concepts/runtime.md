@@ -137,8 +137,8 @@ you started it from. That is how a config answers a flag like `--health` and qui
 
 ```lua
 return function()
-    if gauchito.argv[1] == '--version' then
-        coroutine.yield({ 'send', gauchito.stdio, 'mine 1.0\n' })
+    if gauchito.argv[1] == '--health' then
+        coroutine.yield({ 'send', gauchito.stdio, 'all good\n' })
         return
     end
     ...
