@@ -2,6 +2,18 @@ use ropey::Rope;
 
 use super::*;
 
+fn line_of(text: &str, n: usize) -> Line {
+    layout(&Rope::from_str(text).slice(..), n, 8, true)
+}
+
+fn shown(glyph: &Glyph) -> String {
+    glyph.atoms.iter().map(|atom| atom.symbol.as_str()).collect()
+}
+
+fn atom(symbol: &str, width: usize) -> Atom {
+    Atom { symbol: symbol.to_string(), width }
+}
+
 fn columns(text: &str) -> Vec<(usize, usize, usize)> {
     let rope = Rope::from_str(text);
     let Line { glyphs, .. } = layout(&rope.slice(..), 0, 8, true);
@@ -19,30 +31,29 @@ fn wide_chars_take_two_columns_and_accents_stay_with_their_letter() {
 }
 
 #[test]
-fn control_chars_are_spelled_out() {
-    let rope = Rope::from_str("\u{1}\u{7f}");
-    let Line { glyphs, .. } = layout(&rope.slice(..), 0, 8, true);
-    assert_eq!(glyphs[0].shown, "^A");
-    assert_eq!(glyphs[1].shown, "^?");
+fn control_chars_are_spelled_out_one_cell_at_a_time() {
+    let line = line_of("\u{1}\u{7f}\u{9b}", 0);
+
+    assert_eq!(line.glyphs[0].atoms, [atom("^", 1), atom("A", 1)]);
+    assert_eq!(shown(&line.glyphs[1]), "^?");
+    assert_eq!(shown(&line.glyphs[2]), "<009b>");
 }
 
 #[test]
 fn invisible_chars_are_spelled_out_and_keep_the_columns_honest() {
-    let rope = Rope::from_str("a\u{200b}b");
-    let Line { glyphs, end_column, .. } = layout(&rope.slice(..), 0, 8, true);
-    assert_eq!(glyphs[1].shown, "<200b>");
-    assert_eq!(glyphs[1].width, 6);
-    assert!(glyphs[1].spelled_out);
-    assert_eq!(end_column, 8);
+    let line = line_of("a\u{200b}b", 0);
+
+    assert_eq!(shown(&line.glyphs[1]), "<200b>");
+    assert_eq!(line.glyphs[1].width, 6);
+    assert_eq!(line.end_column, 8);
 }
 
 #[test]
-fn a_grapheme_of_many_chars_is_one_symbol() {
-    let rope = Rope::from_str("🇦🇷");
-    let Line { glyphs, .. } = layout(&rope.slice(..), 0, 8, true);
-    assert_eq!(glyphs.len(), 1);
-    assert_eq!(glyphs[0].width, 2);
-    assert!(!glyphs[0].spelled_out);
+fn a_grapheme_of_many_chars_is_one_atom() {
+    let line = line_of("🇦🇷", 0);
+
+    assert_eq!(line.glyphs.len(), 1);
+    assert_eq!(line.glyphs[0].atoms, [atom("🇦🇷", 2)]);
 }
 
 #[test]
@@ -64,36 +75,31 @@ fn a_line_holds_its_break_and_the_last_one_the_end_of_the_text() {
 }
 
 #[test]
-fn a_line_past_the_last_one_means_the_last() {
-    let rope = Rope::from_str("ab\ncd");
-    assert_eq!(byte_at(&rope.slice(..), 5, 1, 8, true), 4);
-}
-
-#[test]
 fn columns_and_bytes_go_both_ways_through_a_tab() {
-    let rope = Rope::from_str("a\tb\n");
-    let text = rope.slice(..);
-    assert_eq!(column_of(&text, 2, 8, true), 8);
-    assert_eq!(byte_at(&text, 0, 4, 8, true), 1);
-    assert_eq!(byte_at(&text, 0, 8, 8, true), 2);
+    let line = line_of("a\tb\n", 0);
+
+    assert_eq!(line.column_of(2), 8);
+    assert_eq!((line.byte_at(4), line.byte_at(8)), (1, 2));
 }
 
 #[test]
 fn past_the_line_is_its_end() {
-    let rope = Rope::from_str("ab\ncd");
-    let text = rope.slice(..);
-    assert_eq!(column_of(&text, 2, 8, true), 2);
-    assert_eq!(byte_at(&text, 0, 40, 8, true), 2);
+    let line = line_of("ab\ncd", 0);
+
+    assert_eq!((line.column_of(2), line.byte_at(40)), (2, 2));
 }
 
 #[test]
 fn without_clustering_a_grapheme_is_its_code_points() {
-    use super::{grapheme_width, pieces};
-    let piece = |s: &str, w: usize| (s.to_string(), w);
-    assert_eq!((grapheme_width("👍🏽", true), grapheme_width("👍🏽", false)), (2, 4));
-    assert_eq!(pieces("👍🏽", true), [piece("👍🏽", 2)]);
-    assert_eq!(pieces("👍🏽", false), [piece("👍", 2), piece("🏽", 2)]);
-    assert_eq!(pieces("e\u{301}", false), [piece("e\u{301}", 1)]);
-    assert_eq!(pieces("❤\u{fe0f}", false), [piece("❤", 1)]);
-    assert_eq!(pieces("👨\u{200d}👩", false), [piece("👨\u{200d}", 2), piece("👩", 2)]);
+    assert_eq!(atoms("👍🏽", true), [atom("👍🏽", 2)]);
+    assert_eq!(atoms("👍🏽", false), [atom("👍", 2), atom("🏽", 2)]);
+    assert_eq!(atoms("e\u{301}", false), [atom("e\u{301}", 1)]);
+    assert_eq!(atoms("❤\u{fe0f}", false), [atom("❤", 1)]);
+    assert_eq!(atoms("👨\u{200d}👩", false), [atom("👨\u{200d}", 2), atom("👩", 2)]);
+}
+
+#[test]
+fn a_string_leaves_out_what_takes_no_room_and_control_chars() {
+    assert_eq!(atoms("a\t\u{200b}b", true), [atom("a", 1), atom("b", 1)]);
+    assert_eq!(width("a\t\u{200b}日", true), 3);
 }

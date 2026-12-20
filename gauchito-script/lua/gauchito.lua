@@ -820,7 +820,8 @@ local f = {}
 ---@field style gauchito.Style
 
 --- Writes `text` at cell `x`, `y` with `style`, cut at the right edge. Off the screen, it does
---- nothing.
+--- nothing. A wide char that an edge cuts leaves blank the cells of it that show, here and in
+--- `f:line`.
 ---@param x integer
 ---@param y integer
 ---@param text string

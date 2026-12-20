@@ -4,12 +4,8 @@ use std::rc::Rc;
 use ratatui_core::buffer::Buffer as Cells;
 use ratatui_core::layout::{Position, Rect};
 use ratatui_core::style::Style;
-use ropey::RopeSlice;
-use unicode_segmentation::UnicodeSegmentation;
 
-use gauchito_core::lines::last_line;
-
-use crate::layout::{Glyph, Line, layout, pieces};
+use crate::layout::{Atom, Line, atoms};
 use crate::screen::{Cursor, CursorShape, Screen};
 
 #[derive(Clone, Copy)]
@@ -28,13 +24,6 @@ struct Canvas {
     cells: Cells,
     cursor: Option<Cursor>,
     clusters: bool,
-}
-
-#[derive(Clone, Copy)]
-struct Window {
-    x: u16,
-    y: u16,
-    width: u16,
 }
 
 impl Frame {
@@ -61,65 +50,35 @@ impl Frame {
 
     pub fn text(&mut self, x: u16, y: u16, text: &str, style: Style) {
         let clusters = self.canvas.borrow().clusters;
-        let room = self.room(x, y, self.area.width.saturating_sub(x));
-        let mut used = 0;
 
-        for grapheme in text.graphemes(true).filter(|g| !g.contains(char::is_control)) {
-            for (symbol, width) in pieces(grapheme, clusters) {
-                if width == 0 {
-                    continue;
-                }
-
-                if used + width as u16 > room {
-                    return;
-                }
-
-                self.put(x + used, y, &symbol, style);
-                used += width as u16;
-            }
-        }
+        self.put_all(x as i64, y, &atoms(text, clusters), style);
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub fn line(
-        &mut self,
-        x: u16,
-        y: u16,
-        text: &RopeSlice,
-        n: usize,
-        col: usize,
-        tab_width: usize,
-        spans: &[Span],
-        at: Option<usize>,
-    ) -> Option<u16> {
-        if n > last_line(text) {
-            return None;
-        }
-
-        let clusters = self.canvas.borrow().clusters;
-        let line = layout(text, n, tab_width, clusters);
-        let window = Window { x, y, width: self.room(x, y, self.area.width.saturating_sub(x)) };
-        let spans = &painted(&line, spans);
+    pub fn line(&mut self, x: u16, y: u16, line: &Line, col: usize, spans: &[Span]) {
+        let mut row = self.row(x, y);
+        let spans = &painted(line, spans);
 
         for glyph in &line.glyphs {
-            let left = glyph.column as i64 - col as i64;
+            let style = style_at(spans, glyph.byte).unwrap_or_default();
 
-            self.put_glyph(glyph, &window, left, style_at(spans, glyph.byte).unwrap_or_default(), clusters);
+            row.put_all(glyph.column as i64 - col as i64, 0, &glyph.atoms, style);
         }
 
         if let Some(style) = style_at(spans, line.end_byte) {
-            let left = line.end_column as i64 - col as i64;
+            let blank = Atom { symbol: " ".to_string(), width: 1 };
 
-            if (0..window.width as i64).contains(&left) {
-                self.put(window.x + left as u16, window.y, " ", style);
-            }
+            row.put(line.end_column as i64 - col as i64, 0, &blank, style);
+        }
+    }
+
+    pub fn landed(&self, x: u16, y: u16, line: &Line, col: usize, at: usize) -> Option<u16> {
+        if !line.holds(at) {
+            return None;
         }
 
-        let at = at.filter(|at| line.holds(*at))?;
         let left = line.column_of(at) as i64 - col as i64;
-        let visible = (0..window.width as i64).contains(&left);
 
-        visible.then(|| window.x + left as u16)
+        self.row(x, y).shown(left, 0).map(|_| x + left as u16)
     }
 
     pub fn style(&mut self, style: Style) {
@@ -147,7 +106,7 @@ impl Frame {
     }
 
     pub fn cursor(&mut self, x: u16, y: u16, shape: CursorShape) {
-        let cursor = self.shown(x, y).map(|at| Cursor { x: at.x, y: at.y, shape });
+        let cursor = self.shown(x as i64, y).map(|at| Cursor { x: at.x, y: at.y, shape });
 
         self.canvas.borrow_mut().cursor = cursor;
     }
@@ -158,51 +117,36 @@ impl Frame {
         screen.draw(&canvas.cells, canvas.cursor)
     }
 
-    fn shown(&self, x: u16, y: u16) -> Option<Position> {
-        let at = Position::new(self.area.x.saturating_add(x), self.area.y.saturating_add(y));
+    fn row(&self, x: u16, y: u16) -> Frame {
+        self.region(x, y, self.area.width.saturating_sub(x), 1)
+    }
+
+    fn shown(&self, x: i64, y: u16) -> Option<Position> {
+        let x = u16::try_from(self.area.x as i64 + x).ok()?;
+        let at = Position::new(x, self.area.y.saturating_add(y));
 
         self.clip.contains(at).then_some(at)
     }
 
-    fn room(&self, x: u16, y: u16, w: u16) -> u16 {
-        match self.shown(x, y) {
-            Some(at) => w.min(self.clip.right() - at.x),
-            None => 0,
+    fn put_all(&mut self, x: i64, y: u16, atoms: &[Atom], style: Style) {
+        let mut x = x;
+
+        for atom in atoms {
+            self.put(x, y, atom, style);
+            x += atom.width as i64;
         }
     }
 
-    fn put(&mut self, x: u16, y: u16, symbol: &str, style: Style) {
-        let Some(at) = self.shown(x, y) else { return };
+    // The one place that writes and clips: an atom cut by an edge leaves blank the cells of it that
+    // show.
+    fn put(&mut self, x: i64, y: u16, atom: &Atom, style: Style) {
+        let end = x + atom.width as i64;
+        let cut = (x..end).any(|x| self.shown(x, y).is_none());
+        let (symbol, end) = if cut { (" ", end) } else { (atom.symbol.as_str(), x + 1) };
 
-        if let Some(cell) = self.canvas.borrow_mut().cells.cell_mut(at) {
-            cell.set_symbol(symbol).set_style(style);
-        }
-    }
-
-    fn put_glyph(&mut self, glyph: &Glyph, window: &Window, left: i64, style: Style, clusters: bool) {
-        let fits = left >= 0 && left + glyph.width as i64 <= window.width as i64;
-
-        if !glyph.spelled_out && fits {
-            let mut x = window.x + left as u16;
-
-            for (symbol, width) in pieces(&glyph.shown, clusters) {
-                self.put(x, window.y, &symbol, style);
-                x += width as u16;
-            }
-
-            return;
-        }
-
-        let mut symbols = glyph.shown.chars().filter(|_| glyph.spelled_out);
-
-        for offset in 0..glyph.width as i64 {
-            let symbol = symbols.next().unwrap_or(' ');
-            let cell = left + offset;
-
-            if (0..window.width as i64).contains(&cell) {
-                let x = window.x + cell as u16;
-
-                self.put(x, window.y, symbol.encode_utf8(&mut [0; 4]), style);
+        for x in x..end {
+            if let Some(at) = self.shown(x, y) {
+                self.canvas.borrow_mut().cells[at].set_symbol(symbol).set_style(style);
             }
         }
     }

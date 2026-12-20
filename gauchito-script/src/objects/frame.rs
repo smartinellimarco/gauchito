@@ -2,6 +2,7 @@ use std::rc::Rc;
 
 use mlua::prelude::*;
 
+use gauchito_core::lines::last_line;
 use gauchito_ui::{Color, CursorShape, Frame, Modifier, Span, Style};
 
 use super::{LuaBuffer, known};
@@ -136,15 +137,31 @@ impl LuaUserData for LuaFrame {
             Ok(())
         });
 
-        methods.add_method_mut("line", |_, this, (x, y, buf, n, col, tw, spans, at): LineArguments| {
+        methods.add_method_mut("line", |lua, this, (x, y, buf, n, col, tw, spans, at): LineArguments| {
             let tw = LuaBuffer::tab_width(tw)?;
             let spans = LuaFrame::read_spans(spans)?;
             let buf = buf.0.borrow();
-            let text = buf.text().slice(..);
 
-            let landed = this.frame.line(x, y, &text, n, col, tw, &spans, at);
+            for span in &spans {
+                match *span {
+                    Span::At(at, _) => LuaBuffer::range(&buf, at, at, "f:line")?,
+                    Span::Bytes(from, to, _) => LuaBuffer::range(&buf, from, to, "f:line")?,
+                };
+            }
 
-            Ok(landed)
+            if let Some(at) = at {
+                LuaBuffer::boundary(&buf, at)?;
+            }
+
+            if n > last_line(&buf.text().slice(..)) {
+                return Ok(None);
+            }
+
+            let line = LuaBuffer::laid(lua, &buf, n, tw);
+
+            this.frame.line(x, y, &line, col, &spans);
+
+            Ok(at.and_then(|at| this.frame.landed(x, y, &line, col, at)))
         });
 
         methods.add_method("region", |_, this, (x, y, w, h): (u16, u16, u16, u16)| {

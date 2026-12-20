@@ -2055,7 +2055,7 @@
             ]
           }
         ],
-        "prose": "Writes `text` at cell `x`, `y` with `style`, cut at the right edge. Off the screen, it does\nnothing.\n",
+        "prose": "Writes `text` at cell `x`, `y` with `style`, cut at the right edge. Off the screen, it does\nnothing. A wide char that an edge cuts leaves blank the cells of it that show, here and in\n[`f:line`](../drawing/#f-line).\n",
         "returns": [],
         "type": null
       },

@@ -85,7 +85,7 @@ impl LuaBuffer {
         Ok(n)
     }
 
-    fn laid(lua: &Lua, buf: &Buffer, line: usize, tab_width: usize) -> Rc<Line> {
+    pub(crate) fn laid(lua: &Lua, buf: &Buffer, line: usize, tab_width: usize) -> Rc<Line> {
         let clusters = Clusters::of(lua);
         let key = (buf.replica(), buf.version(), line, tab_width, clusters);
 

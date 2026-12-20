@@ -2,40 +2,67 @@ use ropey::RopeSlice;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
-use gauchito_core::lines::{last_line, line_end, line_of, line_start};
+use gauchito_core::lines::{last_line, line_end, line_start};
 
+// What a terminal draws as one unit, and the cells it takes. A terminal that clusters advances by
+// extended grapheme cluster (https://unicode.org/reports/tr29/), and the others by each code point
+// that takes room, with the ones that take none on top of it, as `wcwidth` counts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Atom {
+    pub symbol: String,
+    pub width: usize,
+}
+
+// What a cursor steps over: a grapheme, and the atoms it shows as.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Glyph {
     pub byte: usize,
     pub column: usize,
     pub width: usize,
-    pub shown: String,
-    pub spelled_out: bool,
+    pub atoms: Vec<Atom>,
 }
 
-pub fn grapheme_width(grapheme: &str, clusters: bool) -> usize {
-    if clusters { grapheme.width() } else { grapheme.chars().map(|c| c.width().unwrap_or(0)).sum() }
+pub fn atoms(text: &str, clusters: bool) -> Vec<Atom> {
+    let mut out = Vec::new();
+
+    for grapheme in text.graphemes(true) {
+        if !grapheme.contains(char::is_control) {
+            out.extend(pieces(grapheme, clusters));
+        }
+    }
+
+    out
 }
 
-pub fn pieces(grapheme: &str, clusters: bool) -> Vec<(String, usize)> {
+pub fn width(text: &str, clusters: bool) -> usize {
+    total(&atoms(text, clusters))
+}
+
+fn total(atoms: &[Atom]) -> usize {
+    atoms.iter().map(|atom| atom.width).sum()
+}
+
+fn pieces(grapheme: &str, clusters: bool) -> Vec<Atom> {
+    let mut out: Vec<Atom> = Vec::new();
+
     if clusters {
-        return vec![(grapheme.to_string(), grapheme.width())];
-    }
+        out.push(Atom { symbol: grapheme.to_string(), width: grapheme.width() });
+    } else {
+        for c in grapheme.chars() {
+            match (c.width().unwrap_or(0), out.last_mut()) {
+                (0, Some(atom)) => atom.symbol.push(c),
+                (width, _) => out.push(Atom { symbol: c.to_string(), width }),
+            }
+        }
 
-    let mut out: Vec<(String, usize)> = Vec::new();
-
-    for c in grapheme.chars() {
-        match (c.width().unwrap_or(0), out.last_mut()) {
-            (0, Some((symbol, _))) => symbol.push(c),
-            (width, _) => out.push((c.to_string(), width)),
+        for atom in &mut out {
+            if atom.symbol.width() != atom.width {
+                atom.symbol.truncate(atom.symbol.chars().next().map_or(0, char::len_utf8));
+            }
         }
     }
 
-    for (symbol, width) in &mut out {
-        if symbol.width() != *width {
-            symbol.truncate(symbol.chars().next().map_or(0, char::len_utf8));
-        }
-    }
+    out.retain(|atom| atom.width > 0);
 
     out
 }
@@ -88,15 +115,10 @@ pub fn layout(text: &RopeSlice, line: usize, tab_width: usize, clusters: bool) -
     let mut column = 0;
 
     for (offset, grapheme) in content.grapheme_indices(true) {
-        let spelled = spelled(grapheme, column, tab_width, clusters);
-        let spelled_out = spelled.is_some();
-        let width = match &spelled {
-            Some(shown) => shown.width(),
-            None => grapheme_width(grapheme, clusters),
-        };
-        let shown = spelled.unwrap_or_else(|| grapheme.to_string());
+        let atoms = shown(grapheme, column, tab_width, clusters);
+        let width = total(&atoms);
 
-        glyphs.push(Glyph { byte: start + offset, column, width, shown, spelled_out });
+        glyphs.push(Glyph { byte: start + offset, column, width, atoms });
         column += width;
     }
 
@@ -111,30 +133,25 @@ fn last_position(text: &RopeSlice, line: usize) -> usize {
     line_start(text, line + 1) - 1
 }
 
-fn spelled(grapheme: &str, column: usize, tab_width: usize, clusters: bool) -> Option<String> {
+fn shown(grapheme: &str, column: usize, tab_width: usize, clusters: bool) -> Vec<Atom> {
     match grapheme.as_bytes() {
-        [b'\t'] => Some(" ".repeat(tab_width - column % tab_width)),
-        [b @ 0..=0x1f] => Some(format!("^{}", (b + 0x40) as char)),
-        [0x7f] => Some("^?".to_string()),
-        _ if grapheme_width(grapheme, clusters) == 0 => Some(code_points(grapheme)),
-        _ => None,
+        [b'\t'] => return spelled(&" ".repeat(tab_width - column % tab_width)),
+        [b @ (0..=0x1f | 0x7f)] => return spelled(&format!("^{}", (b ^ 0x40) as char)),
+        _ if grapheme.contains(char::is_control) => return spelled(&code_points(grapheme)),
+        _ => {}
     }
+
+    let atoms = pieces(grapheme, clusters);
+
+    if atoms.is_empty() { spelled(&code_points(grapheme)) } else { atoms }
+}
+
+fn spelled(ascii: &str) -> Vec<Atom> {
+    ascii.chars().map(|c| Atom { symbol: c.to_string(), width: 1 }).collect()
 }
 
 fn code_points(grapheme: &str) -> String {
     grapheme.chars().map(|c| format!("<{:04x}>", c as u32)).collect()
-}
-
-pub fn width(text: &str, clusters: bool) -> usize {
-    text.graphemes(true).filter(|g| !g.contains(char::is_control)).map(|g| grapheme_width(g, clusters)).sum()
-}
-
-pub fn column_of(text: &RopeSlice, byte: usize, tab_width: usize, clusters: bool) -> usize {
-    layout(text, line_of(text, byte), tab_width, clusters).column_of(byte)
-}
-
-pub fn byte_at(text: &RopeSlice, line: usize, column: usize, tab_width: usize, clusters: bool) -> usize {
-    layout(text, line.min(last_line(text)), tab_width, clusters).byte_at(column)
 }
 
 #[cfg(test)]

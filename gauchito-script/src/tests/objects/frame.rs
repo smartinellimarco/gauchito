@@ -155,7 +155,7 @@ fn a_span_over_the_line_break_paints_the_cell_after_the_line() {
                     buf:apply({ gauchito.splice(0, 0, 'ab\ncd') })
                     local f = gauchito.frame()
                     f:line(0, 0, buf, 0, 0, 8, { { from = 1, to = 3, style = { reverse = true } } })
-                    f:line(0, 1, buf, 1, 0, 8, { { from = 5, to = 6, style = { reverse = true } } })
+                    f:line(0, 1, buf, 1, 0, 8, { { at = 5, style = { reverse = true } } })
                     f:draw()
                 end
                 "#,
@@ -446,4 +446,75 @@ fn style_patches_the_cells_its_region_shows_and_keeps_their_symbols() {
         assert_eq!(shown.reversed, [2, 3, 4, 12, 13, 14]);
         assert!(shown.styles[3].add_modifier.contains(Modifier::UNDERLINED));
     })
+}
+
+#[test]
+fn a_line_scrolled_sideways_stays_out_of_what_is_left_of_it() {
+    run(async {
+        let (rt, _keys) = runtime(vec![]);
+        let drawn = boot_drawing(
+            &rt,
+            r#"
+                return function()
+                    local buf = gauchito.buffer('abcdefgh')
+                    local f = gauchito.frame()
+                    f:text(0, 0, '12|')
+                    landed = f:line(3, 0, buf, 0, 2, 8, nil, 4)
+                    hidden = f:line(3, 0, buf, 0, 2, 8, nil, 1)
+                    f:draw()
+                end
+                "#,
+        );
+        settle(&rt).await;
+        assert_eq!(&drawn.borrow()[0].symbols[..10], "12|cdefgh ");
+        assert_eq!(eval::<i64>(&rt, "return landed"), 5);
+        assert!(eval::<bool>(&rt, "return hidden == nil"));
+    })
+}
+
+#[test]
+fn what_an_edge_cuts_is_blank_and_the_parts_that_fit_show() {
+    for (clusters, row) in [(true, "a 👍🏽xxx"), (false, "a 👍x x")] {
+        run(async {
+            let (rt, _keys) = runtime(vec![]);
+            let drawn = boot_on(
+                &rt,
+                r#"
+                    return function()
+                        local f = gauchito.frame()
+                        f:text(0, 0, 'xxxxxx')
+                        f:region(0, 0, 2, 1):text(0, 0, 'a日')
+                        f:region(2, 0, 3, 1):text(0, 0, '👍🏽')
+                        f:draw()
+                    end
+                    "#,
+                clusters,
+            );
+            settle(&rt).await;
+            assert_eq!(rt.error(), None);
+            let drawn = drawn.borrow();
+            println!("{clusters} {:?}", drawn[0].symbols);
+            assert!(drawn[0].symbols.starts_with(row), "{clusters} {:?}", drawn[0].symbols);
+        })
+    }
+}
+
+#[test]
+fn a_span_takes_positions_of_the_buffer() {
+    for (span, wrong) in [
+        ("{ from = 0, to = 4, style = {} }", "position 4 is not a char boundary"),
+        ("{ from = 2, to = 1, style = {} }", "f:line: from 2 is past to 1"),
+        ("{ at = 2, style = {} }", "position 2 is not a char boundary"),
+    ] {
+        run(async {
+            let (rt, _keys) = runtime(vec![]);
+            let source = format!(
+                "return function() gauchito.frame():line(0, 0, gauchito.buffer('xñ'), 0, 0, 8, {{ {span} }}) end"
+            );
+            boot_drawing(&rt, &source);
+            settle(&rt).await;
+            let error = rt.error().unwrap();
+            assert!(error.contains(wrong), "{error}");
+        })
+    }
 }

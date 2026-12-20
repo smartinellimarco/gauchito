@@ -1800,25 +1800,26 @@ end
 
 local function cursor_shape() return mode == 'insert' and INSERT_CURSOR or 'block' end
 
--- What a range paints: a cursor on a line break covers it, so `f:line` paints the cell after the
--- line. Any shape but a block is the terminal's cursor, so Helix leaves the primary's cell out, like
--- `render_selection` in helix-term/src/ui/editor.rs.
+-- What a range paints: a cursor on a line break is the cell after the line. Any shape but a block
+-- is the terminal's cursor, so Helix leaves the primary's cell out, like `render_selection` in
+-- helix-term/src/ui/editor.rs.
 local function painted(buf, r, primary, eol)
     if primary and cursor_shape() ~= 'block' then
-        if r.head > r.anchor then return r.anchor, buf:left(r.head) end
-        if buf:right(r.head) == r.anchor then return r.head, r.head end
-        return r.head, r.anchor
+        if r.head > r.anchor then return { from = r.anchor, to = buf:left(r.head) } end
+        if buf:right(r.head) == r.anchor then return { from = r.head, to = r.head } end
+        return { from = r.head, to = r.anchor }
     end
-    if r.anchor == eol and r.head == eol then return eol, eol + 1 end
-    return from(r), to(r)
+    if r.anchor == eol and r.head == eol then return { at = eol } end
+    return { from = from(r), to = to(r) }
 end
 
 local function spans_on(buf, rs, primary, bol, eol)
     local spans = {}
     for i, r in ipairs(rs) do
-        local s, e = painted(buf, r, i == primary, eol)
-        if e > bol and s <= eol and s < e then
-            table.insert(spans, { from = math.max(s, bol), to = e, style = SELECTED })
+        local span = painted(buf, r, i == primary, eol)
+        if span.at or span.to > bol and span.from <= eol then
+            span.style = SELECTED
+            table.insert(spans, span)
         end
     end
     return spans
