@@ -232,9 +232,17 @@ fn a_window_reaches_the_owner_through_a_bridge_and_asks_for_its_disk() {
         local dir = path:match('^(.*)/')
         local home = dir:match('^(.*)/') .. '/elsewhere'
         coroutine.yield({ 'mkdir', home })
-        assert(install({ 'env', 'HOME=' .. home, 'sh', '-c' }))
-        local installed = coroutine.yield({ 'stat', home .. '/.cache/gauchito/' .. gauchito.version .. '/init.lua' })
-        assert(installed and connect())
+        local place = { 'env', 'HOME=' .. home, 'sh', '-c' }
+        local there = home .. '/.cache/gauchito/' .. gauchito.version .. '/init.lua'
+        local config = coroutine.yield({ 'read', gauchito.config })
+        assert(install(place))
+        local installed = coroutine.yield({ 'stat', there })
+        assert(install(place))
+        assert(coroutine.yield({ 'stat', there }) == installed)
+        coroutine.yield({ 'write', there, 'another config', force = true })
+        assert(install(place))
+        assert(coroutine.yield({ 'read', there }) == config)
+        assert(connect())
         buf = assert(open_remote(path))
         sel = gauchito.selection(buf)
 

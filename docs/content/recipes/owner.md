@@ -837,10 +837,14 @@ In the last case the buffer of the link is another one, so the editor takes it f
 
 Like an editor that installs its server where it connects, `install` puts this version of `gau`
 and this config in the cache folder of a place, unless they are there. The place needs a shell
-and nothing else. `at` runs a line there. The `gau` it lacks comes from here: the one that is
+and `gzip`. `at` runs a line there. The `gau` it lacks comes from here: the one that is
 running when the place is the same kind of machine, or else the release for its kind, downloaded
 once to the cache folder of this machine. The one for Linux is linked to nothing, so it runs on
-whatever the place has:
+whatever the place has.
+
+Each `at` is a connection of its own, which costs on a slow line. So one line asks all there is to
+know, the sum of the config there among it, and a place that has both gets nothing sent. A file
+goes compressed, and takes its name once it is whole, so a cut leaves none by half:
 
 ```lua,check
 local function quoted(text) return "'" .. text:gsub("'", "'\\''") .. "'" end
@@ -883,7 +887,15 @@ local function gau_for(kind)
     return gau
 end
 
-local PROBE = 'dir=$HOME/.cache/gauchito/%s; mkdir -p "$dir" && uname -sm && echo "$dir" && if test -x "$dir/gau"; then echo there; fi'
+local SEND = 'new=%s.$$; gzip -dc > "$new" && chmod +x "$new" && mv "$new" %s || { rm -f "$new"; false; }'
+
+local function send(via, file, bytes)
+    local packed = coroutine.yield({ 'run', 'gzip', '-c', input = bytes })
+    return at(via, SEND:format(file, file), packed.stdout)
+end
+
+local PROBE = 'dir=$HOME/.cache/gauchito/%s; mkdir -p "$dir" && uname -sm && echo "$dir" && '
+    .. '{ test -x "$dir/gau" && echo gau; cksum < "$dir/init.lua"; true; }'
 
 local function install(via)
     local found, err = at(via, PROBE:format(gauchito.version))
@@ -891,17 +903,20 @@ local function install(via)
 
     local kind, dir, has = found:match('^([^\n]*)\n([^\n]*)\n(.*)')
     local gau, init = quoted(dir .. '/gau'), quoted(dir .. '/init.lua')
-    if has == '' then
+    if not has:find('gau\n', 1, true) then
         local bytes, why = gau_for(kind)
         if not bytes then return nil, why end
 
-        local sent, failed = at(via, 'cat > ' .. gau .. ' && chmod +x ' .. gau, bytes)
+        local sent, failed = send(via, gau, bytes)
         if not sent then return nil, failed end
     end
 
     local config = coroutine.yield({ 'read', gauchito.config })
-    local sent, failed = at(via, 'cat > ' .. init, config)
-    if not sent then return nil, failed end
+    local sum = coroutine.yield({ 'run', 'cksum', input = config }).stdout:match('%d+ %d+')
+    if has:match('%d+ %d+') ~= sum then
+        local sent, failed = send(via, init, config)
+        if not sent then return nil, failed end
+    end
 
     remote.via, remote.gau, remote.init = via, gau, init
     return true
