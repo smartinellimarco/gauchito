@@ -241,7 +241,7 @@ fn a_listing_with_its_changes_applied_is_a_new_listing() {
              coroutine.yield({{ 'write', dir .. '/made/b.txt', 'x', expected = false, parents = true }})
              coroutine.yield({{ 'write', dir .. '/last.txt', 'x', expected = false }})
 
-             local changes = until_seen(w, 'last.txt')
+             local changes = until_seen(w, 'last.txt:created')
              for _, entry in ipairs(changes) do
                  local path, kind = entry:match('^(.*):(%a+)$')
                  if kind == 'created' then

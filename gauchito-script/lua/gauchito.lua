@@ -1199,7 +1199,8 @@ function gauchito.stamp(text) end
 --- it, and so does a folder moved in. Writes of your own show too.
 ---
 --- On Linux a folder just created is watched a moment after it shows, so what is put in it at once
---- can be missed: list a new folder to know what it has.
+--- can be missed: list a new folder to know what it has. On macOS what happened just before the
+--- answer can show too, and a new file can show as changed before it shows as created.
 ---
 --- An ignore file that changes under `dir` is read again, and the paths it now leaves in or out
 --- don't show as created or removed. The repository's exclude and git's global file aren't
