@@ -48,22 +48,13 @@ do
         return offset
     end
 
-    -- A `w` by `h` region of `f` next to cell `x`, `y`: under it when it fits, over it otherwise,
-    -- and moved left as far as it takes to stay inside.
-    function ui.popup(f, x, y, w, h)
-        w, h = math.min(w, f.w), math.min(h, f.h)
-        local top = y + 1 + h <= f.h and y + 1 or math.max(y - h, 0)
-        return f:region(math.max(math.min(x, f.w - w), 0), top, w, h)
-    end
-
     -- The rows of `view` from its top, into `f` past a gutter `opts.gutter` cells wide. Answers the
     -- cell where byte `opts.at` landed, when it shows.
     --
-    -- `opts.spans(n)` styles line `n`, `opts.left` is how many columns are scrolled off a view that
-    -- doesn't wrap, `opts.number(g, n, k)` draws row `k` of line `n` into its gutter region `g`,
-    -- and `opts.decorate(text, n, k, row, y)` draws over the text region after each row.
+    -- `opts.spans(n)` styles line `n`, `opts.number(g, n, k)` draws row `k` of line `n` into its
+    -- gutter region `g`, and `opts.decorate(text, n, k, row, y)` draws over the text region after each row.
     function ui.pane(f, view, opts)
-        local buf, gw, left = view.buf, opts.gutter or 0, opts.left or 0
+        local buf, gw = view.buf, opts.gutter or 0
         local text = f:region(gw, 0, math.max(f.w - gw, 0), f.h)
         local line = opts.at and buf:line_at(opts.at)
         local n, k = view:top()
@@ -76,7 +67,7 @@ do
             local w = math.max(k == #rows and text.w - row.x or row.to - row.from, 0)
             local spans = opts.spans and opts.spans(n)
             local cells = text:region(row.x, y, w, 1)
-            local x = cells:line(0, 0, buf, n, row.from + left, view.tab_width, spans, n == line and opts.at or nil)
+            local x = cells:line(0, 0, buf, n, row.from, view.tab_width, spans, n == line and opts.at or nil)
             if x then
                 cx, cy = gw + row.x + x, y
             end
@@ -843,7 +834,6 @@ do
             buf = buf,
             size = opts.size,
             tab_width = opts.tab_width,
-            wrap = opts.wrap or View.wrap,
             ns = gauchito.namespace(),
             cache = {},
         }, View):set_top(0, 1)
@@ -977,6 +967,20 @@ do
     end
 end
 
+local function is_space(class) return class == 'whitespace' or class == 'eol' end
+
+local function line_start(buf, n)
+    if n >= buf:line_count() then return buf:len() end
+    return buf:bol(n)
+end
+
+-- The last line, skipping the empty one after a final line break.
+local function last_line(buf)
+    local n = buf:line_count() - 1
+    if buf:ends_with_newline() then return n - 1 end
+    return n
+end
+
 -- Pairs and text objects, by position. They walk the buffer from the cursor and stop at what they
 -- find, so they cost the distance to it and never the size of the file. Each answers bytes, or nil
 -- when there is nothing there.
@@ -1096,14 +1100,43 @@ do
         if right then return left, right end
     end
 
-    -- The nearest pair around `pos`, of brackets or quotes.
+    -- The nearest pair around `pos`, of brackets or quotes. One walk back serves every kind of
+    -- bracket: each has its own depth, and one whose opener has no closer is out.
+    -- Slow: with no pair around, it reads the text back to its start.
     function TextObject.closest(buf, pos)
-        local best
-        for opener, closer in pairs(TextObject.closest_pairs) do
-            local l, r = TextObject.surrounding(buf, pos, opener, closer)
-            if l and (not best or l > best[1]) then best = { l, r } end
+        local left, right
+        for quote, same in pairs(TextObject.closest_pairs) do
+            if quote == same then
+                local l, r = TextObject.surrounding(buf, pos, quote, quote)
+                if l and (not left or l > left) then
+                    left, right = l, r
+                end
+            end
         end
-        if best then return best[1], best[2] end
+
+        local opener_of, depth = {}, {}
+        for opener, closer in pairs(TextObject.pairs) do
+            opener_of[closer], depth[opener] = opener, 0
+        end
+
+        local at = pos
+        while not left or at > left do
+            local ch = buf:char(at)
+            local opener = opener_of[ch]
+            if opener and at ~= pos then
+                depth[opener] = depth[opener] and depth[opener] + 1
+            elseif depth[ch] == 0 then
+                local closer = TextObject.matching(buf, at)
+                if closer then return at, closer end
+                depth[ch] = nil
+            elseif depth[ch] then
+                depth[ch] = depth[ch] - 1
+            end
+            if at == 0 then break end
+            at = buf:left(at)
+        end
+
+        return left, right
     end
 
     -- The pair a char belongs to; any other char pairs with itself, like a quote.
@@ -1113,20 +1146,6 @@ do
             if closer == ch then return opener, closer end
         end
         return ch, ch
-    end
-
-    local function is_space(class) return class == 'whitespace' or class == 'eol' end
-
-    local function line_start(buf, n)
-        if n >= buf:line_count() then return buf:len() end
-        return buf:bol(n)
-    end
-
-    -- The last line, skipping the empty one after a final line break.
-    local function last_line(buf)
-        local n = buf:line_count() - 1
-        if n > 0 and buf:line(n) == '' then return n - 1 end
-        return n
     end
 
     -- A run of one class of chars around `pos`; `big` joins word and punctuation, as Helix's `W`
@@ -1201,9 +1220,8 @@ do
     end
 end
 
--- The file a buffer came from: its path, its stamp when it was last read or written (false for a
--- file that isn't there yet), and the buffer's version then. With these the four states of the
--- book's Files chapter fall out: modified is the version moving, and a change on disk is the stamp.
+-- The file a buffer came from: its path and its stamp when it was last read or written, false for a
+-- file that isn't there yet. A change on disk is another stamp.
 -- Opening, saving and reloading never copy the text into Lua.
 local File = {}
 do
@@ -1217,13 +1235,11 @@ do
             if stamp ~= 'missing' then return nil, stamp end
             buf, stamp = gauchito.buffer(opts and opts.empty), false
         end
-        return setmetatable({ path = path, buf = buf, stamp = stamp, saved = buf.version }, File)
+        return setmetatable({ path = path, buf = buf, stamp = stamp }, File)
     end
 
     -- A buffer with no file yet; it gets one on its first save with a path.
-    function File.new(buf) return setmetatable({ buf = buf, stamp = false, saved = buf.version }, File) end
-
-    function File:modified() return self.buf.version ~= self.saved end
+    function File.new(buf) return setmetatable({ buf = buf, stamp = false }, File) end
 
     -- Writes the buffer to its path, or to `opts.path`, which becomes its path. It is refused with
     -- `changed on disk` when someone else wrote the file since, unless `opts.force`, which also
@@ -1232,12 +1248,11 @@ do
         opts = opts or {}
         local path = opts.path or self.path
         if not path then return nil, 'no path' end
-        local version = self.buf.version
         local request = { 'write', path, self.buf, force = opts.force, parents = opts.force }
         if not opts.force then request.expected = path == self.path and self.stamp or false end
         local stamp, err = coroutine.yield(request)
         if not stamp then return nil, err end
-        self.path, self.stamp, self.saved = path, stamp, version
+        self.path, self.stamp = path, stamp
         return true
     end
 
@@ -1247,7 +1262,7 @@ do
         local new, stamp = coroutine.yield({ 'read', self.path, buffer = true })
         if not new then return nil, stamp end
         self.buf:replace(new)
-        self.stamp, self.saved = stamp, self.buf.version
+        self.stamp = stamp
         return true
     end
 end
@@ -1352,22 +1367,10 @@ local function fragments()
     return values
 end
 
-local function line_start(buf, n)
-    if n >= buf:line_count() then return buf:len() end
-    return buf:bol(n)
-end
-
 -- The lines a range touches, Helix's `line_range`.
 local function lines_of(buf, r)
     local last = r.anchor == r.head and to(r) or math.max(buf:left(to(r)), from(r))
     return buf:line_at(from(r)), buf:line_at(last)
-end
-
--- The last line, skipping the empty one after a final line break.
-local function last_line(buf)
-    local n = buf:line_count() - 1
-    if n > 0 and buf:line(n) == '' then return n - 1 end
-    return n
 end
 
 local function graphemes(buf, p, q)
@@ -1408,23 +1411,27 @@ local function jump_history(step, n, edge, count)
     walk_history(count or 1, function(h) return step(h, n) end, edge)
 end
 
--- Replaces every range with what `f` returns for it, and selects what went in.
-local function replace_each(f)
+-- One change per range, the from, to and text that `f` answers for it, as Helix's
+-- change_by_selection; `select` makes each range what went in, facing as it did.
+local function change_each(f, select)
     local rs, primary = ranges()
     local changes = {}
     for i, r in ipairs(rs) do
-        local text = f(r, i)
-        changes[i] = { from(r), to(r), text or fragment(r) }
+        changes[i] = { f(r, i) }
     end
+
     local spans = edit(changes)
+    if not select then return end
+
     for i, s in ipairs(spans) do
-        if rs[i].head >= rs[i].anchor then
-            rs[i] = range(s[1], s[2])
-        else
-            rs[i] = range(s[2], s[1])
-        end
+        rs[i] = rs[i].head >= rs[i].anchor and range(s[1], s[2]) or range(s[2], s[1])
     end
     set(rs, primary)
+end
+
+-- Replaces every range with what `f` returns for it, and selects what went in.
+local function replace_each(f)
+    change_each(function(r, i) return from(r), to(r), f(r, i) or fragment(r) end, true)
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -1462,10 +1469,30 @@ local function settings(path, buf)
     return tw, unit, language and language.comment
 end
 
+-- A path as every request and every document has it: from the root, with no `.` or `..` in it. What
+-- isn't from the root starts at `cwd`, which `:cd` moves and the host knows nothing about.
+local function absolute(path)
+    if path == '~' or path:sub(1, 2) == '~/' then path = gauchito.dirs.home .. path:sub(2) end
+    if path:sub(1, 1) ~= '/' then path = cwd .. '/' .. path end
+
+    local parts = {}
+    for part in path:gmatch('[^/]+') do
+        if part == '..' then
+            table.remove(parts)
+        elseif part ~= '.' then
+            table.insert(parts, part)
+        end
+    end
+    return '/' .. table.concat(parts, '/')
+end
+
+-- A path as it shows, from `cwd` when it is inside.
 local function relative(path)
     if path:sub(1, #cwd + 1) == cwd .. '/' then return path:sub(#cwd + 2) end
     return path
 end
+
+local function name_of(d) return d.file.path and relative(d.file.path) or '[scratch]' end
 
 -- Everything a walk or a grep finds, as one list. Cancelled meanwhile, the work stops with it.
 local function whole(request)
@@ -1475,7 +1502,7 @@ local function whole(request)
 end
 
 local function branch(path)
-    local dir = path and path:match('^(.*)/[^/]*$') or '.'
+    local dir = path and path:match('^(.*)/[^/]*$') or cwd
     local out = coroutine.yield({ 'run', 'git', 'rev-parse', '--abbrev-ref', 'HEAD', cwd = dir })
     if out and out.code == 0 then return (out.stdout:gsub('%s+$', '')) end
 end
@@ -1486,7 +1513,6 @@ local function new_doc(file)
         file = file,
         buf = buf,
         sel = gauchito.selection(buf),
-        name = path and relative(path) or '[scratch]',
     }
     d.history = History.new(d.buf, d.sel)
     d.tw, d.unit, d.comment = settings(path, buf)
@@ -1502,7 +1528,6 @@ end
 local function focus(d)
     if doc and doc ~= d then
         commit()
-        doc.accessed = true
         for _, other in ipairs(docs) do
             other.previous = nil
         end
@@ -1515,13 +1540,13 @@ local function focus(d)
 end
 
 local function open(path)
-    path = relative(path)
+    path = absolute(path)
     for _, d in ipairs(docs) do
         if d.file.path == path then return d end
     end
     local file, err = File.open(path, { empty = '\n' })
     if not file then
-        if err == 'not utf-8' then err = path .. ': ' .. err end
+        if err == 'not utf-8' then err = relative(path) .. ': ' .. err end
         return nil, err
     end
     return new_doc(file)
@@ -1532,7 +1557,7 @@ local function modified(d) return d.history:modified() end
 local function unsaved()
     local names = {}
     for _, d in ipairs(docs) do
-        if modified(d) then table.insert(names, '"' .. d.name .. '"') end
+        if modified(d) then table.insert(names, '"' .. name_of(d) .. '"') end
     end
     return names
 end
@@ -1568,7 +1593,7 @@ local function trim(d)
 end
 
 local function write(d, path, force)
-    path = path and relative(path) or d.file.path
+    path = path and absolute(path) or d.file.path
     if not path then return nil, 'cannot write a buffer without a filename' end
     local was = doc
     doc = d
@@ -1583,7 +1608,6 @@ local function write(d, path, force)
         return nil, err
     end
     if renamed then
-        d.name = path
         d.tw, d.unit, d.comment = settings(path, buf)
         d.view.tab_width = d.tw
     end
@@ -1594,7 +1618,7 @@ local function write(d, path, force)
         size, unit = size / 1024, unit + 1
     end
     local shown = unit == 1 and tostring(size) or string.format('%.1f', size)
-    return string.format("'%s' written, %dL %s%s", d.name, buf:line_count(), shown, units[unit])
+    return string.format("'%s' written, %dL %s%s", name_of(d), buf:line_count(), shown, units[unit])
 end
 
 -- A reload that changes the text is a step of its own, as Document::reload appends it to the
@@ -1617,7 +1641,7 @@ local function read_register(name)
     if name == '+' or name == '*' then
         return { gauchito.clipboard.get() }
     elseif name == '%' then
-        return { doc.name }
+        return { name_of(doc) }
     elseif name == '.' then
         return fragments()
     elseif name == '#' then
@@ -1825,12 +1849,7 @@ local function spans_on(buf, rs, primary, bol, eol)
     return spans
 end
 
--- Helix doesn't count the empty line after a final line break.
-local function digits(buf)
-    local count = buf:line_count()
-    if buf:bol(count - 1) == buf:len() then count = count - 1 end
-    return math.max(#tostring(count), 1)
-end
+local function digits(buf) return #tostring(last_line(buf) + 1) end
 
 local function draw_text(f, d, gutter, primary_cursor)
     local buf = d.buf
@@ -1889,7 +1908,7 @@ local function statusline(f, d, primary_cursor)
         .. '  '
         .. cwd_name
         .. ' '
-        .. d.name
+        .. name_of(d)
         .. ' '
         .. (d.branch or '')
         .. ' '
@@ -1898,10 +1917,17 @@ local function statusline(f, d, primary_cursor)
     ui.bar(f, f.h - 2, left, right)
 end
 
-local function draw_preview(f, shown)
+local Preview = {}
+
+-- What a picker shows of a buffer, with a view of its own.
+function Preview.of(buf, tw)
+    return { buf = buf, view = View.new(buf, { size = { width = 0, height = 0 }, tab_width = tw }) }
+end
+
+function Preview.draw(f, shown)
     if shown.buf then
-        local pb = shown.buf
-        local view = View.new(pb, { size = { width = f.w - 2, height = f.h }, tab_width = shown.tw or 4 })
+        local view = shown.view
+        view.size.width, view.size.height = f.w - 2, f.h
         -- Helix's render_preview: the line in the middle of the panel, highlighted across it.
         if shown.line then view:set_top(view:step(shown.line, 1, -(f.h // 2))) end
         ui.pane(f:region(1, 0, f.w - 2, f.h), view, {
@@ -1925,7 +1951,7 @@ local function draw_picker(f)
         local item = p.matches[p.cursor]
         local shown = item and preview(item)
         local pinner = ui.box(f:region(lw, 0, f.w - lw, h))
-        if shown then draw_preview(pinner, shown) end
+        if shown then Preview.draw(pinner, shown) end
     end
     return cx + 1, cy + 1
 end
@@ -2096,27 +2122,30 @@ local function picker(opts)
     end
 end
 
-local previews = {}
-
-local function file_preview(path, line)
-    local cached = previews[path]
-    if not cached then
-        local buf, err = coroutine.yield({ 'read', path, buffer = true })
+-- The file of an item of a picker, read once for each stamp it has, and kept in the item.
+function Preview.file(item)
+    local stamp = coroutine.yield({ 'stat', item.path })
+    if not item.shown or item.stamp ~= stamp then
+        local buf, err = coroutine.yield({ 'read', item.path, buffer = true })
         if buf then
-            cached = { buf = buf, tw = (settings(path, buf)) }
+            item.shown = Preview.of(buf, (settings(item.path, buf)))
         else
-            cached = { text = err == 'not utf-8' and '<Binary file>' or '<' .. err .. '>' }
+            item.shown = { text = err == 'not utf-8' and '<Binary file>' or '<' .. err .. '>' }
         end
-        previews[path] = cached
+        item.shown.line, item.stamp = item.line, stamp
     end
-    return { buf = cached.buf, tw = cached.tw, text = cached.text, line = line }
+    return item.shown
+end
+
+function Preview.doc(item, d, line)
+    item.shown = item.shown or Preview.of(d.buf, d.tw)
+    item.shown.line = line
+    return item.shown
 end
 
 ---------------------------------------------------------------------------------------------------
 -- Word motions, ported from helix-core/src/movement.rs. Positions step by grapheme and the class
 -- of a grapheme is the class of its first char.
-
-local function is_space(class) return class == 'whitespace' or class == 'eol' end
 
 local function reached(rule, long, a, b)
     if a == b then return false end
@@ -2238,18 +2267,21 @@ local function vertical(name, doc_text, dir, extend, logical)
     command(name, doc_text, function(cx)
         local d, buf = doc, doc.buf
         local rs, primary = ranges()
+        -- The columns go by where each cursor landed, as two that meet become one. That one has none,
+        -- as a range Helix merged.
         local kept = {}
         for i, r in ipairs(rs) do
             local c = cursor(buf, r)
+            local goal = previous_goals and previous_goals[c] or nil
             local pos
             if logical then
-                local col = previous_goals and previous_goals[i] or buf:col_of(c, d.tw)
-                kept[i] = col
+                goal = goal or buf:col_of(c, d.tw)
                 local n = math.max(math.min(buf:line_at(c) + dir * cx.count, buf:line_count() - 1), 0)
-                pos = buf:byte_of(n, col, d.tw)
+                pos = buf:byte_of(n, goal, d.tw)
             else
-                pos, kept[i] = d.view:move(c, dir * cx.count, previous_goals and previous_goals[i])
+                pos, goal = d.view:move(c, dir * cx.count, goal)
             end
+            kept[pos] = kept[pos] == nil and goal
             rs[i] = put_cursor(buf, r, pos, extend)
         end
         set(rs, primary)
@@ -2547,7 +2579,7 @@ local function goto_word(extend)
                 { pos = from(r), range = r, text = alphabet:sub(a, a) .. alphabet:sub(b, b), typed = '' }
             )
         end
-        pending = { keys = extend and 'gw' or 'gw' }
+        pending = { keys = 'gw' }
         local typed = ''
         for _ = 1, 2 do
             local ch = next_char()
@@ -2781,11 +2813,7 @@ end
 local function delete(cx, change, yank)
     if yank and cx.register ~= '_' then write_register(cx.register or '"', fragments()) end
     local whole = linewise()
-    local changes = {}
-    for i, r in ipairs(doc.sel.ranges) do
-        changes[i] = { from(r), to(r), '' }
-    end
-    edit(changes)
+    change_each(function(r) return from(r), to(r), '' end)
     if change then
         if whole then
             commands.open_above.fn({ count = 1 })
@@ -3428,12 +3456,10 @@ command('insert_register', 'Insert register', function()
     local values = read_register(key.ch)
     if #values == 0 then return end
     local buf = doc.buf
-    local changes = {}
-    for i, r in ipairs(doc.sel.ranges) do
+    change_each(function(r, i)
         local c = cursor(buf, r)
-        changes[i] = { c, c, values[i] or values[#values] }
-    end
-    edit(changes)
+        return c, c, values[i] or values[#values]
+    end)
 end)
 
 command('record_macro', 'Record macro', function(cx)
@@ -3579,8 +3605,8 @@ command('surround_replace', 'Surround replace', function()
     for _, r in ipairs(doc.sel.ranges) do
         local l, rr = TextObject.surrounding(buf, cursor(buf, r), opener, closer)
         if not l then return fail('Surround pair not found around all cursors') end
-        table.insert(changes, { l, l + 1, new_opener })
-        table.insert(changes, { rr, rr + 1, new_closer })
+        table.insert(changes, { l, buf:right(l), new_opener })
+        table.insert(changes, { rr, buf:right(rr), new_closer })
     end
     edit(changes)
 end)
@@ -3593,8 +3619,8 @@ command('surround_delete', 'Surround delete', function()
     for _, r in ipairs(doc.sel.ranges) do
         local l, rr = TextObject.surrounding(buf, cursor(buf, r), opener, closer)
         if not l then return fail('Surround pair not found around all cursors') end
-        table.insert(changes, { l, l + 1, '' })
-        table.insert(changes, { rr, rr + 1, '' })
+        table.insert(changes, { l, buf:right(l), '' })
+        table.insert(changes, { rr, buf:right(rr), '' })
     end
     edit(changes)
 end)
@@ -3612,51 +3638,42 @@ local function shell(cmd, input)
     return out.stdout
 end
 
-local function shell_command(label, how)
-    return function()
-        local cmd = prompt(label)
-        if not cmd or cmd == '' then return end
-        if how == 'keep' then
-            local rs, primary = ranges()
-            local out = {}
-            for _, r in ipairs(rs) do
-                if shell(cmd, fragment(r)) then table.insert(out, r) end
-            end
-            if #out == 0 then return fail('no selections remaining') end
-            return set(out, math.min(primary, #out))
-        end
-        if how == 'ignore' then
-            for _, r in ipairs(doc.sel.ranges) do
-                local _, err = shell(cmd, fragment(r))
-                if err then return fail(err) end
-            end
-            return
-        end
-        if how == 'replace' then
-            local outputs = {}
-            for i, r in ipairs(doc.sel.ranges) do
-                local text = fragment(r)
-                local output, err = shell(cmd, text)
-                if not output then return fail(err) end
-                if text:sub(-1) ~= '\n' then output = output:gsub('\n$', '') end
-                outputs[i] = output
-            end
-            return replace_each(function(_, i) return outputs[i] end)
-        end
+-- Helix's ShellBehavior: each range `replace`d by what the command makes of it, its output
+-- `ignore`d, the ranges it ends well on `keep`ed, or its output `before` or `after` every range.
+local function shell_on_ranges(cmd, how)
+    if cmd == '' then return end
+
+    if how == 'before' or how == 'after' then
         local output, err = shell(cmd)
         if not output then return fail(err) end
-        local changes = {}
-        for i, r in ipairs(doc.sel.ranges) do
+        return change_each(function(r)
             local pos = how == 'before' and from(r) or to(r)
-            changes[i] = { pos, pos, output }
-        end
-        local rs, primary = ranges()
-        local spans = edit(changes)
-        for i, s in ipairs(spans) do
-            rs[i] = range(s[1], s[2])
-        end
-        set(rs, primary)
+            return pos, pos, output
+        end, true)
     end
+
+    local rs, primary = ranges()
+    local outputs, kept = {}, {}
+    for i, r in ipairs(rs) do
+        local text = fragment(r)
+        local output, err = shell(cmd, text)
+        if output then
+            table.insert(kept, r)
+        elseif how ~= 'keep' then
+            return fail(err)
+        end
+        outputs[i] = output and text:sub(-1) ~= '\n' and output:gsub('\n$', '') or output
+    end
+
+    if how == 'replace' then replace_each(function(_, i) return outputs[i] end) end
+    if how == 'keep' then
+        if #kept == 0 then return fail('no selections remaining') end
+        set(kept, math.min(primary, #kept))
+    end
+end
+
+local function shell_command(label, how)
+    return function() shell_on_ranges(prompt(label) or '', how) end
 end
 command('shell_pipe', 'Pipe selections through shell command', shell_command('pipe:', 'replace'))
 command('shell_pipe_to', 'Pipe selections into shell command ignoring output', shell_command('pipe-to:', 'ignore'))
@@ -3783,8 +3800,7 @@ end)
 
 command('delete_char_backward', 'Delete previous char', function()
     local buf = doc.buf
-    local changes = {}
-    for i, r in ipairs(doc.sel.ranges) do
+    change_each(function(r)
         local c = cursor(buf, r)
         local p = buf:left(c)
         local bol = buf:bol(buf:line_at(c))
@@ -3797,61 +3813,50 @@ command('delete_char_backward', 'Delete previous char', function()
         local q = c
         local prev, nxt = buf:char(p), buf:char(c)
         if AUTO_PAIRS[prev] and AUTO_PAIRS[prev] == nxt and c - p == #prev then q = buf:right(c) end
-        changes[i] = { p, q, '' }
-    end
-    edit(changes)
+        return p, q, ''
+    end)
 end)
 command('delete_char_forward', 'Delete next char', function()
     local buf = doc.buf
-    local changes = {}
-    for i, r in ipairs(doc.sel.ranges) do
+    change_each(function(r)
         local c = cursor(buf, r)
-        changes[i] = { c, buf:right(c), '' }
-    end
-    edit(changes)
+        return c, buf:right(c), ''
+    end)
 end)
 command('delete_word_backward', 'Delete previous word', function()
     local buf = doc.buf
-    local changes = {}
-    for i, r in ipairs(doc.sel.ranges) do
+    change_each(function(r)
         local c = cursor(buf, r)
         local moved = word_move(buf, range(c, c), 1, false, 'end', false)
-        changes[i] = { math.min(from(moved), c), c, '' }
-    end
-    edit(changes)
+        return math.min(from(moved), c), c, ''
+    end)
 end)
 command('delete_word_forward', 'Delete next word', function()
     local buf = doc.buf
-    local changes = {}
-    for i, r in ipairs(doc.sel.ranges) do
+    change_each(function(r)
         local c = cursor(buf, r)
         local moved = word_move(buf, range(c, c), 1, true, 'start', false)
-        changes[i] = { c, math.max(to(moved), c), '' }
-    end
-    edit(changes)
+        return c, math.max(to(moved), c), ''
+    end)
 end)
 command('kill_to_line_start', 'Delete till start of line', function()
     local buf = doc.buf
-    local changes = {}
-    for i, r in ipairs(doc.sel.ranges) do
+    change_each(function(r)
         local c = cursor(buf, r)
         local first = buf:first_non_ws(c)
         local start = (c > first) and first or buf:bol(buf:line_at(c))
         if c == buf:bol(buf:line_at(c)) then start = buf:left(c) end
-        changes[i] = { start, c, '' }
-    end
-    edit(changes)
+        return start, c, ''
+    end)
 end)
 command('kill_to_line_end', 'Delete till end of line', function()
     local buf = doc.buf
-    local changes = {}
-    for i, r in ipairs(doc.sel.ranges) do
+    change_each(function(r)
         local c = cursor(buf, r)
         local e = buf:eol(buf:line_at(c))
         if e == c then e = buf:right(c) end
-        changes[i] = { c, e, '' }
-    end
-    edit(changes)
+        return c, e, ''
+    end)
 end)
 command('completion', 'Invoke completion popup', function() end)
 
@@ -3881,26 +3886,25 @@ end
 local function file_picker(dir)
     local items = {}
     for _, path in ipairs(list_files(dir)) do
-        local full = dir == '.' and path or dir .. '/' .. path
-        table.insert(items, { label = path, path = full })
+        table.insert(items, { label = path, path = dir .. '/' .. path })
     end
     picker({
         items = items,
         paths = true,
-        preview = function(item) return file_preview(item.path) end,
+        preview = Preview.file,
         accept = function(item) open_at(item.path) end,
     })
 end
 
-command('file_picker', 'Open file picker', function() file_picker('.') end)
+command('file_picker', 'Open file picker', function() file_picker(cwd) end)
 command(
     'file_picker_in_current_directory',
     'Open file picker at current working directory',
-    function() file_picker('.') end
+    function() file_picker(cwd) end
 )
 
 local function explorer(dir)
-    local items = { { label = '../', path = dir .. '/..', dir = true } }
+    local items = { { label = '../', path = absolute(dir .. '/..'), dir = true } }
     for _, line in ipairs(whole({ 'walk', dir, depth = 1, ignore = true, exclude = { '.git' } }) or {}) do
         table.insert(items, { label = line, path = dir .. '/' .. line:gsub('/$', ''), dir = line:sub(-1) == '/' })
     end
@@ -3908,7 +3912,7 @@ local function explorer(dir)
         items = items,
         preview = function(item)
             if item.dir then return { text = '<directory>' } end
-            return file_preview(item.path)
+            return Preview.file(item)
         end,
         accept = function(item)
             if item.dir then return explorer(item.path) end
@@ -3916,11 +3920,11 @@ local function explorer(dir)
         end,
     })
 end
-command('file_explorer', 'Open file explorer in workspace root', function() explorer('.') end)
+command('file_explorer', 'Open file explorer in workspace root', function() explorer(cwd) end)
 command(
     'file_explorer_in_current_buffer_directory',
     "Open file explorer at current buffer's directory",
-    function() explorer(doc.file.path and doc.file.path:match('^(.*)/[^/]*$') or '.') end
+    function() explorer(doc.file.path and doc.file.path:match('^(.*)/[^/]*$') or cwd) end
 )
 
 -- Helix's buffer_picker: last focused first, filtered by path.
@@ -3937,16 +3941,13 @@ command('buffer_picker', 'Open buffer picker', function()
                 name = 'flags',
                 text = function(item) return (modified(item.doc) and '+' or '') .. (item.doc == doc and '*' or '') end,
             },
-            { name = 'path', text = function(item) return item.doc.name end },
+            { name = 'path', text = function(item) return name_of(item.doc) end },
         },
         primary = 3,
         items = items,
         preview = function(item)
-            return {
-                buf = item.doc.buf,
-                tw = item.doc.tw,
-                line = item.doc.buf:line_at(cursor(item.doc.buf, item.doc.sel.ranges[item.doc.sel.primary])),
-            }
+            local d = item.doc
+            return Preview.doc(item, d, d.buf:line_at(cursor(d.buf, d.sel.ranges[d.sel.primary])))
         end,
         accept = function(item) focus(item.doc) end,
     })
@@ -3969,16 +3970,13 @@ command('jumplist_picker', 'Open jumplist picker', function()
     picker({
         columns = {
             { name = 'id', text = function(item) return tostring(item.jump.doc.id) end },
-            { name = 'path', text = function(item) return item.jump.doc.name .. ':' .. (item.line + 1) end },
+            { name = 'path', text = function(item) return name_of(item.jump.doc) .. ':' .. (item.line + 1) end },
             { name = 'flags', text = function(item) return item.jump.doc == doc and ' (*)' or '' end },
             { name = 'contents', text = function(item) return item.contents end },
         },
         primary = 2,
         items = items,
-        preview = function(item)
-            local j = item.jump
-            return { buf = j.doc.buf, tw = j.doc.tw, line = item.line }
-        end,
+        preview = function(item) return Preview.doc(item, item.jump.doc, item.line) end,
         accept = function(item)
             focus(item.jump.doc)
             set(jumplist.ranges(item.jump), item.jump.primary)
@@ -3987,17 +3985,23 @@ command('jumplist_picker', 'Open jumplist picker', function()
 end)
 
 command('changed_file_picker', 'Open changed file picker', function()
-    local out = coroutine.yield({ 'run', 'git', 'status', '--porcelain', cwd = cwd })
-    if not out or out.code ~= 0 then return fail('No changed files: not a git repository') end
+    local root = coroutine.yield({ 'run', 'git', 'rev-parse', '--show-toplevel', cwd = cwd })
+    local out = coroutine.yield({ 'run', 'git', 'status', '--porcelain', '-z', cwd = cwd })
+    if not root or not out or out.code ~= 0 then return fail('No changed files: not a git repository') end
+
+    -- Each entry names a path from the root of the repository, and a rename has its old one after.
+    local top = root.stdout:gsub('\n$', '')
+    local entries = out.stdout:gmatch('[^\0]+')
     local items = {}
-    for line in out.stdout:gmatch('[^\n]+') do
-        local flag, path = line:sub(1, 2), line:sub(4)
+    for entry in entries do
+        local flag, path = entry:sub(1, 2), entry:sub(4)
+        if flag:find('[RC]') then entries() end
         local kind = flag:find('%?') and '+' or flag:find('D') and '-' or '~'
-        table.insert(items, { label = kind .. ' ' .. path, path = path })
+        table.insert(items, { label = kind .. ' ' .. path, path = top .. '/' .. path })
     end
     picker({
         items = items,
-        preview = function(item) return file_preview(item.path) end,
+        preview = Preview.file,
         accept = function(item) open_at(item.path) end,
     })
 end)
@@ -4018,11 +4022,11 @@ command('global_search', 'Global search in workspace folder', function()
             local items = {}
             for _, l in ipairs(lines or {}) do
                 local label = l.path .. ':' .. (l.line + 1) .. ': ' .. l.text:gsub('^%s+', '')
-                table.insert(items, { label = label, path = l.path, line = l.line })
+                table.insert(items, { label = label, path = cwd .. '/' .. l.path, line = l.line })
             end
             return items
         end,
-        preview = function(item) return file_preview(item.path, item.line) end,
+        preview = Preview.file,
         accept = function(item) open_at(item.path, item.line) end,
     })
 end)
@@ -4385,7 +4389,7 @@ typable('exit!', {}, 'Force close the current view, ignoring unsaved changes.', 
 typable('quit', { 'q' }, 'Close the current view.', function() quit_all(false) end)
 typable('quit!', { 'q!' }, 'Force close the current view, ignoring unsaved changes.', function() quit_all(true) end)
 typable('open', { 'o', 'edit', 'e' }, 'Open a file from disk into the current view.', function(args)
-    if #args == 0 then return file_picker('.') end
+    if #args == 0 then return file_picker(cwd) end
     for _, path in ipairs(args) do
         open_at(path)
     end
@@ -4595,10 +4599,11 @@ typable(
     function() replace_with(read_register('+'), 1) end
 )
 typable('change-current-directory', { 'cd' }, 'Change the current working directory.', function(args)
-    local dir = args[1] or '~'
-    local out = coroutine.yield({ 'run', 'sh', '-c', 'cd ' .. dir .. ' && pwd', cwd = cwd })
-    if not out or out.code ~= 0 then return fail('cd: ' .. dir .. ': No such file or directory') end
-    cwd = out.stdout:gsub('\n$', '')
+    local dir = absolute(args[1] or '~')
+    if not coroutine.yield({ 'run', 'true', cwd = dir }) then
+        return fail('cd: ' .. dir .. ': No such file or directory')
+    end
+    cwd = dir
     cwd_name = cwd:match('[^/]+$') or cwd
     notify('Current working directory is now ' .. cwd)
 end)
@@ -4654,38 +4659,16 @@ typable('sort', {}, 'Sort ranges in selection.', function(args)
     replace_each(function(_, i) return values[i] end)
 end)
 typable('insert-output', {}, 'Run shell command, inserting output before each selection.', function(args)
-    queue, replaying = {}, {}
-    local output, err = shell(table.concat(args, ' '))
-    if not output then return fail(err) end
-    local changes = {}
-    for i, r in ipairs(doc.sel.ranges) do
-        changes[i] = { from(r), from(r), output }
-    end
-    edit(changes)
+    shell_on_ranges(table.concat(args, ' '), 'before')
 end)
 typable('append-output', {}, 'Run shell command, appending output after each selection.', function(args)
-    local output, err = shell(table.concat(args, ' '))
-    if not output then return fail(err) end
-    local changes = {}
-    for i, r in ipairs(doc.sel.ranges) do
-        changes[i] = { to(r), to(r), output }
-    end
-    edit(changes)
+    shell_on_ranges(table.concat(args, ' '), 'after')
 end)
 typable('pipe', { '|' }, 'Pipe each selection to the shell command.', function(args)
-    local cmd = table.concat(args, ' ')
-    local outputs = {}
-    for i, r in ipairs(doc.sel.ranges) do
-        local output, err = shell(cmd, fragment(r))
-        if not output then return fail(err) end
-        outputs[i] = output
-    end
-    replace_each(function(_, i) return outputs[i] end)
+    shell_on_ranges(table.concat(args, ' '), 'replace')
 end)
 typable('pipe-to', {}, 'Pipe each selection to the shell command, ignoring output.', function(args)
-    for _, r in ipairs(doc.sel.ranges) do
-        shell(table.concat(args, ' '), fragment(r))
-    end
+    shell_on_ranges(table.concat(args, ' '), 'ignore')
 end)
 typable('run-shell-command', { 'sh', '!' }, 'Run a shell command', function(args)
     local output, err = shell(table.concat(args, ' '))
@@ -4703,21 +4686,16 @@ typable('redraw', {}, 'Clear and re-render the whole UI', function() end)
 typable('move', { 'mv' }, 'Move the current buffer and its corresponding file to a different path', function(args)
     local target = args[1]
     if not target or not doc.file.path then return fail('move needs a path') end
-    if target:sub(1, 1) ~= '/' then target = cwd .. '/' .. target end
+    target = absolute(target)
     local moved, err = coroutine.yield({ 'rename', doc.file.path, target })
     if not moved then return fail(err) end
-    doc.file.path, doc.name = relative(target), relative(target)
-    doc.file.stamp = coroutine.yield({ 'stat', doc.file.path })
+    doc.file.path, doc.file.stamp = target, coroutine.yield({ 'stat', target })
 end)
 typable('read', { 'r' }, 'Load a file into buffer', function(args)
     if not args[1] then return fail('read needs a path') end
-    local bytes, err = coroutine.yield({ 'read', args[1] })
+    local bytes, err = coroutine.yield({ 'read', absolute(args[1]) })
     if not bytes then return fail(err) end
-    local changes = {}
-    for i, r in ipairs(doc.sel.ranges) do
-        changes[i] = { from(r), from(r), bytes }
-    end
-    edit(changes)
+    change_each(function(r) return from(r), from(r), bytes end)
 end)
 typable('echo', {}, 'Prints the given arguments to the statusline.', function(args) notify(table.concat(args, ' ')) end)
 typable('noop', {}, 'Does nothing.', function() end)

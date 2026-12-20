@@ -283,6 +283,85 @@ fn the_micro_config_edits_its_command_bar_by_whole_graphemes() {
     run(async { assert_eq!(edited("micro.lua", "one\n", sent).await, "z\n") })
 }
 
+// helix.lua with its own folder `dir`, as `gau` started there, through `:cd`.
+fn at(dir: &Path, then: &str) -> Vec<Input> {
+    typed(&format!(":cd {}\n{then}", dir.display()))
+}
+
+#[test]
+fn the_helix_config_opens_what_a_search_finds_in_the_folder_it_moved_to() {
+    let dir = scratch_dir("helix-cd");
+    let (start, found) = (dir.join("start.txt"), dir.join("found.txt"));
+
+    std::fs::write(&start, "one\n").unwrap();
+    std::fs::write(&found, "needle\n").unwrap();
+
+    for open in [" /needle\n", ":o found.txt\n", " ffound\n"] {
+        std::fs::write(&found, "needle\n").unwrap();
+
+        run(async {
+            assert_eq!(drive_files(&[&start], "helix.lua", at(&dir, &format!("{open}ix\u{1b}:w\n:q!\n"))).await, None);
+            assert_eq!(std::fs::read_to_string(&found).unwrap(), "xneedle\n", "{open}");
+        });
+    }
+}
+
+#[test]
+fn the_helix_config_has_one_document_for_every_way_to_write_a_path() {
+    let dir = scratch_dir("helix-names");
+    let file = dir.join("a.txt");
+
+    std::fs::write(&file, "\n").unwrap();
+
+    let keys = ":o a.txt\nix\u{1b}:o ./a.txt\niy\u{1b}:o ../".to_string()
+        + dir.file_name().unwrap().to_str().unwrap()
+        + "/a.txt\niz\u{1b}:w\n:q\n";
+
+    run(async {
+        assert_eq!(drive_files(&[], "helix.lua", at(&dir, &keys)).await, None);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "xyz\n");
+    })
+}
+
+#[test]
+fn the_helix_config_opens_a_changed_file_from_a_folder_inside_the_repository() {
+    let dir = scratch_dir("helix-changed");
+    let inside = dir.join("inside");
+    let git = |args: &[&str]| {
+        let mut git = std::process::Command::new("git");
+
+        git.current_dir(&dir).args(["-c", "user.name=test", "-c", "user.email=test@localhost"]).args(args);
+        assert!(git.output().unwrap().status.success());
+    };
+
+    std::fs::create_dir(&inside).unwrap();
+    std::fs::write(dir.join("old name.txt"), "one\n").unwrap();
+    git(&["init", "-q"]);
+    git(&["add", "."]);
+    git(&["commit", "-qm", "one"]);
+    git(&["mv", "old name.txt", "new name.txt"]);
+
+    run(async {
+        assert_eq!(drive_files(&[], "helix.lua", at(&inside, " g\nix\u{1b}:w\n:q!\n")).await, None);
+        assert_eq!(std::fs::read_to_string(dir.join("new name.txt")).unwrap(), "xone\n");
+    })
+}
+
+#[test]
+fn the_helix_config_goes_on_with_a_macro_after_its_shell_command() {
+    let keys = "Q:insert-output printf x\niy\u{1b}Qq:w\n:q\n";
+
+    run(async { assert_eq!(edited("helix.lua", "\n", typed(keys)).await, "yyxx\n") })
+}
+
+#[test]
+fn the_helix_config_keeps_each_column_when_two_cursors_become_one() {
+    // A cursor on each x. Up, the first two meet; down, the third goes back to its own column.
+    let keys = "%sx\nkjiy\u{1b}:w\n:q\n";
+
+    run(async { assert_eq!(edited("helix.lua", "x\nx\nabcdx\n", typed(keys)).await, "x\nyx\nabcdyx\n") })
+}
+
 #[test]
 fn the_micro_config_duplicates_lines_after_their_selections_were_deleted() {
     let sent = keys_of(&[
@@ -296,4 +375,12 @@ fn the_micro_config_duplicates_lines_after_their_selections_were_deleted() {
     ]);
 
     run(async { assert_eq!(edited("micro.lua", "xa\nxb\n", sent).await, "Za\na\nZb\nb\n") })
+}
+
+#[test]
+fn the_helix_config_replaces_and_deletes_a_pair_of_many_bytes() {
+    run(async {
+        assert_eq!(edited("helix.lua", "«a»\n", typed("lmr«(:w\n:q\n")).await, "(a)\n");
+        assert_eq!(edited("helix.lua", "«a»\n", typed("lmd«:w\n:q\n")).await, "a\n");
+    })
 }
