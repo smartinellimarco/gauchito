@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
+// How many ops of each replica are here: a version vector (Parker et al., "Detection of Mutual
+// Inconsistency in Distributed Systems", 1983: https://doi.org/10.1109/TSE.1983.236733).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Vector(BTreeMap<u64, u64>);
 
