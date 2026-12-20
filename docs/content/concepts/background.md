@@ -78,7 +78,7 @@ value is a lock: whoever takes the value goes on, the others wait in line, and s
 lets the next one in.
 
 ```lua,check
-local lock, log = gauchito.channel(), {}
+local lock, done, log = gauchito.channel(), gauchito.channel(), {}
 coroutine.yield({ 'send', lock, true })
 
 for name = 1, 2 do
@@ -88,10 +88,14 @@ for name = 1, 2 do
         coroutine.yield({ 'sleep', 1 })
         log[#log + 1] = name .. ' out'
         coroutine.yield({ 'send', lock, true })
+        coroutine.yield({ 'send', done, name })
     end })
 end
 
-coroutine.yield({ 'sleep', 20 })
+for _ = 1, 2 do
+    coroutine.yield({ 'recv', done })
+end
+
 assert(table.concat(log, ', ') == '1 in, 1 out, 2 in, 2 out')
 ```
 
