@@ -232,7 +232,7 @@ fn a_listing_with_its_changes_applied_is_a_new_listing() {
                  return table.concat(paths, ' ')
              end
 
-             local w = coroutine.yield({{ 'watch', dir }})
+             local w = assert(coroutine.yield({{ 'watch', dir }}))
              local list = listing()
 
              coroutine.yield({{ 'remove', dir .. '/gone.txt' }})
@@ -247,7 +247,9 @@ fn a_listing_with_its_changes_applied_is_a_new_listing() {
                  if kind == 'created' then
                      list[path] = true
                      if path:sub(-1) == '/' then
-                         for _, inside in ipairs(coroutine.yield({{ 'recv', coroutine.yield({{ 'walk', dir .. '/' .. path }}), all = true }})) do list[path .. inside] = true end
+                         local found, why = coroutine.yield({{ 'walk', dir .. '/' .. path }})
+                         assert(found or why == 'missing', why)
+                         for _, inside in ipairs(found and coroutine.yield({{ 'recv', found, all = true }}) or {{}}) do list[path .. inside] = true end
                      end
                  elseif kind == 'removed' then
                      for listed in pairs(list) do
