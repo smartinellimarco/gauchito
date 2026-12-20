@@ -47,26 +47,26 @@ end
 
 ## A link
 
-Each side keeps, for a document it shares with someone, the version it last sent from. `push` sends
-what came after it. `pull` merges what arrived, and when nothing of its own was waiting to go it
-moves that version past the merge, so the ops it just got aren't sent back:
+Each side keeps, for a document it shares with someone, the vector it had when it last sent. `push`
+sends what came after it. `pull` merges what arrived, and when nothing of its own was waiting to go
+it moves that vector past the merge, so the ops it just got aren't sent back:
 
 ```lua,check
 local function link(shared, name)
-    return { buf = shared, name = name, sent = shared.version, notes = {} }
+    return { buf = shared, name = name, sent = shared:vector(), notes = {} }
 end
 
 local function push(l, stream, path)
-    if l.sent == l.buf.version then return end
+    if l.sent == l.buf:vector() then return end
     local ops = l.buf:ops(l.sent)
-    l.sent = l.buf.version
+    l.sent = l.buf:vector()
     put(stream, { kind = 'ops', path = path }, ops)
 end
 
 local function pull(l, ops)
-    local nothing_waiting = l.sent == l.buf.version
+    local nothing_waiting = l.sent == l.buf:vector()
     local _, edits, err = l.buf:merge(ops)
-    if nothing_waiting then l.sent = l.buf.version end
+    if nothing_waiting then l.sent = l.buf:vector() end
     return edits, err
 end
 ```
@@ -597,7 +597,7 @@ local function meet(owner, msg, ops)
     end
 
     local missing = l.buf:ops(msg.vector)
-    l.sent, l.saved = l.buf.version, msg.saved
+    l.sent, l.saved = l.buf:vector(), msg.saved
     if missing ~= '' then put(owner, { kind = 'ops', path = msg.path }, missing) end
 end
 

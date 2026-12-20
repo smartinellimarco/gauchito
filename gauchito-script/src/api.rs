@@ -78,10 +78,11 @@ pub(crate) fn env(lua: &Lua, argv: Vec<String>, host: Rc<Host>) -> LuaResult<Lua
 
     gauchito.set("buffer", buffer)?;
 
-    let selection = lua.create_function(|_, buf: LuaUserDataRef<LuaBuffer>| {
-        let made = Selection::new(&buf.0.borrow(), 0);
+    let selection = lua.create_function(|_, handle: LuaAnyUserData| {
+        let buf = handle.borrow::<LuaBuffer>()?.0.clone();
+        let made = Selection::new(&buf.borrow(), 0);
 
-        Ok(LuaSelection { buf: buf.0.clone(), selection: RefCell::new(made) })
+        Ok(LuaSelection { handle, buf, selection: RefCell::new(made) })
     })?;
 
     gauchito.set("selection", selection)?;

@@ -452,7 +452,7 @@ fn a_position_mapped_from_a_version_lands_where_a_mark_made_then_is_now() {
         let mut versions = Vec::new();
         let mut undos = 0;
 
-        other.merge(&buf.ops(None)).unwrap();
+        other.merge(&buf.ops("").unwrap()).unwrap();
 
         for round in 0..50 {
             let len = buf.text().len();
@@ -471,8 +471,8 @@ fn a_position_mapped_from_a_version_lands_where_a_mark_made_then_is_now() {
                     let at = rng.next(other.text().len() + 1);
 
                     other.apply(&[Splice::new(at, at, "o".repeat(1 + rng.next(2)))]);
-                    buf.merge(&other.ops_past(&buf.vector()).unwrap()).unwrap();
-                    other.merge(&buf.ops_past(&other.vector()).unwrap()).unwrap();
+                    buf.merge(&other.ops(&buf.vector()).unwrap()).unwrap();
+                    other.merge(&buf.ops(&other.vector()).unwrap()).unwrap();
                 }
                 3 => {
                     let p = rng.next(len + 1);

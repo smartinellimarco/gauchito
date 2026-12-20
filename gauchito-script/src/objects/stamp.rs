@@ -2,13 +2,15 @@ use mlua::prelude::*;
 
 use gauchito_core::disk::Stamp;
 
+use super::equal;
 use crate::Answer;
 
+#[derive(PartialEq)]
 pub(crate) struct LuaStamp(pub(crate) Stamp);
 
 impl LuaUserData for LuaStamp {
     fn add_methods<M: LuaUserDataMethods<Self>>(methods: &mut M) {
-        methods.add_meta_method(LuaMetaMethod::Eq, |_, this, other: LuaUserDataRef<LuaStamp>| Ok(this.0 == other.0));
+        methods.add_meta_function(LuaMetaMethod::Eq, equal::<LuaStamp>);
         methods.add_meta_method(LuaMetaMethod::ToString, |_, this, ()| Ok(this.0.to_string()));
     }
 }

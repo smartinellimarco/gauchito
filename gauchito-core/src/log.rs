@@ -31,6 +31,10 @@ impl Log {
         Log { replica: ops::replica(), clock: 0, records: Vec::new(), seen: Vector::default(), known: HashMap::new() }
     }
 
+    pub(crate) fn replica(&self) -> u64 {
+        self.replica
+    }
+
     pub(crate) fn version(&self) -> u64 {
         self.records.len() as u64
     }
@@ -39,18 +43,21 @@ impl Log {
         0 < v && v <= self.version()
     }
 
-    pub(crate) fn since(&self, v: u64) -> std::ops::RangeInclusive<u64> {
-        v + 1..=self.version()
-    }
-
     pub(crate) fn past(&self, theirs: &Vector) -> Vec<u64> {
+        let mut lacking = self.seen.beyond(theirs);
         let mut versions = Vec::new();
+        let mut v = self.version();
 
-        for v in self.since(0) {
+        while lacking > 0 {
             if self.nth(v) >= theirs.count(self.id(v).replica) {
                 versions.push(v);
+                lacking -= 1;
             }
+
+            v -= 1;
         }
+
+        versions.reverse();
 
         versions
     }

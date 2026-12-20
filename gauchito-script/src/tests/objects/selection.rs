@@ -125,3 +125,26 @@ fn an_end_goes_before_or_after_what_is_typed_at_it_by_the_gravity_it_was_set_wit
          sel:set: gravity is 'left' or 'right', not 'up'|sel:set: gravity is the anchor's and the head's"
     );
 }
+
+#[test]
+fn the_buffer_of_a_selection_is_the_one_it_was_made_from() {
+    let (rt, _keys) = runtime(vec![]);
+
+    assert!(eval::<bool>(
+        &rt,
+        "local buf = gauchito.buffer('a')
+         local sel, names = gauchito.selection(buf), { [buf] = 'a' }
+         return sel.buf == buf and rawequal(sel.buf, buf) and names[sel.buf] == 'a'",
+    ));
+}
+
+#[test]
+fn values_of_two_kinds_are_not_equal() {
+    let (rt, _keys) = runtime(vec![]);
+
+    assert!(eval::<bool>(
+        &rt,
+        "local buf = gauchito.buffer('a')
+         return buf ~= buf.version and buf.version ~= buf and buf.version ~= gauchito.namespace()",
+    ));
+}

@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use anyhow::anyhow;
 use ropey::Rope;
@@ -10,17 +9,6 @@ use crate::ops::{self, Op, OpId};
 use crate::splice::{Edit, Gravity, Splice};
 use crate::undo::Undo;
 use crate::vector::Vector;
-
-static NEXT_BUFFER_ID: AtomicUsize = AtomicUsize::new(1);
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct BufferId(pub usize);
-
-impl BufferId {
-    pub fn next() -> Self {
-        BufferId(NEXT_BUFFER_ID.fetch_add(1, Ordering::Relaxed))
-    }
-}
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Refused {
@@ -38,7 +26,6 @@ struct Local<'a> {
 }
 
 pub struct Buffer {
-    pub id: BufferId,
     fragments: Fragments,
     log: Log,
     undo: Undo,
@@ -54,7 +41,7 @@ pub fn is_batch(splices: &[Splice]) -> bool {
 
 impl Buffer {
     pub fn new() -> Self {
-        Buffer { id: BufferId::next(), fragments: Fragments::new(), log: Log::new(), undo: Undo::default() }
+        Buffer { fragments: Fragments::new(), log: Log::new(), undo: Undo::default() }
     }
 
     pub fn from_utf8(bytes: &[u8]) -> anyhow::Result<Self> {
@@ -140,21 +127,21 @@ impl Buffer {
         Ok(self.apply(&crate::diff::splices(&old, new)))
     }
 
-    pub fn ops(&self, since: Option<u64>) -> Vec<u8> {
-        self.encode(self.log.since(since.unwrap_or(0)))
+    pub fn replica(&self) -> u64 {
+        self.log.replica()
     }
 
     pub fn vector(&self) -> String {
         self.log.seen().to_string()
     }
 
-    pub fn ops_past(&self, vector: &str) -> Result<Vec<u8>, Refused> {
+    pub fn ops(&self, vector: &str) -> Result<Vec<u8>, Refused> {
         let theirs = Vector::parse(vector).ok_or(Refused::Malformed)?;
 
         Ok(self.encode(self.log.past(&theirs)))
     }
 
-    pub fn op_of(&self, v: u64) -> Option<String> {
+    pub fn name_of(&self, v: u64) -> Option<String> {
         if !self.log.has(v) {
             return None;
         }
@@ -162,8 +149,8 @@ impl Buffer {
         Some(self.log.id(v).to_string())
     }
 
-    pub fn batch_of(&self, op: &str) -> Result<u64, Refused> {
-        let id = OpId::parse(op).ok_or(Refused::Malformed)?;
+    pub fn version_of(&self, name: &str) -> Result<u64, Refused> {
+        let id = OpId::parse(name).ok_or(Refused::Malformed)?;
 
         self.log.version_of(id).ok_or(Refused::OutOfOrder)
     }

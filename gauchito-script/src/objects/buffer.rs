@@ -10,14 +10,14 @@ use gauchito_core::lines::{
     CharClass, char_class, first_non_whitespace, last_line, left_inline, line_end, line_of, line_start, right_inline,
 };
 use gauchito_core::marks::{MarkId, Marks, Read, Spec};
-use gauchito_core::{Buffer, BufferId, Edit, Gravity, Indent, Refused, is_batch, style};
+use gauchito_core::{Buffer, Edit, Gravity, Indent, Refused, is_batch, style};
 use gauchito_ui::{Line, layout};
 
 use super::{LuaNamespace, LuaSplice, LuaVersion, Text, known};
 use crate::api::Clusters;
 
 struct Laid {
-    key: (BufferId, u64, usize, usize, bool),
+    key: (u64, u64, usize, usize, bool),
     line: Rc<Line>,
 }
 
@@ -86,7 +86,7 @@ impl LuaBuffer {
 
     fn laid(lua: &Lua, buf: &Buffer, line: usize, tab_width: usize) -> Rc<Line> {
         let clusters = Clusters::of(lua);
-        let key = (buf.id, buf.version(), line, tab_width, clusters);
+        let key = (buf.replica(), buf.version(), line, tab_width, clusters);
 
         if let Some(kept) = lua.app_data_ref::<Laid>().filter(|kept| kept.key == key) {
             return kept.line.clone();
@@ -218,12 +218,10 @@ impl LuaBuffer {
 
 impl LuaUserData for LuaBuffer {
     fn add_fields<F: LuaUserDataFields<Self>>(fields: &mut F) {
-        fields.add_field_method_get("id", |_, this| Ok(this.0.borrow().id.0));
-
         fields.add_field_method_get("version", |_, this| {
             let buf = this.0.borrow();
 
-            Ok(LuaVersion { buf: buf.id, n: buf.version() })
+            Ok(LuaVersion { buf: buf.replica(), n: buf.version() })
         });
     }
 
@@ -414,7 +412,7 @@ impl LuaUserData for LuaBuffer {
 
             let done = buf.apply(&batch);
 
-            changed(lua, buf.id, done)
+            changed(lua, buf.replica(), done)
         });
 
         methods.add_method("undo", |lua, this, versions: Vec<LuaUserDataRef<LuaVersion>>| {
@@ -427,7 +425,7 @@ impl LuaUserData for LuaBuffer {
 
             let undone = buf.undo(&numbers);
 
-            changed(lua, buf.id, undone)
+            changed(lua, buf.replica(), undone)
         });
 
         methods.add_method("map", |_, this, (pos, version, gravity): (usize, LuaUserDataRef<LuaVersion>, String)| {
@@ -438,28 +436,20 @@ impl LuaUserData for LuaBuffer {
             LuaBuffer::boundary(&buf, buf.map(pos, since, gravity))
         });
 
-        methods.add_method("ops", |lua, this, since: LuaValue| {
+        methods.add_method("ops", |lua, this, vector: Option<LuaString>| {
             let buf = this.0.borrow();
-
-            if let LuaValue::String(vector) = &since {
-                let ops = match vector.to_str() {
-                    Ok(vector) => buf.ops_past(&vector),
+            let ops = match vector {
+                Some(vector) => match vector.to_str() {
+                    Ok(vector) => buf.ops(&vector),
                     Err(_) => Err(Refused::Malformed),
-                };
-
-                return match ops {
-                    Ok(ops) => lua.create_string(ops)?.into_lua_multi(lua),
-                    Err(_) => (LuaNil, "not a vector").into_lua_multi(lua),
-                };
-            }
-
-            let since: Option<LuaUserDataRef<LuaVersion>> = lua.unpack(since)?;
-            let since = match &since {
-                Some(version) => Some(LuaVersion::number(&buf, version, "buf:ops")?),
-                None => None,
+                },
+                None => buf.ops(""),
             };
 
-            lua.create_string(buf.ops(since))?.into_lua_multi(lua)
+            match ops {
+                Ok(ops) => lua.create_string(ops)?.into_lua_multi(lua),
+                Err(_) => (LuaNil, "not a vector").into_lua_multi(lua),
+            }
         });
 
         methods.add_method("vector", |_, this, ()| Ok(this.0.borrow().vector()));
@@ -472,7 +462,7 @@ impl LuaUserData for LuaBuffer {
                     let list = lua.create_table()?;
 
                     for n in versions {
-                        list.push(LuaVersion { buf: buf.id, n })?;
+                        list.push(LuaVersion { buf: buf.replica(), n })?;
                     }
 
                     (list, edit_tables(lua, edits)?).into_lua_multi(lua)
@@ -482,24 +472,23 @@ impl LuaUserData for LuaBuffer {
             }
         });
 
-        methods.add_method("op", |_, this, version: LuaUserDataRef<LuaVersion>| {
+        methods.add_method("name_of", |_, this, version: LuaUserDataRef<LuaVersion>| {
             let buf = this.0.borrow();
-            let version = LuaVersion::number(&buf, &version, "buf:op")?;
+            let version = LuaVersion::number(&buf, &version, "buf:name_of")?;
 
-            Ok(buf.op_of(version))
+            Ok(buf.name_of(version))
         });
 
-        methods.add_method("batch", |lua, this, op: LuaString| {
+        methods.add_method("version_of", |lua, this, name: LuaString| {
             let buf = this.0.borrow();
-
-            let batch = match op.to_str() {
-                Ok(op) => buf.batch_of(&op),
+            let version = match name.to_str() {
+                Ok(name) => buf.version_of(&name),
                 Err(_) => Err(Refused::Malformed),
             };
 
-            match batch {
-                Ok(n) => LuaVersion { buf: buf.id, n }.into_lua_multi(lua),
-                Err(Refused::Malformed) => (LuaNil, "not an op").into_lua_multi(lua),
+            match version {
+                Ok(n) => LuaVersion { buf: buf.replica(), n }.into_lua_multi(lua),
+                Err(Refused::Malformed) => (LuaNil, "not a name").into_lua_multi(lua),
                 Err(Refused::OutOfOrder) => (LuaNil, "out of order").into_lua_multi(lua),
             }
         });
@@ -532,7 +521,7 @@ impl LuaUserData for LuaBuffer {
             let mut buf = this.0.borrow_mut();
 
             match buf.replace(&bytes) {
-                Ok(done) => changed(lua, buf.id, done),
+                Ok(done) => changed(lua, buf.replica(), done),
                 Err(e) => (LuaNil, LuaNil, e.to_string()).into_lua_multi(lua),
             }
         });
@@ -632,7 +621,7 @@ impl LuaUserData for LuaBuffer {
     }
 }
 
-fn changed(lua: &Lua, buf: BufferId, done: Option<(u64, Vec<Edit>)>) -> LuaResult<LuaMultiValue> {
+fn changed(lua: &Lua, buf: u64, done: Option<(u64, Vec<Edit>)>) -> LuaResult<LuaMultiValue> {
     let Some((n, edits)) = done else {
         return (LuaNil, lua.create_table()?).into_lua_multi(lua);
     };

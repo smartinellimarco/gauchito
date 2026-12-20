@@ -12,6 +12,16 @@ impl Vector {
     pub(crate) fn add(&mut self, replica: u64) {
         *self.0.entry(replica).or_insert(0) += 1;
     }
+
+    pub(crate) fn beyond(&self, other: &Vector) -> u64 {
+        let mut beyond = 0;
+
+        for (replica, count) in &self.0 {
+            beyond += count.saturating_sub(other.count(*replica));
+        }
+
+        beyond
+    }
 }
 
 // The text of a vector is canonical, sorted by replica with no empty entry, so two equal vectors

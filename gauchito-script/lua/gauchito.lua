@@ -370,31 +370,27 @@ function buf:replace(bytes) end
 -- the same text, whatever order each got them in. See [Replicas](../../concepts/replicas/).
 
 --- Answers ops of this buffer, in the order it got them, the ones it merged from other buffers
---- among them. Which ones depends on `since`:
+--- among them: those that whoever has `vector` lacks. With the vector another buffer answered from
+--- `buf:vector`, two buffers that meet catch up. With the one this buffer had when it last sent, it
+--- keeps sending to one it already talks to.
 ---
---- - nothing: every op from the first, the text the buffer was made with included. It is all an
----   empty buffer needs to become a replica of this one. A buffer made empty has no op until it is
----   edited.
---- - a version of this buffer: the ops of every batch after it. It is how a buffer keeps sending
----   to one it already talks to.
---- - a vector, what another buffer answered from `buf:vector`: the ops that buffer lacks. It is
----   how two buffers that meet, for the first time or again, catch up.
+--- Without a vector it answers every op from the first, the text the buffer was made with included.
+--- It is all an empty buffer needs to become a replica of this one. A buffer made empty has no op
+--- until it is edited.
 ---
 --- The ops are bytes in a Lua string, to send, store or join: the bytes of two calls put end to end
 --- are ops too. With nothing to answer the string is empty. A string that isn't a vector answers
 --- nil and `not a vector`.
----
---- Errors: `buf:ops: a version of another buffer`.
 ---
 --- ```lua
 --- local copy = gauchito.buffer()
 --- copy:merge(buf:ops())
 --- buf:merge(copy:ops(buf:vector()))
 --- ```
----@param since? gauchito.Version | string
+---@param vector? string
 ---@return string? ops
 ---@return "not a vector"? err
-function buf:ops(since) end
+function buf:ops(vector) end
 
 --- Answers what this buffer has: for each buffer whose ops reached it, how many of them, as text
 --- to send or keep. Two buffers with the same vector hold the same ops, so the same text, and the
@@ -425,7 +421,7 @@ function buf:vector() end
 --- answer `not ops`. It is all or nothing either way.
 ---
 --- ```lua
---- local sent = buf.version
+--- local sent = buf:vector()
 --- buf:apply(splices)
 --- other:merge(buf:ops(sent))
 --- ```
@@ -462,29 +458,29 @@ function buf:place(pin) end
 
 --- Answers the name of the batch of `version`: text that means the same batch in every replica.
 --- It is how something that speaks of batches outlives a buffer or travels, as an undo history
---- kept in a file: versions belong to one buffer, and `buf:batch` answers the version a name has
+--- kept in a file: versions belong to one buffer, and `buf:version_of` answers the version a name has
 --- in another. The version an empty buffer starts at names no batch and answers nil.
 ---
---- Errors: `buf:op: a version of another buffer`.
+--- Errors: `buf:name_of: a version of another buffer`.
 ---
 --- ```lua
---- local op = buf:op(buf:apply(splices))
+--- local name = buf:name_of(buf:apply(splices))
 --- other:merge(buf:ops(other:vector()))
---- other:undo({ other:batch(op) })
+--- other:undo({ other:version_of(name) })
 --- ```
 ---@param version gauchito.Version
----@return string? op
-function buf:op(version) end
+---@return string? name
+function buf:name_of(version) end
 
---- The version that the batch named `op` by `buf:op`, in this buffer or in a replica of it, has
+--- The version that the batch `buf:name_of` named, in this buffer or in a replica of it, has
 --- in this buffer.
 ---
 --- A batch this buffer never merged answers nil and `out of order`: merge its ops first. Text that
---- isn't such a name answers nil and `not an op`.
----@param op string
+--- isn't such a name answers nil and `not a name`.
+---@param name string
 ---@return gauchito.Version? version
----@return string? err # `not an op` or `out of order`
-function buf:batch(op) end
+---@return string? err # `not a name` or `out of order`
+function buf:version_of(name) end
 
 -- ## Reading
 --
@@ -654,7 +650,7 @@ function gauchito.selection(buf) end
 --- -- now after it: 1 and 8
 --- ```
 ---@class gauchito.Selection
----@field buf gauchito.Buffer # the buffer it lives on, a new handle on each read: compare `.id`
+---@field buf gauchito.Buffer # the one it was made from
 ---@field ranges gauchito.Range[] # a copy, as the ranges are right now
 ---@field primary integer # index into `ranges`
 local sel = {}

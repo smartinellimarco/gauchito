@@ -32,14 +32,15 @@ its own to what it merges.
 
 ## Keeping replicas in step
 
-`buf:ops(since)` answers the ops after a [version](@/concepts/edits.md#versions). Keep the version
-you last sent from, and send what came after it:
+`buf:vector()` says what a buffer has, as text: for each buffer whose ops reached it, how many.
+`buf:ops(vector)` answers the ops whoever has that vector lacks. Keep the vector of the moment you
+last sent, and send what came after it:
 
 ```lua,check
 local a = gauchito.buffer('hola mundo')
 local b = gauchito.buffer()
 b:merge(a:ops())
-local sent_a, sent_b = a.version, b.version
+local sent_a, sent_b = a:vector(), b:vector()
 
 a:apply({ gauchito.splice(0, 4, 'chau') })     -- each edits without waiting for the other
 b:apply({ gauchito.splice(10, 10, '!') })
@@ -57,15 +58,13 @@ does, so whatever follows the text follows a merge the same way. Every cursor an
 it. Before them it answers a list with the version of each op it took in: each is a batch this
 buffer can undo like its own.
 
-The ops after `since` include the ones merged from others. A buffer that gets its own ops back
+What came after includes the ops merged from others. A buffer that gets its own ops back
 skips them, and merging the same bytes twice changes nothing, so sending too much is safe.
 
 ## Meeting
 
-Two replicas that haven't talked for a while, or never did, don't know what the other has.
-`buf:vector()` says what a buffer has, as text: for each buffer whose ops reached it, how many.
-`buf:ops(vector)` answers the ops whoever has that vector lacks. So each sends its vector and gets
-what it is missing, and nothing else:
+Two replicas that haven't talked for a while, or never did, don't know what the other has. So each
+sends its own vector and gets what it is missing, and nothing else:
 
 ```lua,check
 local a = gauchito.buffer('hola')
@@ -113,7 +112,7 @@ the same place before either knows. Merging gives every replica the same answer:
 local a = gauchito.buffer('ab')
 local b = gauchito.buffer()
 b:merge(a:ops())
-local sent_a, sent_b = a.version, b.version
+local sent_a, sent_b = a:vector(), b:vector()
 
 a:apply({ gauchito.splice(1, 1, 'XX') })
 b:apply({ gauchito.splice(1, 1, 'YY') })
@@ -134,7 +133,7 @@ batches in every replica and leaves what anyone else did:
 local a = gauchito.buffer('hola')
 local b = gauchito.buffer()
 b:merge(a:ops())
-local sent_a, sent_b = a.version, b.version
+local sent_a, sent_b = a:vector(), b:vector()
 
 local mine = a:apply({ gauchito.splice(4, 4, ' mundo') })
 b:apply({ gauchito.splice(0, 0, '¡') })
@@ -153,8 +152,8 @@ A version belongs to its buffer, so each replica undoes with the versions its ow
 
 An op names bytes that earlier ops put in, so it can only be merged where those are, and the ops
 one buffer made are merged in the order it made them. What `buf:ops(vector)` answers always merges
-in the buffer the vector came from. So do the ops after a version, sent in order to a replica that
-already has everything before them.
+in the buffer the vector came from. So does what came after a vector you kept, sent in order to a
+replica that already has everything before it.
 
 When ops name something the buffer never merged, or skip an op of the buffer that made them,
 `merge` changes nothing and answers `nil`, `nil` and `'out of order'`. Ask again with the vector.
@@ -192,24 +191,25 @@ change as ops.
 
 ## Batches across replicas
 
-A version belongs to one buffer too. What names a batch everywhere is its **op**: `buf:op(version)`
-answers that name as text, and `buf:batch(op)` the version it has in any replica that merged it:
+A version belongs to one buffer too. What means the same batch everywhere is its **name**:
+`buf:name_of(version)` answers it as text, and `buf:version_of(name)` the version it has in any
+replica that merged it:
 
 ```lua,check
 local a = gauchito.buffer('hola')
 local b = gauchito.buffer()
 b:merge(a:ops())
 
-local op = a:op(a:apply({ gauchito.splice(4, 4, ' mundo') }))
+local name = a:name_of(a:apply({ gauchito.splice(4, 4, ' mundo') }))
 b:merge(a:ops(b:vector()))
-b:undo({ b:batch(op) })                        -- b takes out what a typed
+b:undo({ b:version_of(name) })                 -- b takes out what a typed
 assert(b:slice(0, b:len()) == 'hola')
 ```
 
-That is how an undo history is kept in a file: each step as the ops of its batches, which a
+That is how an undo history is kept in a file: each step as the names of its batches, which a
 buffer made later from the same ops turns back into versions.
 
 ## What stays in each replica
 
 Selections, marks, namespaces and versions belong to one buffer and never travel. Only the text
-does, and the pins and the ops' names the config sends.
+does, and the pins and the names of batches the config sends.

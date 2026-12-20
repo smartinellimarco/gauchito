@@ -138,8 +138,8 @@ fn a_nul_byte_and_a_byte_order_mark_are_text_like_any_other() {
 }
 
 #[test]
-fn every_buffer_gets_its_own_id() {
-    assert_ne!(Buffer::new().id, Buffer::new().id);
+fn every_buffer_is_a_replica_of_its_own() {
+    assert_ne!(Buffer::new().replica(), Buffer::new().replica());
 }
 
 #[test]
@@ -198,11 +198,11 @@ fn a_position_on_a_removed_byte_stays_after_a_text_put_in_where_the_cut_starts()
 #[test]
 fn a_batch_that_changes_nothing_makes_no_version_and_no_op() {
     let mut buf = Buffer::from_rope(Rope::from_str("abc"));
-    let ops = buf.ops(None);
+    let ops = buf.ops("").unwrap();
 
     assert_eq!(buf.apply(&[Splice::new(1, 1, String::new()), Splice::new(3, 3, String::new())]), None);
     assert_eq!(buf.version(), 1);
-    assert_eq!(buf.ops(None), ops);
+    assert_eq!(buf.ops("").unwrap(), ops);
 
     let (version, edits) = buf.apply(&[Splice::new(1, 1, String::new()), Splice::new(3, 3, "d".into())]).unwrap();
 

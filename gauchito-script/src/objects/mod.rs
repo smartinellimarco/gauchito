@@ -20,6 +20,13 @@ pub(crate) use version::LuaVersion;
 
 use mlua::prelude::*;
 
+pub(crate) fn equal<T: PartialEq + 'static>(_: &Lua, pair: (LuaAnyUserData, LuaAnyUserData)) -> LuaResult<bool> {
+    match (pair.0.borrow::<T>(), pair.1.borrow::<T>()) {
+        (Ok(one), Ok(other)) => Ok(*one == *other),
+        _ => Ok(false),
+    }
+}
+
 pub(crate) fn known(table: &LuaTable, who: &str, names: &[&str]) -> LuaResult<()> {
     for pair in table.pairs::<LuaValue, LuaValue>() {
         let (key, _) = pair?;

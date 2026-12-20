@@ -45,8 +45,6 @@ assert(r.anchor == 0 and r.head == 0)
 
 - `sel.ranges` is a copy. Changing that table moves nothing; call `sel:set`.
 - `sel:set` needs at least one range, and every position must be a valid one.
-- `sel.buf` is a new Lua value each time you read it, so `sel.buf == buf` is false. Compare
-  `sel.buf.id == buf.id`.
 
 A buffer can have as many selections as you need: one per window, one per remote user.
 

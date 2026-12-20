@@ -63,6 +63,26 @@ fn a_key_stays_cheap_with_a_long_history() {
 
 #[test]
 #[ignore]
+fn sending_a_key_stays_cheap_with_a_long_history() {
+    let mut buf = file(1);
+
+    for _ in 0..100_000 {
+        buf.apply(&[Splice::new(0, 0, "x".into())]);
+    }
+
+    let sent = buf.vector();
+
+    buf.apply(&[Splice::new(0, 0, "y".into())]);
+
+    let took = each(1_000, |_| {
+        buf.ops(&sent).unwrap();
+    });
+
+    report("the ops of a key after 100k edits", took, Duration::from_micros(10));
+}
+
+#[test]
+#[ignore]
 fn a_merged_key_stays_cheap_with_a_long_history() {
     let mut there = file(10_000);
     let mut here = Buffer::new();
@@ -73,16 +93,16 @@ fn a_merged_key_stays_cheap_with_a_long_history() {
         there.apply(&[Splice::new(at, at + 3, "xy".into())]);
     }
 
-    here.merge(&there.ops(None)).unwrap();
+    here.merge(&there.ops("").unwrap()).unwrap();
 
     let mut keys = Vec::new();
 
     for i in 0..1_000 {
         let at = (i * 104_729) % there.text().len();
-        let since = there.version();
+        let since = there.vector();
 
         there.apply(&[Splice::new(at, at, "y".into())]);
-        keys.push(there.ops(Some(since)));
+        keys.push(there.ops(&since).unwrap());
     }
 
     let took = each(1_000, |i| {

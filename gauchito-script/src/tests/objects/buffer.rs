@@ -536,7 +536,7 @@ fn two_replicas_that_swap_their_ops_hold_the_same_text() {
             local a = gauchito.buffer('hola mundo')
             local b = gauchito.buffer()
             b:merge(a:ops())
-            local sent_a, sent_b = a.version, b.version
+            local sent_a, sent_b = a:vector(), b:vector()
             local sel = gauchito.selection(b)
             sel:set({ { anchor = 5, head = 5 } })
 
@@ -551,7 +551,7 @@ fn two_replicas_that_swap_their_ops_hold_the_same_text() {
             return table.concat({
                 a:slice(0, a:len()), b:slice(0, b:len()),
                 tostring(named), #edits, edits[1].from, edits[1].removed, edits[1].new_to,
-                sel.ranges[1].head, #a:ops(a.version),
+                sel.ranges[1].head, #a:ops(a:vector()),
             }, '|')
             "#,
     );
@@ -566,7 +566,7 @@ fn a_merge_of_what_is_not_ops_or_comes_out_of_order_answers_why_and_changes_noth
         r#"
             local a = gauchito.buffer('abc')
             local b = gauchito.buffer('abc')
-            local start = a.version
+            local start = a:vector()
             a:apply({ gauchito.splice(3, 3, 'd') })
 
             local v1, e1, why1 = b:merge(a:ops(start))
@@ -580,9 +580,6 @@ fn a_merge_of_what_is_not_ops_or_comes_out_of_order_answers_why_and_changes_noth
             "#,
     );
     assert_eq!(seen, "nil|nil|out of order|nil|nil|not ops|0|0|nil|abc");
-    assert!(
-        error(&rt, "gauchito.buffer():ops(gauchito.buffer().version)").contains("buf:ops: a version of another buffer")
-    );
 }
 
 #[test]
@@ -594,7 +591,7 @@ fn a_pin_travels_to_a_replica_and_lands_on_the_same_text() {
             local a = gauchito.buffer('año nuevo')
             local b = gauchito.buffer()
             b:merge(a:ops())
-            local sent = a.version
+            local sent = a:vector()
             b:apply({ gauchito.splice(0, 0, '¡') })
             a:apply({ gauchito.splice(10, 10, '!') })
 
@@ -657,7 +654,7 @@ fn a_buffer_made_from_another_keeps_its_text_and_does_not_follow_it() {
 }
 
 #[test]
-fn a_batch_is_named_by_its_op_in_every_replica() {
+fn a_batch_has_the_same_name_in_every_replica() {
     let (rt, _keys) = runtime(vec![]);
     let seen = eval::<String>(
         &rt,
@@ -665,25 +662,25 @@ fn a_batch_is_named_by_its_op_in_every_replica() {
             local a = gauchito.buffer('abc')
             local b = gauchito.buffer()
             b:merge(a:ops())
-            local sent = a.version
+            local sent = a:vector()
             local typed = a:apply({ gauchito.splice(3, 3, '1') })
-            local op = a:op(typed)
+            local name = a:name_of(typed)
 
-            local early, why = b:batch(op)
+            local early, why = b:version_of(name)
             local versions = b:merge(a:ops(sent))
-            local nothing, what = b:batch('x')
-            b:undo({ b:batch(op) })
+            local nothing, what = b:version_of('x')
+            b:undo({ b:version_of(name) })
             local empty = gauchito.buffer()
 
             return table.concat({
-                tostring(early), why, tostring(b:batch(op) == versions[1]), tostring(nothing), what,
-                tostring(b:op(versions[1]) == op), b:slice(0, b:len()), tostring(empty:op(empty.version)),
+                tostring(early), why, tostring(b:version_of(name) == versions[1]), tostring(nothing), what,
+                tostring(b:name_of(versions[1]) == name), b:slice(0, b:len()), tostring(empty:name_of(empty.version)),
             }, '|')
             "#,
     );
-    assert_eq!(seen, "nil|out of order|true|nil|not an op|true|abc|nil");
+    assert_eq!(seen, "nil|out of order|true|nil|not a name|true|abc|nil");
     assert!(
-        error(&rt, "gauchito.buffer('a'):op(gauchito.buffer('b').version)")
-            .contains("buf:op: a version of another buffer")
+        error(&rt, "gauchito.buffer('a'):name_of(gauchito.buffer('b').version)")
+            .contains("buf:name_of: a version of another buffer")
     );
 }

@@ -297,7 +297,7 @@ fn an_index_kept_across_edits_undos_and_merges_agrees_with_reading_every_mark() 
         let mut ids = Vec::new();
         let mut versions = Vec::new();
 
-        other.merge(&buf.ops(None)).unwrap();
+        other.merge(&buf.ops("").unwrap()).unwrap();
 
         for round in 0..40 {
             let len = buf.text().len();
@@ -326,8 +326,8 @@ fn an_index_kept_across_edits_undos_and_merges_agrees_with_reading_every_mark() 
                     let at = next(other.text().len() + 1);
 
                     other.apply(&[Splice::new(at, at, "o".repeat(1 + next(2)))]);
-                    buf.merge(&other.ops_past(&buf.vector()).unwrap()).unwrap();
-                    other.merge(&buf.ops_past(&other.vector()).unwrap()).unwrap();
+                    buf.merge(&other.ops(&buf.vector()).unwrap()).unwrap();
+                    other.merge(&buf.ops(&other.vector()).unwrap()).unwrap();
                 }
                 2 => {
                     let p = next(len + 1);

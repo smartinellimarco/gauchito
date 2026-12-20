@@ -9,6 +9,7 @@ use super::buffer::Marked;
 use super::{LuaBuffer, known};
 
 pub(crate) struct LuaSelection {
+    pub(crate) handle: LuaAnyUserData,
     pub(crate) buf: Rc<RefCell<Marked>>,
     pub(crate) selection: RefCell<Selection>,
 }
@@ -51,7 +52,7 @@ impl LuaSelection {
 
 impl LuaUserData for LuaSelection {
     fn add_fields<F: LuaUserDataFields<Self>>(fields: &mut F) {
-        fields.add_field_method_get("buf", |_, this| Ok(LuaBuffer(this.buf.clone())));
+        fields.add_field_method_get("buf", |_, this| Ok(this.handle.clone()));
 
         fields.add_field_method_get("ranges", |lua, this| {
             let (spans, _) = this.spans();

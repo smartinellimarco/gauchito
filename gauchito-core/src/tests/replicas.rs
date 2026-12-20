@@ -22,7 +22,7 @@ struct Replica {
     mine: Vec<u64>,
     sent: Vec<Vec<u8>>,
     got: Vec<usize>,
-    at: u64,
+    at: String,
 }
 
 fn text(buf: &Buffer) -> String {
@@ -32,7 +32,7 @@ fn text(buf: &Buffer) -> String {
 fn copy_of(source: &Buffer) -> Buffer {
     let mut buf = Buffer::new();
 
-    buf.merge(&source.ops(None)).unwrap();
+    buf.merge(&source.ops("").unwrap()).unwrap();
 
     buf
 }
@@ -49,7 +49,7 @@ fn replica(source: &Buffer, peers: usize) -> Replica {
     }
 
     let pins = marks.mark(&buf, &ns, specs);
-    let at = buf.version();
+    let at = buf.vector();
 
     Replica { buf, marks, ns, pins, mine: Vec::new(), sent: Vec::new(), got: vec![0; peers], at }
 }
@@ -86,12 +86,12 @@ fn act(rng: &mut Rng, r: &mut Replica, ch: char) {
 }
 
 fn publish(r: &mut Replica) {
-    if r.buf.version() == r.at {
+    if r.buf.vector() == r.at {
         return;
     }
 
-    r.sent.push(r.buf.ops(Some(r.at)));
-    r.at = r.buf.version();
+    r.sent.push(r.buf.ops(&r.at).unwrap());
+    r.at = r.buf.vector();
 }
 
 fn deliver(replicas: &mut [Replica], to: usize, from: usize) -> bool {
@@ -108,7 +108,7 @@ fn deliver(replicas: &mut [Replica], to: usize, from: usize) -> bool {
     }
 
     replicas[to].got[from] += 1;
-    replicas[to].at = replicas[to].buf.version();
+    replicas[to].at = replicas[to].buf.vector();
 
     true
 }
@@ -185,7 +185,7 @@ fn a_replica_made_late_from_all_the_ops_agrees() {
         let late = copy_of(&replicas[1].buf);
 
         assert_eq!(text(&late), text(&replicas[0].buf), "seed {seed}");
-        assert_eq!(late.ops(Some(0)), replicas[1].buf.ops(None), "seed {seed}");
+        assert_eq!(late.ops("").unwrap(), replicas[1].buf.ops("").unwrap(), "seed {seed}");
     }
 }
 
@@ -245,14 +245,14 @@ fn two_inserts_at_one_place_land_in_the_same_order_everywhere() {
     let source = Buffer::from_rope("ab".into());
     let mut left = copy_of(&source);
     let mut right = copy_of(&source);
-    let from_left = left.version();
-    let from_right = right.version();
+    let from_left = left.vector();
+    let from_right = right.vector();
 
     left.apply(&[Splice::new(1, 1, "LL".into())]);
     right.apply(&[Splice::new(1, 1, "RR".into())]);
 
-    let lefts = left.ops(Some(from_left));
-    let rights = right.ops(Some(from_right));
+    let lefts = left.ops(&from_left).unwrap();
+    let rights = right.ops(&from_right).unwrap();
 
     left.merge(&rights).unwrap();
     right.merge(&lefts).unwrap();
@@ -265,11 +265,11 @@ fn two_inserts_at_one_place_land_in_the_same_order_everywhere() {
 fn a_merge_answers_the_edits_it_made_to_the_text() {
     let mut source = Buffer::from_rope("hola mundo".into());
     let mut copy = copy_of(&source);
-    let since = source.version();
+    let since = source.vector();
 
     source.apply(&[Splice::new(0, 4, "chau".into()), Splice::new(10, 10, "!".into())]);
 
-    let (versions, edits) = copy.merge(&source.ops(Some(since))).unwrap();
+    let (versions, edits) = copy.merge(&source.ops(&since).unwrap()).unwrap();
     let mut mirror = String::from("hola mundo");
 
     for e in &edits {
@@ -288,11 +288,11 @@ fn ops_merged_twice_change_nothing_the_second_time() {
 
     source.apply(&[Splice::new(3, 3, "d".into())]);
 
-    assert_eq!(copy.merge(&source.ops(None)).unwrap().0.len(), 1);
+    assert_eq!(copy.merge(&source.ops("").unwrap()).unwrap().0.len(), 1);
 
     let version = copy.version();
 
-    assert_eq!(copy.merge(&source.ops(None)), Ok((Vec::new(), Vec::new())));
+    assert_eq!(copy.merge(&source.ops("").unwrap()), Ok((Vec::new(), Vec::new())));
     assert_eq!(copy.version(), version);
     assert_eq!(text(&copy), "abcd");
 }
@@ -304,14 +304,15 @@ fn ops_that_name_what_was_never_merged_are_out_of_order_and_change_nothing() {
 
     source.apply(&[Splice::new(3, 3, "d".into())]);
 
-    let skipped = source.version();
+    let skipped = source.vector();
     let (v, _) = source.apply(&[Splice::new(4, 4, "e".into())]).unwrap();
-    let typed = source.ops(Some(skipped));
+    let typed = source.ops(&skipped).unwrap();
+    let late = source.vector();
 
     source.undo(&[v]);
 
     assert_eq!(copy.merge(&typed), Err(Refused::OutOfOrder));
-    assert_eq!(copy.merge(&source.ops(Some(v))), Err(Refused::OutOfOrder));
+    assert_eq!(copy.merge(&source.ops(&late).unwrap()), Err(Refused::OutOfOrder));
     assert_eq!(text(&copy), "abc");
     assert_eq!(Buffer::new().merge(&typed), Err(Refused::OutOfOrder));
 }
@@ -320,11 +321,11 @@ fn ops_that_name_what_was_never_merged_are_out_of_order_and_change_nothing() {
 fn bytes_that_are_not_ops_change_nothing() {
     let mut source = Buffer::from_rope("abc".into());
     let mut copy = copy_of(&source);
-    let since = source.version();
+    let since = source.vector();
 
     source.apply(&[Splice::new(0, 3, "x".into())]);
 
-    let ops = source.ops(Some(since));
+    let ops = source.ops(&since).unwrap();
 
     assert_eq!(copy.merge(&ops[..ops.len() - 1]), Err(Refused::Malformed));
     assert_eq!(copy.merge(b"\xff\xff"), Err(Refused::Malformed));
@@ -335,14 +336,14 @@ fn bytes_that_are_not_ops_change_nothing() {
 fn two_buffers_made_from_the_same_text_are_two_documents() {
     let mut one = Buffer::from_rope("abc".into());
     let mut other = Buffer::from_rope("abc".into());
-    let since = one.version();
+    let since = one.vector();
 
     one.apply(&[Splice::new(3, 3, "d".into())]);
 
-    assert_eq!(other.merge(&one.ops(Some(since))), Err(Refused::OutOfOrder));
+    assert_eq!(other.merge(&one.ops(&since).unwrap()), Err(Refused::OutOfOrder));
 
-    other.merge(&one.ops(None)).unwrap();
-    one.merge(&other.ops(None)).unwrap();
+    other.merge(&one.ops("").unwrap()).unwrap();
+    one.merge(&other.ops("").unwrap()).unwrap();
 
     assert_eq!(text(&one), text(&other));
     assert_eq!(text(&one).len(), 7);
@@ -353,11 +354,11 @@ fn ops_that_cut_inside_a_char_are_refused() {
     let source = Buffer::from_rope("año".into());
     let mut copy = copy_of(&source);
     let mut inside = copy_of(&source);
-    let since = inside.version();
+    let since = inside.vector();
 
     inside.apply(&[Splice::new(3, 3, "x".into())]);
 
-    let ops = inside.ops(Some(since));
+    let ops = inside.ops(&since).unwrap();
     let at = ops.iter().rposition(|&byte| byte == 2).unwrap();
     let mut bent = ops.clone();
 
@@ -423,23 +424,23 @@ fn a_pin_on_what_was_never_merged_or_that_is_not_one_is_refused() {
 fn each_op_a_merge_takes_in_is_a_batch_an_undo_can_name() {
     let mut source = Buffer::from_rope("abc".into());
     let mut copy = copy_of(&source);
-    let since = source.version();
+    let since = source.vector();
 
     source.apply(&[Splice::new(0, 0, "1".into())]);
     source.apply(&[Splice::new(4, 4, "2".into())]);
 
-    let (versions, _) = copy.merge(&source.ops(Some(since))).unwrap();
+    let (versions, _) = copy.merge(&source.ops(&since).unwrap()).unwrap();
 
     assert_eq!(versions.len(), 2);
     copy.undo(&[versions[0]]);
     assert_eq!(text(&copy), "abc2");
-    source.merge(&copy.ops(None)).unwrap();
+    source.merge(&copy.ops("").unwrap()).unwrap();
     assert_eq!(text(&source), "abc2");
 }
 
 fn sync(one: &mut Buffer, other: &mut Buffer) {
-    let for_other = one.ops_past(&other.vector()).unwrap();
-    let for_one = other.ops_past(&one.vector()).unwrap();
+    let for_other = one.ops(&other.vector()).unwrap();
+    let for_one = other.ops(&one.vector()).unwrap();
 
     other.merge(&for_other).unwrap();
     one.merge(&for_one).unwrap();
@@ -479,7 +480,7 @@ fn two_replicas_that_swap_what_the_other_s_vector_lacks_agree() {
         assert_eq!(text(b), text(c), "seed {seed}");
         assert_eq!(a.vector(), b.vector(), "seed {seed}");
         assert_eq!(b.vector(), c.vector(), "seed {seed}");
-        assert_eq!(a.ops_past(&b.vector()).unwrap(), Vec::<u8>::new(), "seed {seed}");
+        assert_eq!(a.ops(&b.vector()).unwrap(), Vec::<u8>::new(), "seed {seed}");
     }
 }
 
@@ -491,7 +492,6 @@ fn a_vector_says_what_a_buffer_has_and_changes_with_every_op() {
 
     assert_eq!(empty.vector(), "");
     assert_eq!(copy.vector(), source.vector());
-    assert_eq!(source.ops_past("").unwrap(), source.ops(None));
 
     let before = source.vector();
     let (v, _) = source.apply(&[Splice::new(0, 0, "1".into())]).unwrap();
@@ -500,9 +500,9 @@ fn a_vector_says_what_a_buffer_has_and_changes_with_every_op() {
 
     source.undo(&[v]);
     assert_ne!(source.vector(), before);
-    assert_eq!(source.ops_past("not a vector"), Err(Refused::Malformed));
+    assert_eq!(source.ops("not a vector"), Err(Refused::Malformed));
 
-    copy.merge(&source.ops_past(&copy.vector()).unwrap()).unwrap();
+    copy.merge(&source.ops(&copy.vector()).unwrap()).unwrap();
     assert_eq!(copy.vector(), source.vector());
     assert_eq!(text(&copy), "abc");
 }
@@ -511,18 +511,18 @@ fn a_vector_says_what_a_buffer_has_and_changes_with_every_op() {
 fn the_ops_of_one_replica_are_merged_in_the_order_it_made_them() {
     let mut source = Buffer::from_rope("abc".into());
     let mut copy = copy_of(&source);
-    let start = source.version();
+    let start = source.vector();
 
     source.apply(&[Splice::new(0, 0, "1".into())]);
 
-    let first = source.version();
+    let first = source.vector();
 
     source.apply(&[Splice::new(4, 4, "2".into())]);
 
-    assert_eq!(copy.merge(&source.ops(Some(first))), Err(Refused::OutOfOrder));
+    assert_eq!(copy.merge(&source.ops(&first).unwrap()), Err(Refused::OutOfOrder));
     assert_eq!(text(&copy), "abc");
 
-    copy.merge(&source.ops(Some(start))).unwrap();
+    copy.merge(&source.ops(&start).unwrap()).unwrap();
     assert_eq!(text(&copy), "1abc2");
 }
 
@@ -531,14 +531,14 @@ fn a_buffer_that_starts_empty_has_no_op_until_it_is_edited() {
     let mut empty = Buffer::new();
     let mut other = Buffer::new();
 
-    assert_eq!(empty.ops(None), Vec::<u8>::new());
+    assert_eq!(empty.ops("").unwrap(), Vec::<u8>::new());
     assert_eq!(empty.undo(&[0]), None);
 
     let (typed, _) = empty.apply(&[Splice::new(0, 0, "a".into())]).unwrap();
 
-    other.merge(&empty.ops(None)).unwrap();
+    other.merge(&empty.ops("").unwrap()).unwrap();
     empty.undo(&[0, typed]);
-    other.merge(&empty.ops_past(&other.vector()).unwrap()).unwrap();
+    other.merge(&empty.ops(&other.vector()).unwrap()).unwrap();
 
     assert_eq!(text(&other), "");
 }
@@ -547,20 +547,20 @@ fn a_buffer_that_starts_empty_has_no_op_until_it_is_edited() {
 fn a_batch_has_the_same_name_in_every_replica() {
     let mut source = Buffer::from_rope("abc".into());
     let mut copy = copy_of(&source);
-    let since = source.version();
+    let since = source.vector();
     let (typed, _) = source.apply(&[Splice::new(3, 3, "1".into())]).unwrap();
-    let op = source.op_of(typed).unwrap();
+    let op = source.name_of(typed).unwrap();
 
-    assert_eq!(copy.batch_of(&op), Err(Refused::OutOfOrder));
-    assert_eq!(copy.batch_of("abc"), Err(Refused::Malformed));
+    assert_eq!(copy.version_of(&op), Err(Refused::OutOfOrder));
+    assert_eq!(copy.version_of("abc"), Err(Refused::Malformed));
 
-    let (versions, _) = copy.merge(&source.ops(Some(since))).unwrap();
+    let (versions, _) = copy.merge(&source.ops(&since).unwrap()).unwrap();
 
-    assert_eq!(copy.batch_of(&op), Ok(versions[0]));
-    assert_eq!(copy.op_of(versions[0]), Some(op));
-    assert_eq!(source.batch_of(&source.op_of(1).unwrap()), Ok(1));
-    assert_eq!(source.op_of(0), None);
-    assert_eq!(Buffer::new().op_of(0), None);
+    assert_eq!(copy.version_of(&op), Ok(versions[0]));
+    assert_eq!(copy.name_of(versions[0]), Some(op));
+    assert_eq!(source.version_of(&source.name_of(1).unwrap()), Ok(1));
+    assert_eq!(source.name_of(0), None);
+    assert_eq!(Buffer::new().name_of(0), None);
 }
 
 #[test]
@@ -573,8 +573,7 @@ fn the_text_a_buffer_starts_with_is_its_first_op_and_an_empty_buffer_has_none() 
     assert_eq!(source.version(), 1);
     assert_eq!(copy.version(), 1);
     assert_eq!(copy.vector(), source.vector());
-    assert_eq!(copy.op_of(1), source.op_of(1));
-    assert_eq!(source.ops(None), source.ops(Some(0)));
+    assert_eq!(copy.name_of(1), source.name_of(1));
 }
 
 #[test]
@@ -593,9 +592,9 @@ fn a_pin_before_or_after_a_char_of_several_bytes_lands_on_it() {
 fn a_batch_answers_the_same_edits_where_it_is_made_and_where_it_is_merged() {
     let mut source = Buffer::from_rope("abcdef".into());
     let mut copy = copy_of(&source);
-    let since = source.version();
+    let since = source.vector();
     let (_, made) = source.apply(&[Splice::new(3, 3, "X".into()), Splice::new(3, 5, "Y".into())]).unwrap();
-    let (_, merged) = copy.merge(&source.ops(Some(since))).unwrap();
+    let (_, merged) = copy.merge(&source.ops(&since).unwrap()).unwrap();
 
     assert_eq!(text(&source), "abcXYf");
     assert_eq!(made, [Edit { from: 3, removed: "de".into(), new_to: 5 }]);
@@ -607,12 +606,12 @@ fn a_text_typed_elsewhere_inside_a_cut_lands_after_the_text_put_in_before_that_c
     let source = Buffer::from_rope("abcd".into());
     let mut here = copy_of(&source);
     let mut there = copy_of(&source);
-    let (from_here, from_there) = (here.version(), there.version());
+    let (from_here, from_there) = (here.vector(), there.vector());
 
     here.apply(&[Splice::new(0, 2, "J".into()), Splice::new(2, 4, String::new())]);
     there.apply(&[Splice::new(3, 3, "Z".into())]);
 
-    let (ours, theirs) = (here.ops(Some(from_here)), there.ops(Some(from_there)));
+    let (ours, theirs) = (here.ops(&from_here).unwrap(), there.ops(&from_there).unwrap());
 
     here.merge(&theirs).unwrap();
     there.merge(&ours).unwrap();

@@ -25,7 +25,7 @@ pub mod disk;
 pub mod fuzzy;
 pub mod paths;
 
-pub use buffer::{Buffer, BufferId, Refused, is_batch, text_from_utf8};
+pub use buffer::{Buffer, Refused, is_batch, text_from_utf8};
 pub use selection::{Range, Selection};
 pub use splice::{Edit, Gravity, Splice};
 pub use style::Indent;
