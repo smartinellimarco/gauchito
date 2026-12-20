@@ -206,6 +206,16 @@ impl Fragments {
         self.place(pin)
     }
 
+    // A position of a text is the start of one of its chars, or the one past its last byte.
+    pub(crate) fn had(&self, pos: usize, v: u64, out: &HashSet<u64>) -> bool {
+        let find = |at| self.find_then(at, |f| shown_at(f, v, out));
+
+        match find(pos) {
+            Some((id, k)) => self.bytes(id).is_char_boundary(k),
+            None => pos == 0 || find(pos - 1).is_some(),
+        }
+    }
+
     pub(crate) fn order(&self, pin: Pin) -> (usize, bool) {
         let before = self.before(pin);
 

@@ -331,9 +331,8 @@ function buf:apply(splices) end
 function buf:undo(versions) end
 
 --- Where `pos` at version `v` is now, moved by every batch since. `gravity` says where it goes when
---- text came in exactly at it: `'left'` before the text, `'right'` after it. The text of `v` is
---- gone, so `pos` is checked by where it lands: one that was inside a char still is, and is an
---- error; one past the end of that text lands at the end of this one.
+--- text came in exactly at it: `'left'` before the text, `'right'` after it. `pos` is a position of
+--- the text as it was at `v`, and one inside a char of it or past its end is an error.
 ---
 --- Errors: `buf:map: gravity is 'left' or 'right', not '...'`; `buf:map: a version of another
 --- buffer`.
@@ -713,7 +712,7 @@ function gauchito.namespace() end
 --- makes none. An emptied mark stays, with nothing between its ends, and one that doesn't grow
 --- stays empty where its end is when text is typed into it.
 ---
---- Errors: `buf:mark: from N is past to M`; `buf:mark: unknown gravity ..., 'left' or 'right'`;
+--- Errors: `buf:mark: from N is past to M`; `buf:mark: gravity is 'left' or 'right', not '...'`;
 --- `buf:mark: data holds itself`; `buf:mark: data is booleans, numbers, strings and tables of
 --- those, not a ...`.
 ---

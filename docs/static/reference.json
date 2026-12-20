@@ -505,7 +505,7 @@
             ]
           }
         ],
-        "prose": "Where `pos` at version `v` is now, moved by every batch since. `gravity` says where it goes when\ntext came in exactly at it: `'left'` before the text, `'right'` after it. The text of `v` is\ngone, so `pos` is checked by where it lands: one that was inside a char still is, and is an\nerror; one past the end of that text lands at the end of this one.\n\nErrors: `buf:map: gravity is 'left' or 'right', not '...'`; `buf:map: a version of another\nbuffer`.\n\n```lua\nlocal v = buf.version\nbuf:apply({ gauchito.splice(0, 0, '¡') })\nbuf:map(10, v, 'right') -- 12\n```\n",
+        "prose": "Where `pos` at version `v` is now, moved by every batch since. `gravity` says where it goes when\ntext came in exactly at it: `'left'` before the text, `'right'` after it. `pos` is a position of\nthe text as it was at `v`, and one inside a char of it or past its end is an error.\n\nErrors: `buf:map: gravity is 'left' or 'right', not '...'`; `buf:map: a version of another\nbuffer`.\n\n```lua\nlocal v = buf.version\nbuf:apply({ gauchito.splice(0, 0, '¡') })\nbuf:map(10, v, 'right') -- 12\n```\n",
         "returns": [
           {
             "desc": "",
@@ -3573,7 +3573,7 @@
             ]
           }
         ],
-        "prose": "Makes a mark in `ns` for each entry of `marks` and answers their ids. A mark is a range that\nfollows the text, with data the host never looks at. All or none: a mark asked the wrong way\nmakes none. An emptied mark stays, with nothing between its ends, and one that doesn't grow\nstays empty where its end is when text is typed into it.\n\nErrors: `buf:mark: from N is past to M`; `buf:mark: unknown gravity ..., 'left' or 'right'`;\n`buf:mark: data holds itself`; `buf:mark: data is booleans, numbers, strings and tables of\nthose, not a ...`.\n\n```lua\nlocal diagnostics = gauchito.namespace()\nbuf:mark(diagnostics, { { from = 10, to = 15, data = { severity = 'error', message = 'x is nil' } } })\n```\n",
+        "prose": "Makes a mark in `ns` for each entry of `marks` and answers their ids. A mark is a range that\nfollows the text, with data the host never looks at. All or none: a mark asked the wrong way\nmakes none. An emptied mark stays, with nothing between its ends, and one that doesn't grow\nstays empty where its end is when text is typed into it.\n\nErrors: `buf:mark: from N is past to M`; `buf:mark: gravity is 'left' or 'right', not '...'`;\n`buf:mark: data holds itself`; `buf:mark: data is booleans, numbers, strings and tables of\nthose, not a ...`.\n\n```lua\nlocal diagnostics = gauchito.namespace()\nbuf:mark(diagnostics, { { from = 10, to = 15, data = { severity = 'error', message = 'x is nil' } } })\n```\n",
         "returns": [
           {
             "desc": "in the order of `marks`",

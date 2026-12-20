@@ -74,7 +74,7 @@ impl Buffer {
     }
 
     pub fn apply(&mut self, batch: &[Splice]) -> Option<(u64, Vec<Edit>)> {
-        assert!(is_batch(batch), "the splices of a batch don't overlap");
+        debug_assert!(is_batch(batch), "the splices of a batch don't overlap");
 
         let mut cuts = Vec::new();
         let mut texts = Vec::new();
@@ -169,6 +169,10 @@ impl Buffer {
         };
 
         Ok(self.fragments.place(anchor))
+    }
+
+    pub fn had(&self, pos: usize, v: u64) -> bool {
+        self.fragments.had(pos, v, &self.undo.out_at(&self.log, v))
     }
 
     pub fn map(&self, pos: usize, v: u64, gravity: Gravity) -> usize {

@@ -9,11 +9,13 @@ pub(crate) enum Text {
 
 impl Text {
     pub(crate) fn read(value: LuaValue, what: &str) -> LuaResult<Text> {
-        let (buf, from, to): (LuaUserDataRef<LuaBuffer>, Option<usize>, Option<usize>) = match value {
+        let (buf, from, to): (LuaValue, Option<usize>, Option<usize>) = match value {
             LuaValue::String(s) => return Ok(Text::Bytes(s.as_bytes().to_vec())),
-            LuaValue::UserData(u) => (u.borrow::<LuaBuffer>()?, None, None),
             LuaValue::Table(t) => (t.get(1)?, t.get(2)?, t.get(3)?),
-            _ => return Err(LuaError::runtime(format!("{what}: a string, a buffer or {{ buf, from, to }}"))),
+            other => (other, None, None),
+        };
+        let Some(buf) = buf.as_userdata().and_then(|handle| handle.borrow::<LuaBuffer>().ok()) else {
+            return Err(LuaError::runtime(format!("{what}: a string, a buffer or {{ buf, from, to }}")));
         };
         let buf = buf.0.borrow();
         let (from, to) = LuaBuffer::range(&buf, from.unwrap_or(0), to.unwrap_or(buf.text().len()), what)?;

@@ -75,6 +75,28 @@ fn mapping_a_position_inside_a_char_is_a_lua_error() {
 }
 
 #[test]
+fn map_takes_the_positions_of_the_text_of_that_version_whatever_was_deleted_since() {
+    let (rt, _keys) = runtime(vec![]);
+
+    rt.lua.load("buf = gauchito.buffer('ñb') v = buf.version").set_environment(rt.env.clone()).exec().unwrap();
+    rt.lua
+        .load("buf:apply({ gauchito.splice(0, 2, '') }) buf:apply({ gauchito.splice(1, 1, 'cdef') })")
+        .set_environment(rt.env.clone())
+        .exec()
+        .unwrap();
+
+    assert_eq!(
+        eval::<String>(
+            &rt,
+            "return buf:map(0, v, 'left') .. buf:map(2, v, 'left') .. buf:map(3, v, 'left') .. buf:map(3, v, 'right')"
+        ),
+        "0015"
+    );
+    assert!(error(&rt, "buf:map(1, v, 'left')").contains("position 1 is not a char boundary"));
+    assert!(error(&rt, "buf:map(4, v, 'left')").contains("position 4 is not a char boundary"));
+}
+
+#[test]
 fn indent_comes_back_as_a_style_and_a_size() {
     let (rt, _keys) = runtime(vec![]);
     let seen = eval::<String>(
@@ -378,7 +400,10 @@ fn a_mark_asked_the_wrong_way_is_a_lua_error_and_makes_nothing() {
     let cases = [
         ("buf:mark(ns, { { from = 3, to = 1 } })", "from 3 is past to 1"),
         ("buf:mark(ns, { { from = 0, to = 9 } })", "not a char boundary"),
-        ("buf:mark(ns, { { from = 0, to = 1, gravity = { 'left', 'up' } } })", "unknown gravity up"),
+        (
+            "buf:mark(ns, { { from = 0, to = 1, gravity = { 'left', 'up' } } })",
+            "buf:mark: gravity is 'left' or 'right', not 'up'",
+        ),
         ("buf:mark(ns, { { from = 0, to = 1, data = { f = function() end } } })", "not a function"),
         ("buf:mark(ns, { { from = 0, to = 1, data = { buf = buf } } })", "not a userdata"),
         ("local t = {} t.t = t buf:mark(ns, { { from = 0, to = 1, data = t } })", "data holds itself"),
@@ -495,6 +520,45 @@ fn a_finalizer_that_edits_the_buffer_runs_after_the_marks_are_read() {
             "#,
     );
     assert_eq!(seen, 50);
+}
+
+#[test]
+fn a_finalizer_that_edits_the_buffer_runs_whatever_the_buffer_is_answering() {
+    let (rt, _keys) = runtime(vec![]);
+    let seen = eval::<i64>(
+        &rt,
+        r#"
+            local buf = gauchito.buffer(string.rep('a', 400))
+            local other = gauchito.buffer()
+            local batch = {}
+            for i = 1, 200 do batch[i] = gauchito.splice(i, i, 'x') end
+            collectgarbage('incremental', 0, 1000)
+            local edits = 0
+            local function finalizer()
+                setmetatable({}, { __gc = function()
+                    buf:apply({ gauchito.splice(0, 0, '') })
+                    other:apply({ gauchito.splice(0, 0, '') })
+                    edits = edits + 1
+                end })
+            end
+            for _ = 1, 20 do
+                finalizer()
+                local v = buf:apply(batch)
+                finalizer()
+                buf:undo({ v })
+                finalizer()
+                local ops = buf:ops(other:vector())
+                finalizer()
+                other:merge(ops)
+                finalizer()
+                buf:replace(string.rep('ab', 200))
+                buf:replace(string.rep('a', 400))
+            end
+            collectgarbage()
+            return edits
+            "#,
+    );
+    assert_eq!(seen, 100);
 }
 
 #[test]
@@ -650,7 +714,12 @@ fn a_buffer_made_from_another_keeps_its_text_and_does_not_follow_it() {
     );
 
     assert_eq!(seen, "chau mundo|>hola mundo|mundo");
-    assert!(error(&rt, "gauchito.buffer(1)").contains("buffer: a string, a buffer or { buf, from, to }"));
+
+    for wrong in ["1", "gauchito.namespace()", "{ gauchito.namespace() }", "{ 1 }", "{}"] {
+        let e = error(&rt, &format!("gauchito.buffer({wrong})"));
+
+        assert!(e.contains("buffer: a string, a buffer or { buf, from, to }"), "{wrong}: {e}");
+    }
 }
 
 #[test]

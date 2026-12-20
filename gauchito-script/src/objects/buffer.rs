@@ -3,6 +3,7 @@ use std::ffi::c_void;
 use std::ops::{Deref, DerefMut};
 use std::rc::Rc;
 
+use mlua::BString;
 use mlua::prelude::*;
 
 use gauchito_core::grapheme::{next_grapheme_boundary, prev_grapheme_boundary};
@@ -136,18 +137,10 @@ impl LuaBuffer {
         let from: String = ends.get(1)?;
         let to: String = ends.get(2)?;
 
-        let from = LuaBuffer::read_end(&from)?;
-        let to = LuaBuffer::read_end(&to)?;
+        let from = LuaBuffer::gravity(&from, "buf:mark")?;
+        let to = LuaBuffer::gravity(&to, "buf:mark")?;
 
         Ok((from, to))
-    }
-
-    fn read_end(name: &str) -> LuaResult<Gravity> {
-        match name {
-            "left" => Ok(Gravity::Left),
-            "right" => Ok(Gravity::Right),
-            _ => Err(LuaError::runtime(format!("buf:mark: unknown gravity {name}, 'left' or 'right'"))),
-        }
     }
 
     fn read_data(value: LuaValue) -> LuaResult<Option<Data>> {
@@ -392,7 +385,7 @@ impl LuaUserData for LuaBuffer {
             Ok(LuaBuffer::laid(lua, &buf, line, tw).byte_at(col))
         });
 
-        methods.add_method("apply", |lua, this, splices: Vec<LuaUserDataRef<LuaSplice>>| {
+        methods.add_method("apply", |_, this, splices: Vec<LuaUserDataRef<LuaSplice>>| {
             let mut batch = Vec::new();
 
             for splice in &splices {
@@ -410,12 +403,10 @@ impl LuaUserData for LuaBuffer {
                 return Err(LuaError::runtime("buf:apply: the splices of a batch overlap"));
             }
 
-            let done = buf.apply(&batch);
-
-            changed(lua, buf.replica(), done)
+            Ok(changed(buf.replica(), buf.apply(&batch)))
         });
 
-        methods.add_method("undo", |lua, this, versions: Vec<LuaUserDataRef<LuaVersion>>| {
+        methods.add_method("undo", |_, this, versions: Vec<LuaUserDataRef<LuaVersion>>| {
             let mut buf = this.0.borrow_mut();
             let mut numbers = Vec::new();
 
@@ -423,9 +414,7 @@ impl LuaUserData for LuaBuffer {
                 numbers.push(LuaVersion::number(&buf, version, "buf:undo")?);
             }
 
-            let undone = buf.undo(&numbers);
-
-            changed(lua, buf.replica(), undone)
+            Ok(changed(buf.replica(), buf.undo(&numbers)))
         });
 
         methods.add_method("map", |_, this, (pos, version, gravity): (usize, LuaUserDataRef<LuaVersion>, String)| {
@@ -433,42 +422,36 @@ impl LuaUserData for LuaBuffer {
             let since = LuaVersion::number(&buf, &version, "buf:map")?;
             let gravity = LuaBuffer::gravity(&gravity, "buf:map")?;
 
-            LuaBuffer::boundary(&buf, buf.map(pos, since, gravity))
+            if !buf.had(pos, since) {
+                return Err(LuaError::runtime(format!("position {pos} is not a char boundary")));
+            }
+
+            Ok(buf.map(pos, since, gravity))
         });
 
-        methods.add_method("ops", |lua, this, vector: Option<LuaString>| {
-            let buf = this.0.borrow();
-            let ops = match vector {
-                Some(vector) => match vector.to_str() {
-                    Ok(vector) => buf.ops(&vector),
-                    Err(_) => Err(Refused::Malformed),
-                },
-                None => buf.ops(""),
-            };
+        methods.add_method("ops", |_, this, vector: Option<LuaString>| {
+            let vector = vector.map_or(String::new(), |vector| vector.to_string_lossy());
+            let ops = this.0.borrow().ops(&vector);
 
-            match ops {
-                Ok(ops) => lua.create_string(ops)?.into_lua_multi(lua),
-                Err(_) => (LuaNil, "not a vector").into_lua_multi(lua),
-            }
+            Ok(ops.map(BString::from).map_err(|e| why(e, "not a vector")))
         });
 
         methods.add_method("vector", |_, this, ()| Ok(this.0.borrow().vector()));
 
-        methods.add_method("merge", |lua, this, ops: LuaString| {
+        methods.add_method("merge", |_, this, ops: LuaString| {
             let mut buf = this.0.borrow_mut();
 
             match buf.merge(&ops.as_bytes()) {
                 Ok((versions, edits)) => {
-                    let list = lua.create_table()?;
+                    let mut merged = Vec::new();
 
                     for n in versions {
-                        list.push(LuaVersion { buf: buf.replica(), n })?;
+                        merged.push(LuaVersion { buf: buf.replica(), n });
                     }
 
-                    (list, edit_tables(lua, edits)?).into_lua_multi(lua)
+                    Ok((Some(merged), Some(tables(edits)), None))
                 }
-                Err(Refused::Malformed) => (LuaNil, LuaNil, "not ops").into_lua_multi(lua),
-                Err(Refused::OutOfOrder) => (LuaNil, LuaNil, "out of order").into_lua_multi(lua),
+                Err(e) => Ok((None, None, Some(why(e, "not ops")))),
             }
         });
 
@@ -479,18 +462,11 @@ impl LuaUserData for LuaBuffer {
             Ok(buf.name_of(version))
         });
 
-        methods.add_method("version_of", |lua, this, name: LuaString| {
+        methods.add_method("version_of", |_, this, name: LuaString| {
             let buf = this.0.borrow();
-            let version = match name.to_str() {
-                Ok(name) => buf.version_of(&name),
-                Err(_) => Err(Refused::Malformed),
-            };
+            let version = buf.version_of(&name.to_string_lossy());
 
-            match version {
-                Ok(n) => LuaVersion { buf: buf.replica(), n }.into_lua_multi(lua),
-                Err(Refused::Malformed) => (LuaNil, "not a name").into_lua_multi(lua),
-                Err(Refused::OutOfOrder) => (LuaNil, "out of order").into_lua_multi(lua),
-            }
+            Ok(version.map(|n| LuaVersion { buf: buf.replica(), n }).map_err(|e| why(e, "not a name")))
         });
 
         methods.add_method("pin", |_, this, (pos, gravity): (usize, String)| {
@@ -501,28 +477,23 @@ impl LuaUserData for LuaBuffer {
             Ok(buf.pin(pos, gravity))
         });
 
-        methods.add_method("place", |lua, this, pin: LuaString| {
-            let buf = this.0.borrow();
+        methods.add_method("place", |_, this, pin: LuaString| {
+            let place = this.0.borrow().place(&pin.to_string_lossy());
 
-            let place = match pin.to_str() {
-                Ok(pin) => buf.place(&pin),
-                Err(_) => Err(Refused::Malformed),
-            };
-
-            match place {
-                Ok(pos) => pos.into_lua_multi(lua),
-                Err(Refused::Malformed) => (LuaNil, "not a pin").into_lua_multi(lua),
-                Err(Refused::OutOfOrder) => (LuaNil, "out of order").into_lua_multi(lua),
-            }
+            Ok(place.map_err(|e| why(e, "not a pin")))
         });
 
-        methods.add_method("replace", |lua, this, source: LuaValue| {
+        methods.add_method("replace", |_, this, source: LuaValue| {
             let bytes = Text::read(source, "buf:replace")?.bytes();
             let mut buf = this.0.borrow_mut();
 
             match buf.replace(&bytes) {
-                Ok(done) => changed(lua, buf.replica(), done),
-                Err(e) => (LuaNil, LuaNil, e.to_string()).into_lua_multi(lua),
+                Ok(done) => {
+                    let (version, edits) = changed(buf.replica(), done);
+
+                    Ok((version, Some(edits), None))
+                }
+                Err(e) => Ok((None, None, Some(e.to_string()))),
             }
         });
 
@@ -621,25 +592,34 @@ impl LuaUserData for LuaBuffer {
     }
 }
 
-fn changed(lua: &Lua, buf: u64, done: Option<(u64, Vec<Edit>)>) -> LuaResult<LuaMultiValue> {
-    let Some((n, edits)) = done else {
-        return (LuaNil, lua.create_table()?).into_lua_multi(lua);
-    };
-
-    (LuaVersion { buf, n }, edit_tables(lua, edits)?).into_lua_multi(lua)
+fn changed(buf: u64, done: Option<(u64, Vec<Edit>)>) -> (Option<LuaVersion>, Vec<LuaEdit>) {
+    match done {
+        Some((n, edits)) => (Some(LuaVersion { buf, n }), tables(edits)),
+        None => (None, Vec::new()),
+    }
 }
 
-fn edit_tables(lua: &Lua, edits: Vec<Edit>) -> LuaResult<LuaTable> {
-    let list = lua.create_table()?;
+fn tables(edits: Vec<Edit>) -> Vec<LuaEdit> {
+    edits.into_iter().map(LuaEdit).collect()
+}
 
-    for edit in edits {
+fn why(refused: Refused, malformed: &'static str) -> &'static str {
+    match refused {
+        Refused::Malformed => malformed,
+        Refused::OutOfOrder => "out of order",
+    }
+}
+
+struct LuaEdit(Edit);
+
+impl IntoLua for LuaEdit {
+    fn into_lua(self, lua: &Lua) -> LuaResult<LuaValue> {
         let t = lua.create_table()?;
 
-        t.set("from", edit.from)?;
-        t.set("removed", edit.removed)?;
-        t.set("new_to", edit.new_to)?;
-        list.push(t)?;
-    }
+        t.set("from", self.0.from)?;
+        t.set("removed", self.0.removed)?;
+        t.set("new_to", self.0.new_to)?;
 
-    Ok(list)
+        Ok(LuaValue::Table(t))
+    }
 }
