@@ -786,42 +786,41 @@ do
     -- max-wrap; then it breaks where it hits the edge. The line break takes a cell too, so a line
     -- that fills the row exactly puts it on a row of its own.
     function View.wrap(buf, n, w, tw)
-        local bol, eol = buf:bol(n), buf:eol(n)
-        local total = buf:col_of(eol, tw)
+        local bytes, cols, classes = buf:cells(n, tw, WORD)
+        local last = #bytes
+        local total = cols[last]
         if total < w or w <= 10 then return { { from = 0, to = total, x = 0 } } end
         local max_wrap = math.min(20, w // 4)
         local max_indent = math.min(40, w * 2 // 5)
         local list = { { from = 0, x = 0 } }
         local vis, indent = 0, nil
-        local pos = bol
+        local i = 1
         local function new_row(at)
             local carry = indent and indent <= max_indent and indent or 0
             list[#list].to = at
             table.insert(list, { from = at, x = carry + 2 })
             vis = carry + 2
         end
-        while pos < eol do
-            local start, ww = pos, 0
+        while i < last do
+            local start, ww = i, 0
             while true do
                 if vis + ww >= w then
                     if ww > max_wrap then break end
-                    new_row(buf:col_of(start, tw))
+                    new_row(cols[start])
                 end
-                if pos >= eol then break end
-                local nxt = buf:right_inline(pos)
-                local class = buf:char_class(pos, WORD)
+                if i >= last then break end
+                local class = classes[i]
                 if not indent and class ~= 'whitespace' then indent = vis + ww end
-                ww = ww + buf:col_of(nxt, tw) - buf:col_of(pos, tw)
-                pos = nxt
+                ww = ww + cols[i + 1] - cols[i]
+                i = i + 1
                 if class ~= 'word' then break end
             end
             vis = vis + ww
             if ww > max_wrap and vis > w then
                 -- A long word breaks at the edge: the grapheme that crossed it starts the next row.
-                local back = buf:left_inline(pos)
-                vis = vis - (buf:col_of(pos, tw) - buf:col_of(back, tw))
-                pos = back
-                new_row(buf:col_of(pos, tw))
+                i = i - 1
+                vis = vis - (cols[i + 1] - cols[i])
+                new_row(cols[i])
             end
         end
         if vis >= w then new_row(total) end
@@ -981,9 +980,41 @@ local function last_line(buf)
     return n
 end
 
--- Pairs and text objects, by position. They walk the buffer from the cursor and stop at what they
--- find, so they cost the distance to it and never the size of the file. Each answers bytes, or nil
--- when there is nothing there.
+-- The matches of `pattern` from `pos` on, or back from it, in the order they are met. They come a
+-- batch at a time, each twice the last, so a walk that stops early asks for little.
+-- Slow: going back, each batch reads the text from its start, as a regex runs forward.
+local function matches_from(buf, pattern, pos, forward)
+    local from_pos, to_pos = pos, buf:len()
+    if not forward then from_pos, to_pos = 0, pos end
+    local batch, list, i, last = 8, {}, 0, false
+    return function()
+        if i == #list then
+            if last then return nil end
+            batch = batch * 2
+            local ask = { 'search', buf, pattern, from_pos, to_pos }
+            if forward then ask.first = batch else ask.last = batch end
+            list, i = coroutine.yield(ask), 0
+            last = #list < batch
+            if #list == 0 then return nil end
+            if forward then from_pos = list[#list].to else to_pos = list[1].from end
+        end
+        i = i + 1
+        if forward then return list[i] end
+        return list[#list - i + 1]
+    end
+end
+
+-- A pattern that matches any of `chars`, each as itself.
+local function any_of(chars)
+    local escaped = {}
+    for i, ch in ipairs(chars) do
+        escaped[i] = gauchito.escape(ch)
+    end
+    return table.concat(escaped, '|')
+end
+
+-- Pairs and text objects, by position. They ask for the brackets from the cursor on and stop at what
+-- they find. Each answers bytes, or nil when there is nothing there.
 local TextObject = {}
 do
     -- Brackets that nest, Helix's BRACKETS (helix-core/src/match_brackets.rs); `matching` and
@@ -1015,39 +1046,24 @@ do
             if c == ch then opener = o end
         end
         if not closer and not opener then return nil end
-        local depth, at = 0, pos
-        if closer then
-            while at < buf:len() do
-                local c = buf:char(at)
-                if c == ch then
-                    depth = depth + 1
-                elseif c == closer then
-                    depth = depth - 1
-                end
-                if depth == 0 then return at end
-                at = buf:right(at)
+        local forward = closer ~= nil
+        local start = forward and pos or buf:right(pos)
+        local depth = 0
+        for m in matches_from(buf, any_of({ ch, closer or opener }), start, forward) do
+            if buf:char(m.from) == ch then
+                depth = depth + 1
+            else
+                depth = depth - 1
             end
-        else
-            while true do
-                local c = buf:char(at)
-                if c == ch then
-                    depth = depth + 1
-                elseif c == opener then
-                    depth = depth - 1
-                end
-                if depth == 0 then return at end
-                if at == 0 then return nil end
-                at = buf:left(at)
-            end
+            if depth == 0 then return m.from end
         end
     end
 
     -- The first `ch` from `at` up to `stop`, or nil.
     local function find_ahead(buf, ch, at, stop)
-        while at < stop do
-            if buf:char(at) == ch then return at end
-            at = buf:right(at)
-        end
+        if at >= stop then return nil end
+        local m = coroutine.yield({ 'search', buf, gauchito.escape(ch), at, stop, first = 1 })[1]
+        return m and m.from
     end
 
     -- The pair of `opener` and `closer` around `pos`, as the byte of each. A quote pairs with
@@ -1057,17 +1073,10 @@ do
         if opener == closer then
             local bol, eol = buf:bol(buf:line_at(pos)), buf:eol(buf:line_at(pos))
             if eol == bol then return nil end
-            local left
-            local at = math.min(pos, buf:left(eol))
-            while true do
-                if buf:char(at) == opener then
-                    left = at
-                    break
-                end
-                if at <= bol then break end
-                at = buf:left(at)
-            end
-            if not left then return nil end
+            local stop = buf:right(math.min(pos, buf:left(eol)))
+            local before = coroutine.yield({ 'search', buf, gauchito.escape(opener), bol, stop, last = 1 })[1]
+            if not before then return nil end
+            local left = before.from
             local right = find_ahead(buf, opener, math.max(buf:right(left), pos), eol)
             if right then return left, right end
             if buf:char(pos) == opener then
@@ -1076,15 +1085,15 @@ do
             end
             return nil
         end
-        local depth, left, at = 0, nil, pos
-        while true do
-            local c = buf:char(at)
-            if c == closer and at ~= pos then
+        local depth, left = 0, nil
+        for m in matches_from(buf, any_of({ opener, closer }), buf:right(pos), false) do
+            local c = buf:char(m.from)
+            if c == closer and m.from ~= pos then
                 depth = depth + 1
             elseif c == opener then
                 if depth == 0 then
                     if skip == 0 then
-                        left = at
+                        left = m.from
                         break
                     end
                     skip = skip - 1
@@ -1092,8 +1101,6 @@ do
                     depth = depth - 1
                 end
             end
-            if at == 0 then break end
-            at = buf:left(at)
         end
         if not left then return nil end
         local right = TextObject.matching(buf, left)
@@ -1114,13 +1121,16 @@ do
             end
         end
 
-        local opener_of, depth = {}, {}
+        local opener_of, depth, brackets = {}, {}, {}
         for opener, closer in pairs(TextObject.pairs) do
             opener_of[closer], depth[opener] = opener, 0
+            table.insert(brackets, opener)
+            table.insert(brackets, closer)
         end
 
-        local at = pos
-        while not left or at > left do
+        for m in matches_from(buf, any_of(brackets), buf:right(pos), false) do
+            local at = m.from
+            if left and at <= left then break end
             local ch = buf:char(at)
             local opener = opener_of[ch]
             if opener and at ~= pos then
@@ -1132,8 +1142,6 @@ do
             elseif depth[ch] then
                 depth[ch] = depth[ch] - 1
             end
-            if at == 0 then break end
-            at = buf:left(at)
         end
 
         return left, right
@@ -1373,15 +1381,6 @@ local function lines_of(buf, r)
     return buf:line_at(from(r)), buf:line_at(last)
 end
 
-local function graphemes(buf, p, q)
-    local n = 0
-    while p < q do
-        p = buf:right(p)
-        n = n + 1
-    end
-    return n
-end
-
 ---------------------------------------------------------------------------------------------------
 -- Edits and their history. Every change goes through `edit`, which remembers how to undo it; an
 -- undo step is everything one command did, or one stay in insert mode.
@@ -1469,21 +1468,13 @@ local function settings(path, buf)
     return tw, unit, language and language.comment
 end
 
--- A path as every request and every document has it: from the root, with no `.` or `..` in it. What
--- isn't from the root starts at `cwd`, which `:cd` moves and the host knows nothing about.
+-- A path as every request and every document has it: the one name of the file. What isn't from the
+-- root starts at `cwd`, which `:cd` moves and the host knows nothing about. When the host can't
+-- name it, the request on the path says why.
 local function absolute(path)
     if path == '~' or path:sub(1, 2) == '~/' then path = gauchito.dirs.home .. path:sub(2) end
     if path:sub(1, 1) ~= '/' then path = cwd .. '/' .. path end
-
-    local parts = {}
-    for part in path:gmatch('[^/]+') do
-        if part == '..' then
-            table.remove(parts)
-        elseif part ~= '.' then
-            table.insert(parts, part)
-        end
-    end
-    return '/' .. table.concat(parts, '/')
+    return coroutine.yield({ 'realpath', path }) or path
 end
 
 -- A path as it shows, from `cwd` when it is inside.
@@ -1580,10 +1571,9 @@ local function trim(d)
     for _, span in ipairs(coroutine.yield({ 'search', buf, '(?mR)[ \t]+$' })) do
         table.insert(changes, { span.from, span.to, '' })
     end
-    local len, start = buf:len(), buf:len()
-    while start > 0 and buf:char(buf:left(start)):match('[\r\n]') do
-        start = buf:left(start)
-    end
+    local len = buf:len()
+    local tail = coroutine.yield({ 'search', buf, '[\r\n]+\\z', first = 1 })[1]
+    local start = tail and tail.from or len
     if len - start > #d.newline then
         local cut = start + #d.newline
         local last = changes[#changes]
@@ -1668,32 +1658,31 @@ end
 ---------------------------------------------------------------------------------------------------
 -- Searching
 
-local function escape(text) return (text:gsub('[%^%$%(%)%.%[%]%*%+%-%?\\|{}]', '\\%0')) end
-
 -- Matches of `regex` from `from` to `to`, the whole text by default, with Helix's smart case and
 -- `^` and `$` at every line, and the regex's error when it doesn't parse.
-local function matches(regex, from_pos, to_pos)
+local function matches(regex, from_pos, to_pos, first, last)
     if regex == '' then return {} end
     regex = (regex:find('%u') and '(?m)' or '(?mi)') .. regex
-    local spans, err = coroutine.yield({ 'search', doc.buf, regex, from_pos, to_pos })
+    local spans, err = coroutine.yield({ 'search', doc.buf, regex, from_pos, to_pos, first = first, last = last })
     return spans or {}, err
 end
 
 local function search_from(regex, start, backward)
-    local all = matches(regex)
-    if #all == 0 then return nil end
+    local m
     if backward then
-        for i = #all, 1, -1 do
-            if all[i].from < start then return all[i] end
-        end
-        notify('Wrapped around document')
-        return all[#all]
+        m = matches(regex, 0, start, nil, 1)[1]
+    else
+        m = matches(regex, start, nil, 1)[1]
     end
-    for _, m in ipairs(all) do
-        if m.from >= start then return m end
+    if m then return m end
+
+    if backward then
+        m = matches(regex, start, nil, nil, 1)[1]
+    else
+        m = matches(regex, nil, nil, 1)[1]
     end
-    notify('Wrapped around document')
-    return all[1]
+    if m then notify('Wrapped around document') end
+    return m
 end
 
 -- A mark keeps from and to; `data` says the range faced backward.
@@ -1902,7 +1891,11 @@ end
 local function statusline(f, d, primary_cursor)
     local buf = d.buf
     local line = buf:line_at(primary_cursor)
-    local col = graphemes(buf, buf:bol(line), primary_cursor) + 1
+    local bytes = buf:cells(line, d.view.tab_width)
+    local col = 1
+    while bytes[col] < primary_cursor do
+        col = col + 1
+    end
     local left = ' '
         .. MODES[mode]
         .. '  '
@@ -2324,46 +2317,33 @@ local function find_char(name, doc_text, forward, till, extend)
         if not ch then return end
         local buf = doc.buf
         -- A char matches the grapheme it starts, like Helix; `\r\n` is a grapheme of its own.
-        local function hit(at) return buf:char(at) == ch or buf:slice(at, buf:right(at)) == ch end
+        local pattern = gauchito.escape(ch)
+        local function starts_grapheme(at) return at == 0 or buf:right(buf:left(at)) == at end
         local function run_find(c)
             last_motion = function() c(1) end
             each(function(r)
                 local pos = cursor(buf, r)
-                local found
+                local start
                 if forward then
-                    local at = buf:right(pos)
-                    if till then at = buf:right(at) end
-                    for _ = 1, cx.count do
-                        found = nil
-                        while at < buf:len() do
-                            if hit(at) then
-                                found = at
-                                break
-                            end
-                            at = buf:right(at)
-                        end
-                        if not found then break end
-                        at = buf:right(found)
-                    end
-                    if not found then return r end
-                    if till then found = buf:left(found) end
+                    start = buf:right(pos)
+                    if till then start = buf:right(start) end
                 else
-                    local at = pos
-                    if till then at = buf:left(at) end
-                    for _ = 1, cx.count do
-                        found = nil
-                        while at > 0 do
-                            at = buf:left(at)
-                            if hit(at) then
-                                found = at
-                                break
-                            end
-                        end
-                        if not found then break end
-                    end
-                    if not found then return r end
-                    if till then found = buf:right(found) end
+                    start = pos
+                    if till then start = buf:left(start) end
                 end
+
+                local found, left = nil, cx.count
+                for m in matches_from(buf, pattern, start, forward) do
+                    if starts_grapheme(m.from) then left = left - 1 end
+                    if left == 0 then
+                        found = m.from
+                        break
+                    end
+                end
+                if not found then return r end
+
+                if till and forward then found = buf:left(found) end
+                if till and not forward then found = buf:right(found) end
                 if extend then return put_cursor(buf, r, found, true) end
                 return put_cursor(buf, range(pos, pos), found, true)
             end)
@@ -2454,14 +2434,8 @@ local function goto_column(extend)
     return function(cx)
         local buf = doc.buf
         each(function(r)
-            local c = cursor(buf, r)
-            local bol = buf:bol(buf:line_at(c))
-            local pos = bol
-            for _ = 2, cx.count do
-                if pos >= buf:eol(buf:line_at(c)) then break end
-                pos = buf:right(pos)
-            end
-            return put_cursor(buf, r, pos, extend)
+            local bytes = buf:cells(buf:line_at(cursor(buf, r)), doc.view.tab_width)
+            return put_cursor(buf, r, bytes[math.min(cx.count, #bytes)], extend)
         end)
     end
 end
@@ -3315,7 +3289,7 @@ local function filter_selections(label, keep)
         jumplist.push()
         local out = {}
         for _, r in ipairs(before) do
-            if (#matches(regex, from(r), to(r)) > 0) == keep then table.insert(out, r) end
+            if (#matches(regex, from(r), to(r), 1) > 0) == keep then table.insert(out, r) end
         end
         if #out == 0 then return fail('no selections remaining') end
         set(out, 1)
@@ -3373,7 +3347,7 @@ local function search_selection(bounds)
         local buf = doc.buf
         local list, seen = {}, {}
         for _, r in ipairs(doc.sel.ranges) do
-            local text = escape(fragment(r))
+            local text = gauchito.escape(fragment(r))
             if bounds then
                 if
                     buf:char_class(from(r), WORD) == 'word'

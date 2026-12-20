@@ -324,6 +324,28 @@ fn the_helix_config_has_one_document_for_every_way_to_write_a_path() {
 }
 
 #[test]
+fn the_helix_config_has_one_document_for_a_link_and_the_file_it_reaches() {
+    let dir = scratch_dir("helix-link");
+    let file = dir.join("a.txt");
+
+    std::fs::write(&file, "\n").unwrap();
+    std::os::unix::fs::symlink("a.txt", dir.join("link.txt")).unwrap();
+
+    run(async {
+        assert_eq!(
+            drive_files(&[], "helix.lua", at(&dir, ":o a.txt\nix\u{1b}:o link.txt\niy\u{1b}:w\n:q\n")).await,
+            None
+        );
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "xy\n");
+    })
+}
+
+#[test]
+fn the_helix_config_searches_back_only_before_the_selection_as_helix_does() {
+    run(async { assert_eq!(edited("helix.lua", "aaa\n", typed("l?aa\niZ\u{1b}:w\n:q\n")).await, "aZaa\n") })
+}
+
+#[test]
 fn the_helix_config_opens_a_changed_file_from_a_folder_inside_the_repository() {
     let dir = scratch_dir("helix-changed");
     let inside = dir.join("inside");
