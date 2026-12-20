@@ -143,6 +143,7 @@ fn watch_takes_the_options_of_walk() {
     let dir = scratch_dir("watch-options");
     std::fs::create_dir_all(dir.join(".git")).unwrap();
     std::fs::write(dir.join(".gitignore"), "*.log\n").unwrap();
+    std::fs::create_dir(dir.join("x")).unwrap();
 
     let seen = watched(
         &dir,

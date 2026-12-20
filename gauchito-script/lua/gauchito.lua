@@ -1198,6 +1198,9 @@ function gauchito.stamp(text) end
 --- looked at shows as changed. A folder removed or moved away shows alone, without what was under
 --- it, and so does a folder moved in. Writes of your own show too.
 ---
+--- On Linux a folder just created is watched a moment after it shows, so what is put in it at once
+--- can be missed: list a new folder to know what it has.
+---
 --- An ignore file that changes under `dir` is read again, and the paths it now leaves in or out
 --- don't show as created or removed. The repository's exclude and git's global file aren't
 --- watched: a new watch reads them as they are.
