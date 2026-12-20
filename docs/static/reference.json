@@ -1484,6 +1484,72 @@
           }
         ],
         "type": null
+      },
+      {
+        "fields": [],
+        "id": "buf-cells",
+        "kind": "function",
+        "name": "buf:cells",
+        "params": [
+          {
+            "desc": "",
+            "name": "n",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          },
+          {
+            "desc": "at least 1",
+            "name": "tw",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "word?",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          }
+        ],
+        "prose": "Line `n` measured in one call, grapheme by grapheme, with tabs `tw` wide: the byte where each\nstarts, its screen column, and its class as `char_class` gives it with `word`. A last entry\nstands for the end of the line, at its `eol`, with the class `eol`, so the cells a grapheme\ntakes are the next column minus its own. It is what a config needs to wrap a line or count\ngraphemes without a call for each.\n\nErrors: `tab width must be at least 1`.\n\n```lua,check\nlocal buf = gauchito.buffer('\\tab 日')\nlocal bytes, cols, classes = buf:cells(0, 4)\nassert(#bytes == 6 and bytes[5] == 4 and cols[5] == 7 and cols[6] == 9)\nassert(classes[1] == 'whitespace' and classes[2] == 'word' and classes[6] == 'eol')\n```\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "bytes",
+            "type": [
+              {
+                "text": "integer[]"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "cols",
+            "type": [
+              {
+                "text": "integer[]"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "classes",
+            "type": [
+              {
+                "text": "(\"eol\" | \"whitespace\" | \"word\" | \"punct\")[]"
+              }
+            ]
+          }
+        ],
+        "type": null
       }
     ]
   },

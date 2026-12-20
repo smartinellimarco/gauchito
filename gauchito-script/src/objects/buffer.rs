@@ -100,6 +100,15 @@ impl LuaBuffer {
         line
     }
 
+    fn class_name(class: CharClass) -> &'static str {
+        match class {
+            CharClass::Eol => "eol",
+            CharClass::Whitespace => "whitespace",
+            CharClass::Word => "word",
+            CharClass::Punct => "punct",
+        }
+    }
+
     pub(crate) fn tab_width(width: usize) -> LuaResult<usize> {
         if width == 0 {
             return Err(LuaError::runtime("tab width must be at least 1"));
@@ -324,12 +333,7 @@ impl LuaUserData for LuaBuffer {
 
             let word = word.unwrap_or_default();
 
-            match char_class(buf.text().char(pos), &word) {
-                CharClass::Eol => Ok("eol"),
-                CharClass::Whitespace => Ok("whitespace"),
-                CharClass::Word => Ok("word"),
-                CharClass::Punct => Ok("punct"),
-            }
+            Ok(LuaBuffer::class_name(char_class(buf.text().char(pos), &word)))
         });
 
         methods.add_method("left", |_, this, pos: usize| {
@@ -375,6 +379,30 @@ impl LuaUserData for LuaBuffer {
             let line = line_of(&buf.text().slice(..), pos);
 
             Ok(LuaBuffer::laid(lua, &buf, line, tw).column_of(pos))
+        });
+
+        methods.add_method("cells", |lua, this, (n, tw, word): (usize, usize, Option<String>)| {
+            let tw = LuaBuffer::tab_width(tw)?;
+            let buf = this.0.borrow();
+            let n = LuaBuffer::line(&buf, n)?;
+            let line = LuaBuffer::laid(lua, &buf, n, tw);
+            let word = word.unwrap_or_default();
+
+            let mut bytes = Vec::new();
+            let mut columns = Vec::new();
+            let mut classes = Vec::new();
+
+            for glyph in &line.glyphs {
+                bytes.push(glyph.byte);
+                columns.push(glyph.column);
+                classes.push(LuaBuffer::class_name(char_class(buf.text().char(glyph.byte), &word)));
+            }
+
+            bytes.push(line.end_byte);
+            columns.push(line.end_column);
+            classes.push("eol");
+
+            Ok((bytes, columns, classes))
         });
 
         methods.add_method("byte_of", |lua, this, (line, col, tw): (usize, usize, usize)| {

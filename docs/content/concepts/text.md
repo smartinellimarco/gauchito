@@ -115,6 +115,7 @@ argument, `tw`:
 |---|---|
 | `buf:col_of(pos, tw)` | the column `pos` shows at |
 | `buf:byte_of(n, col, tw)` | the position on line `n` that shows at column `col`; past the end of the line, its end |
+| `buf:cells(n, tw, word)` | line `n` measured at once: the byte, column and class of each grapheme, and its end |
 | `gauchito.width(text)` | how many cells a string takes |
 
 For `\tab` with a tab width of 4, `buf:col_of(1, 4)` is 4: the tab fills columns 0 to 3.

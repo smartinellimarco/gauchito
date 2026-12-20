@@ -634,6 +634,28 @@ function buf:col_of(pos, tw) end
 ---@return integer
 function buf:byte_of(n, col, tw) end
 
+--- Line `n` measured in one call, grapheme by grapheme, with tabs `tw` wide: the byte where each
+--- starts, its screen column, and its class as `char_class` gives it with `word`. A last entry
+--- stands for the end of the line, at its `eol`, with the class `eol`, so the cells a grapheme
+--- takes are the next column minus its own. It is what a config needs to wrap a line or count
+--- graphemes without a call for each.
+---
+--- Errors: `tab width must be at least 1`.
+---
+--- ```lua,check
+--- local buf = gauchito.buffer('\tab 日')
+--- local bytes, cols, classes = buf:cells(0, 4)
+--- assert(#bytes == 6 and bytes[5] == 4 and cols[5] == 7 and cols[6] == 9)
+--- assert(classes[1] == 'whitespace' and classes[2] == 'word' and classes[6] == 'eol')
+--- ```
+---@param n integer
+---@param tw integer # at least 1
+---@param word? string
+---@return integer[] bytes
+---@return integer[] cols
+---@return ("eol" | "whitespace" | "word" | "punct")[] classes
+function buf:cells(n, tw, word) end
+
 -- # Selections
 --
 -- A selection is one author's ranges on a buffer, a window's or a user's. Its ranges follow every
