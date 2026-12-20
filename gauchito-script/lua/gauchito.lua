@@ -192,6 +192,20 @@ function gauchito.now() end
 -- gau takes the terminal the first time the config asks for a frame, the mouse, `suspend`, or an
 -- `input` that can come from it, and gives it back when it ends.
 
+--- The width and height of the terminal stdout is, in cells, as they are now; nil when stdout is a
+--- file or a pipe. It never takes the terminal, so a config that only prints can lay its output out
+--- to fit, and color it only on a terminal.
+---
+--- ```lua
+--- local w, h = gauchito.size()
+--- if not w then
+---     -- stdout is a file or a pipe
+--- end
+--- ```
+---@return integer? w
+---@return integer? h
+function gauchito.size() end
+
 --- Turns mouse events on or off. Off, the terminal selects text on its own; on, every click, drag,
 --- move and scroll arrives as an event. It starts off, and gau turns it off when it ends.
 ---

@@ -133,7 +133,9 @@ cursor until you place it. When the function returns or fails, everything goes b
 
 A function that never asks for any of those never takes the terminal: it runs as a plain program,
 and what it sends to [`gauchito.stdio`](@/concepts/tools.md#standard-input-and-output) lands on the screen
-you started it from. That is how a config answers a flag like `--health` and quits:
+you started it from. [`gauchito.size()`](../../reference/input/#gauchito-size) says how wide that screen is, or
+answers nil when it is a file or a pipe, without taking it. That is how a config answers a flag like
+`--health` and quits:
 
 ```lua
 return function()

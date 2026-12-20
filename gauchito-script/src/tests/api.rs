@@ -64,6 +64,29 @@ fn without_a_screen_the_terminal_calls_are_lua_errors() {
 }
 
 #[test]
+fn size_is_the_terminals_and_nil_without_one() {
+    run(async {
+        let source = r#"
+            return function()
+                size = { gauchito.size() }
+            end
+        "#;
+        let (rt, _keys) = runtime(vec![]);
+
+        boot(&rt, source).unwrap();
+        settle(&rt).await;
+        assert_eq!(eval::<Vec<u16>>(&rt, "return size"), vec![10, 2]);
+
+        let (rt, _keys) = runtime(vec![]);
+
+        rt.load(source).unwrap();
+        rt.start(None).unwrap();
+        settle(&rt).await;
+        assert_eq!(eval::<Vec<u16>>(&rt, "return size"), Vec::<u16>::new());
+    })
+}
+
+#[test]
 fn width_counts_the_cells_text_takes() {
     let (rt, _keys) = runtime(vec![]);
     assert_eq!(eval::<i64>(&rt, "return gauchito.width('añ日👍🏽e\\u{301}\\t')"), 7);

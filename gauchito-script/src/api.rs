@@ -189,6 +189,19 @@ pub(crate) fn env(lua: &Lua, argv: Vec<String>, host: Rc<Host>) -> LuaResult<Lua
 
     gauchito.set("mouse", mouse)?;
 
+    let size_host = host.clone();
+    let size = lua.create_function(move |_, ()| {
+        let screen = size_host.screen.borrow();
+        let Some(screen) = screen.as_ref() else {
+            return Ok((None, None));
+        };
+        let (w, h) = screen.size().map_err(LuaError::external)?;
+
+        Ok((Some(w), Some(h)))
+    })?;
+
+    gauchito.set("size", size)?;
+
     let frame = lua.create_function(move |_, ()| LuaFrame::new(host.clone()))?;
 
     gauchito.set("frame", frame)?;

@@ -3370,6 +3370,35 @@
       },
       {
         "fields": [],
+        "id": "gauchito-size",
+        "kind": "function",
+        "name": "gauchito.size",
+        "params": [],
+        "prose": "The width and height of the terminal stdout is, in cells, as they are now; nil when stdout is a\nfile or a pipe. It never takes the terminal, so a config that only prints can lay its output out\nto fit, and color it only on a terminal.\n\n```lua\nlocal w, h = gauchito.size()\nif not w then\n    -- stdout is a file or a pipe\nend\n```\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "w",
+            "type": [
+              {
+                "text": "integer?"
+              }
+            ]
+          },
+          {
+            "desc": "",
+            "name": "h",
+            "type": [
+              {
+                "text": "integer?"
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
         "id": "gauchito-mouse",
         "kind": "function",
         "name": "gauchito.mouse",
