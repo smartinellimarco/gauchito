@@ -7,6 +7,7 @@ mod input;
 mod r#match;
 mod post;
 mod read;
+mod realpath;
 mod request;
 mod run;
 mod search;
@@ -51,6 +52,7 @@ pub(crate) const REQUESTS: &[(&str, Handler)] = &[
     ("read", read::ask),
     ("write", write::ask),
     ("stat", stat::ask),
+    ("realpath", realpath::ask),
     ("mkdir", entries::mkdir),
     ("rename", entries::rename),
     ("copy", entries::copy),

@@ -78,6 +78,7 @@ const WELL_FORMED: &[(&str, &str)] = &[
     ("read", "dir .. '/no'"),
     ("write", "dir .. '/made', 'x', force = true"),
     ("stat", "dir"),
+    ("realpath", "dir"),
     ("mkdir", "dir .. '/made'"),
     ("rename", "dir, dir .. '/made'"),
     ("copy", "dir, dir .. '/made'"),

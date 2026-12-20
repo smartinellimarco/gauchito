@@ -39,7 +39,7 @@ gauchito = {}
 ---
 --- Errors: `unknown request: ...`, for a misspelled name, a table with no name, or anything that
 --- isn't a table.
----@alias gauchito.Request gauchito.InputRequest | gauchito.StartRequest | gauchito.PostRequest | gauchito.CancelRequest | gauchito.SuspendRequest | gauchito.SleepRequest | gauchito.ReadRequest | gauchito.WriteRequest | gauchito.StatRequest | gauchito.MkdirRequest | gauchito.RenameRequest | gauchito.CopyRequest | gauchito.RemoveRequest | gauchito.EditorconfigRequest | gauchito.ChangedRequest | gauchito.RunRequest | gauchito.SpawnRequest | gauchito.SendRequest | gauchito.RecvRequest | gauchito.CloseRequest | gauchito.KillRequest | gauchito.ListenRequest | gauchito.ConnectRequest | gauchito.WatchRequest | gauchito.WalkRequest | gauchito.SearchRequest | gauchito.MatchRequest | gauchito.GrepRequest
+---@alias gauchito.Request gauchito.InputRequest | gauchito.StartRequest | gauchito.PostRequest | gauchito.CancelRequest | gauchito.SuspendRequest | gauchito.SleepRequest | gauchito.ReadRequest | gauchito.WriteRequest | gauchito.StatRequest | gauchito.RealpathRequest | gauchito.MkdirRequest | gauchito.RenameRequest | gauchito.CopyRequest | gauchito.RemoveRequest | gauchito.EditorconfigRequest | gauchito.ChangedRequest | gauchito.RunRequest | gauchito.SpawnRequest | gauchito.SendRequest | gauchito.RecvRequest | gauchito.CloseRequest | gauchito.KillRequest | gauchito.ListenRequest | gauchito.ConnectRequest | gauchito.WatchRequest | gauchito.WalkRequest | gauchito.SearchRequest | gauchito.MatchRequest | gauchito.GrepRequest
 
 --- The version of gau that is running, as in `0.3.2`. A config that needs a call from a later
 --- version can say so with it.
@@ -1126,6 +1126,20 @@ function gauchito.stamp(text) end
 ---@field [1] "stat"
 ---@field [2] string # path
 ---@answer gauchito.Stamp | false stamp # false when there is no file
+
+--- Answers the one name of the file at `path`: from the root, with `.`, `..` and every link resolved,
+--- so two paths that reach the same file answer the same. It is the name `write` and `watch` go by.
+--- The file need not exist: the folders that do go through the system and the rest stays as
+--- written, and a link that leads nowhere answers the file it would make. A relative `path` is from
+--- `gauchito.cwd`. It fails with the system's message, as when a folder can't be read.
+---
+--- ```lua
+--- local name = coroutine.yield({ 'realpath', '../notes/./todo.md' })
+--- ```
+---@class gauchito.RealpathRequest
+---@field [1] "realpath"
+---@field [2] string # path
+---@answer string name
 
 --- Makes the folder `path` and answers true. It never takes a folder that is already there.
 ---

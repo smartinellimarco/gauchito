@@ -54,3 +54,34 @@ fn a_stamp_crosses_as_text_and_a_write_expects_it() {
         assert!(eval::<bool>(&rt, "return none == nil and err == 'not a stamp'"));
     })
 }
+
+#[test]
+fn realpath_answers_one_name_for_every_path_to_a_file() {
+    run(async {
+        let dir = scratch_dir("realpath");
+        let real = std::fs::canonicalize(&dir).unwrap();
+        std::fs::write(dir.join("here.txt"), "here\n").unwrap();
+        std::fs::create_dir(dir.join("sub")).unwrap();
+        std::os::unix::fs::symlink(dir.join("here.txt"), dir.join("link.txt")).unwrap();
+        let (rt, _keys) = runtime(vec![dir.display().to_string()]);
+        boot(
+            &rt,
+            r#"
+                return function()
+                    local dir = gauchito.argv[1]
+                    names = {
+                        coroutine.yield({ 'realpath', dir .. '/link.txt' }),
+                        coroutine.yield({ 'realpath', dir .. '/./sub/../here.txt' }),
+                        coroutine.yield({ 'realpath', dir .. '/new/one.txt' }),
+                    }
+                end
+                "#,
+        )
+        .unwrap();
+        until_done(&rt).await;
+        assert_eq!(rt.error(), None);
+        let here = real.join("here.txt").display().to_string();
+        let new = real.join("new/one.txt").display().to_string();
+        assert_eq!(eval::<Vec<String>>(&rt, "return names"), vec![here.clone(), here, new]);
+    })
+}

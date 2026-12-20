@@ -125,6 +125,16 @@ It answers the file's stamp as it is, or `false` if there is no file, without wa
 It is quick enough to ask on every key, which is how micro notices a change: compare `now` with the
 stamp you hold.
 
+## The name of a file
+
+```lua
+local name = coroutine.yield({ 'realpath', path })
+```
+
+Two paths can reach one file: `./a.txt` and `a.txt`, a link and what it points to. `realpath` answers
+the one name, from the root with every link followed, so a config that keeps one buffer per file
+compares these. It is the name `write` and `watch` go by. The file doesn't need to exist yet.
+
 ## Watching for changes
 
 ```lua

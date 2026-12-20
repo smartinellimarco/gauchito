@@ -153,16 +153,18 @@ pub fn works_in(path: &Path) -> Option<PathBuf> {
     path.ancestors().skip(1).find_map(|folder| fs::canonicalize(folder).ok())
 }
 
+// The folders that are there go through the system, and the rest stays as written, as the kernel
+// reads `..` in it only once its folder exists.
 fn locate(path: &Path) -> anyhow::Result<PathBuf> {
     let path = std::path::absolute(path)?;
-    let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
-        return Ok(path);
-    };
 
-    match fs::canonicalize(dir) {
-        Ok(dir) => Ok(dir.join(name)),
-        Err(_) => Ok(path),
+    for folder in path.ancestors().skip(1) {
+        if let Ok(real) = fs::canonicalize(folder) {
+            return Ok(real.join(path.strip_prefix(folder)?));
+        }
     }
+
+    Ok(path)
 }
 
 pub fn read(path: &Path) -> anyhow::Result<(Vec<u8>, Stamp)> {

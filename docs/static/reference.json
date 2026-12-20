@@ -2595,6 +2595,36 @@
         "type": null
       },
       {
+        "fields": [],
+        "id": "realpath-request",
+        "kind": "request",
+        "name": "realpath",
+        "params": [
+          {
+            "desc": "",
+            "name": "path",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          }
+        ],
+        "prose": "Answers the one name of the file at `path`: from the root, with `.`, `..` and every link resolved,\nso two paths that reach the same file answer the same. It is the name `write` and `watch` go by.\nThe file need not exist: the folders that do go through the system and the rest stays as\nwritten, and a link that leads nowhere answers the file it would make. A relative `path` is from\n[`gauchito.cwd`](../runtime/#gauchito-cwd). It fails with the system's message, as when a folder can't be read.\n\n```lua\nlocal name = coroutine.yield({ 'realpath', '../notes/./todo.md' })\n```\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "name",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
         "fields": [
           {
             "desc": "create the missing folders first",
@@ -4300,6 +4330,13 @@
           {
             "href": "../files/#stat-request",
             "text": "StatRequest"
+          },
+          {
+            "text": " | "
+          },
+          {
+            "href": "../files/#realpath-request",
+            "text": "RealpathRequest"
           },
           {
             "text": " | "

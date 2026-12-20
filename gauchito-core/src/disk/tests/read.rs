@@ -11,6 +11,15 @@ fn a_missing_file_resolves_through_its_directory() {
 }
 
 #[test]
+fn a_file_under_missing_folders_resolves_through_the_folder_that_is_there() {
+    let dir = dir("deep-resolve");
+    let link = dir.join("link");
+
+    std::os::unix::fs::symlink(&dir, &link).unwrap();
+    assert_eq!(resolve(&link.join("a/b.txt")).unwrap(), fs::canonicalize(&dir).unwrap().join("a/b.txt"));
+}
+
+#[test]
 fn a_dangling_symlink_resolves_to_the_file_it_names() {
     let dir = dir("dangling-resolve");
     let near = dir.join("near.txt");
