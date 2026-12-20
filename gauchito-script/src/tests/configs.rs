@@ -19,7 +19,11 @@ async fn drive(name: &str, keys_sent: Vec<KeyEvent>) -> Option<String> {
 async fn drive_file(path: &Path, name: &str, sent: Vec<Input>) -> Option<String> {
     std::fs::write(path, "uno dos\n\ttres ñandú\n\nfin").unwrap();
 
-    let (rt, keys) = runtime(vec![path.display().to_string()]);
+    drive_files(&[path], name, sent).await
+}
+
+async fn drive_files(paths: &[&Path], name: &str, sent: Vec<Input>) -> Option<String> {
+    let (rt, keys) = runtime(paths.iter().map(|path| path.display().to_string()).collect());
 
     for input in sent {
         keys.0.send(input).unwrap();
@@ -30,6 +34,16 @@ async fn drive_file(path: &Path, name: &str, sent: Vec<Input>) -> Option<String>
     assert!(rt.done() || rt.error().is_some(), "{name} is still waiting for keys");
 
     rt.error()
+}
+
+// What a file that held `text` holds after the config `name` took `sent`.
+async fn edited(name: &str, text: &str, sent: Vec<Input>) -> String {
+    let path = scratch_dir("edited").join("notes.txt");
+
+    std::fs::write(&path, text).unwrap();
+    assert_eq!(drive_files(&[&path], name, sent).await, None);
+
+    std::fs::read_to_string(&path).unwrap()
 }
 
 #[test]
@@ -155,4 +169,131 @@ fn the_micro_config_selects_the_word_on_a_second_click_and_the_line_on_a_third()
         assert_eq!(drive_file(&path, "micro.lua", clicks(3, 'X')).await, None);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "X\ttres ñandú\n\nfin\n");
     })
+}
+
+fn keys_of(events: &[KeyEvent]) -> Vec<Input> {
+    events.iter().copied().map(Input::Key).collect()
+}
+
+fn alt(c: char) -> KeyEvent {
+    KeyEvent::new(KeyCode::Char(c), Modifiers::ALT)
+}
+
+fn shift(code: KeyCode) -> KeyEvent {
+    KeyEvent::new(code, Modifiers::SHIFT)
+}
+
+fn press(column: u16, row: u16, modifiers: Modifiers) -> Input {
+    Input::Mouse(MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column, row, modifiers })
+}
+
+#[test]
+fn the_micro_config_types_at_each_of_two_selections_that_touch() {
+    let sent = keys_of(&[shift(KeyCode::Right), alt('n'), key('b'), key('c'), ctrl('s'), ctrl('q')]);
+
+    run(async { assert_eq!(edited("micro.lua", "aa\n", sent).await, "bcbc\n") })
+}
+
+#[test]
+fn the_micro_config_asks_before_closing_a_text_that_took_the_place_of_the_saved_one() {
+    let sent = keys_of(&[key('a'), ctrl('s'), ctrl('z'), key('b'), named(KeyCode::Left), ctrl('q'), key('y')]);
+
+    run(async { assert_eq!(edited("micro.lua", "x\n", sent).await, "bx\n") })
+}
+
+#[test]
+fn the_micro_config_breaks_lines_as_the_file_does() {
+    let mut sent = keys_of(&[named(KeyCode::Right), named(KeyCode::Enter)]);
+
+    sent.push(Input::Paste("x\ny".into()));
+    sent.extend(keys_of(&[ctrl('s'), ctrl('q')]));
+
+    run(async { assert_eq!(edited("micro.lua", "ab\r\nc\r\n", sent).await, "a\r\nx\r\nyb\r\nc\r\n") })
+}
+
+#[test]
+fn the_micro_config_takes_an_empty_paste_as_no_change() {
+    let mut sent = vec![Input::Paste(String::new())];
+
+    sent.extend(keys_of(&[ctrl('q')]));
+
+    run(async { assert_eq!(edited("micro.lua", "x\n", sent).await, "x\n") })
+}
+
+#[test]
+fn the_micro_config_keeps_the_column_of_up_and_down_for_each_tab() {
+    let dir = scratch_dir("micro-tabs");
+    let (first, second) = (dir.join("a"), dir.join("b"));
+    let tab = first.display().to_string().len() as u16 + 4;
+
+    std::fs::write(&first, "abcdef\nabcdef\n").unwrap();
+    std::fs::write(&second, "abcdef\nabcdef\n").unwrap();
+
+    let mut sent = keys_of(&[named(KeyCode::End), named(KeyCode::Down)]);
+
+    sent.push(press(tab, 0, Modifiers::NONE));
+    sent.extend(keys_of(&[named(KeyCode::Down), key('X'), ctrl('s'), ctrl('q'), ctrl('q')]));
+
+    run(async {
+        assert_eq!(drive_files(&[&first, &second], "micro.lua", sent).await, None);
+        assert_eq!(std::fs::read_to_string(&second).unwrap(), "abcdef\nXabcdef\n");
+    })
+}
+
+#[test]
+fn the_micro_config_removes_the_cursor_added_last() {
+    let mut sent = vec![press(4, 0, Modifiers::NONE), press(7, 0, Modifiers::CONTROL), press(2, 0, Modifiers::CONTROL)];
+
+    sent.extend(keys_of(&[alt('p'), key('X'), alt('p'), key('Y'), ctrl('s'), ctrl('q')]));
+
+    run(async { assert_eq!(edited("micro.lua", "abcdef\n", sent).await, "abXYcdeXf\n") })
+}
+
+#[test]
+fn the_micro_config_asks_before_opening_over_unsaved_changes() {
+    let dir = scratch_dir("micro-open");
+    let (first, second) = (dir.join("a"), dir.join("b"));
+
+    for (answer, kept) in [('y', "xone\n"), ('n', "one\n")] {
+        std::fs::write(&first, "one\n").unwrap();
+        std::fs::write(&second, "two\n").unwrap();
+
+        let mut sent = keys_of(&[key('x'), ctrl('o')]);
+
+        sent.extend(typed(&format!("{}\n{answer}z", second.display())));
+        sent.extend(keys_of(&[ctrl('s'), ctrl('q')]));
+
+        run(async {
+            assert_eq!(drive_files(&[&first], "micro.lua", sent).await, None);
+            assert_eq!(std::fs::read_to_string(&first).unwrap(), kept);
+            assert_eq!(std::fs::read_to_string(&second).unwrap(), "ztwo\n");
+        });
+    }
+}
+
+#[test]
+fn the_micro_config_edits_its_command_bar_by_whole_graphemes() {
+    let mut sent = keys_of(&[ctrl('e')]);
+
+    sent.extend(typed("replaceall one e\u{301}"));
+    sent.extend(keys_of(&[named(KeyCode::Backspace)]));
+    sent.extend(typed("z\n"));
+    sent.extend(keys_of(&[ctrl('s'), ctrl('q')]));
+
+    run(async { assert_eq!(edited("micro.lua", "one\n", sent).await, "z\n") })
+}
+
+#[test]
+fn the_micro_config_duplicates_lines_after_their_selections_were_deleted() {
+    let sent = keys_of(&[
+        shift(KeyCode::Right),
+        alt('n'),
+        named(KeyCode::Backspace),
+        ctrl('d'),
+        key('Z'),
+        ctrl('s'),
+        ctrl('q'),
+    ]);
+
+    run(async { assert_eq!(edited("micro.lua", "xa\nxb\n", sent).await, "Za\na\nZb\nb\n") })
 }

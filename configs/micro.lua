@@ -75,141 +75,6 @@ do
     end
 end
 
--- A line of text edited with readline's keys, after a `label`. It is fed one key at a time and says
--- when the line is accepted or cancelled.
---
--- `history` is a list the prompt reads with up and down and adds an accepted line to.
--- `complete(text)` gives what tab cycles through, put in place of the last word, and
--- `change(text)` runs on every edit.
-local Prompt = {}
-do
-    Prompt.__index = Prompt
-
-    function Prompt.new(opts)
-        local text = opts.text or ''
-        local p = setmetatable({
-            label = opts.label or '',
-            text = text,
-            pos = #text,
-            history = opts.history or {},
-            complete = opts.complete,
-            change = opts.change,
-        }, Prompt)
-        p.hist = #p.history + 1
-        p.completions = p.complete and p.complete(p.text) or nil
-        return p
-    end
-
-    local function back(text, pos) return utf8.offset(text, -1, pos + 1) - 1 end
-    local function forward(text, pos) return utf8.offset(text, 2, pos + 1) - 1 end
-
-    function Prompt:edit(text, pos)
-        self.text, self.pos, self.choice = text, pos, nil
-        if self.change then self.change(text) end
-    end
-
-    function Prompt:insert(text)
-        self:edit(self.text:sub(1, self.pos) .. text .. self.text:sub(self.pos + 1), self.pos + #text)
-    end
-
-    function Prompt:paste(text)
-        self:insert(text)
-        self.completions = self.complete and self.complete(self.text) or nil
-    end
-
-    function Prompt:browse(dir)
-        local at = self.hist + dir
-        if self.history[at] or at == #self.history + 1 then
-            self.hist = at
-            local text = self.history[at] or ''
-            self:edit(text, #text)
-        end
-    end
-
-    function Prompt:cycle(dir)
-        local list = self.completions or {}
-        if #list == 0 then return end
-        local choice = ((self.choice or 0) + dir - 1) % #list + 1
-        local text = (self.text:match('^(.*%s)') or '') .. list[choice]
-        self.text, self.pos, self.choice = text, #text, choice
-        if self.change then self.change(text) end
-    end
-
-    local KEYS = {
-        esc = 'cancel',
-        ['C-c'] = 'cancel',
-        ret = 'accept',
-        backspace = 'delete_back',
-        ['C-h'] = 'delete_back',
-        ['C-w'] = 'delete_word',
-        ['A-backspace'] = 'delete_word',
-        ['C-u'] = 'delete_start',
-        ['C-k'] = 'delete_end',
-        left = 'left',
-        ['C-b'] = 'left',
-        right = 'right',
-        ['C-f'] = 'right',
-        home = 'start',
-        ['C-a'] = 'start',
-        ['end'] = 'end',
-        ['C-e'] = 'end',
-        up = 'older',
-        ['C-p'] = 'older',
-        down = 'newer',
-        ['C-n'] = 'newer',
-        tab = 'next',
-        ['S-tab'] = 'previous',
-    }
-
-    local ACTIONS = {
-        delete_back = function(p)
-            if p.pos > 0 then
-                local start = back(p.text, p.pos)
-                p:edit(p.text:sub(1, start) .. p.text:sub(p.pos + 1), start)
-            end
-        end,
-        delete_word = function(p)
-            local start = p.text:sub(1, p.pos):find('[^%s]*%s*$') - 1
-            p:edit(p.text:sub(1, start) .. p.text:sub(p.pos + 1), start)
-        end,
-        delete_start = function(p) p:edit(p.text:sub(p.pos + 1), 0) end,
-        delete_end = function(p) p:edit(p.text:sub(1, p.pos), p.pos) end,
-        left = function(p)
-            if p.pos > 0 then p.pos = back(p.text, p.pos) end
-        end,
-        right = function(p)
-            if p.pos < #p.text then p.pos = forward(p.text, p.pos) end
-        end,
-        start = function(p) p.pos = 0 end,
-        ['end'] = function(p) p.pos = #p.text end,
-        older = function(p) p:browse(-1) end,
-        newer = function(p) p:browse(1) end,
-        next = function(p) p:cycle(1) end,
-        previous = function(p) p:cycle(-1) end,
-    }
-
-    function Prompt:feed(key)
-        local action = KEYS[keymap.name(key)]
-        if action == 'cancel' then return 'cancel' end
-        if action == 'accept' then
-            if self.text ~= '' then table.insert(self.history, self.text) end
-            return 'accept'
-        end
-        if action then
-            ACTIONS[action](self)
-        elseif key.ch and not key.ctrl and not key.alt then
-            self:insert(key.ch)
-        end
-        self.completions = self.complete and self.complete(self.text) or nil
-    end
-
-    -- Into row 0 of `f`, across it, in `style`. Answers the cell of the cursor.
-    function Prompt:draw(f, style)
-        ui.bar(f, 0, self.label .. self.text, nil, style)
-        return gauchito.width(self.label) + gauchito.width(self.text:sub(1, self.pos)), 0
-    end
-end
-
 -- A linear undo history over one buffer and one selection. Edits go through `edit` and pile up in
 -- an open step until `commit`: the versions of its batches. Undoing a step undoes its batches and
 -- keeps the version of that undo, so redoing it is the undo of the undo. A step
@@ -221,17 +86,17 @@ do
     History.__index = History
 
     function History.new(buf, sel)
-        return setmetatable({ buf = buf, sel = sel, steps = {}, index = 0, saved = 0 }, History)
+        return setmetatable({ buf = buf, sel = sel, steps = {}, index = 0 }, History)
     end
 
-    -- Remembers this point as the one on disk. Undoing back to it, or redoing to it, isn't a
-    -- change.
+    -- Remembers this point as the one on disk: the step last applied, or nil before the first.
+    -- Undoing back to it, or redoing to it, isn't a change.
     function History:mark_saved()
         self:commit()
-        self.saved = self.index
+        self.saved = self.steps[self.index]
     end
 
-    function History:modified() return self.open ~= nil or self.index ~= self.saved end
+    function History:modified() return self.open ~= nil or self.steps[self.index] ~= self.saved end
 
     -- The version of the batch that undoes `versions`, in a list that is empty when nothing changes.
     local function revert(buf, versions)
@@ -239,57 +104,19 @@ do
         return { (buf:undo(versions)) }
     end
 
-    -- The host leaves a cursor before text typed at it. Every end of `by` that a change with text
-    -- landed on goes after that text, and the others go where the host moved them.
-    local function carry(buf, by, before, primary, v0, changes, order, spans)
-        local function moved(pos)
-            local lo, hi = 1, #order
-            while lo <= hi do
-                local mid = (lo + hi) // 2
-                if changes[order[mid]][1] <= pos then
-                    lo = mid + 1
-                else
-                    hi = mid - 1
-                end
-            end
-            for j = hi, 1, -1 do
-                local i = order[j]
-                if changes[i][2] < pos then break end
-                if #changes[i][3] > 0 then return spans[i][2] end
-            end
-            return buf:map(pos, v0, 'left')
-        end
-        for i, r in ipairs(before) do
-            before[i] = { anchor = moved(r.anchor), head = moved(r.head) }
-        end
-        by:set(before, primary)
-    end
-
-    -- `changes` are { from, to, text } over the text before any of them, in any order, by `by` (a
-    -- selection, or nobody). Answers where each text went in, in the order given.
-    function History:edit(changes, by)
-        if #changes == 0 then return {} end
-        local order = {}
-        for i = 1, #changes do
-            order[i] = i
-        end
-        table.sort(order, function(a, b) return changes[a][1] < changes[b][1] end)
-        local spans, delta = {}, 0
-        for _, i in ipairs(order) do
-            local c = changes[i]
-            local p = c[1] + delta
-            spans[i] = { p, p + #c[3] }
-            delta = delta + #c[3] - (c[2] - c[1])
-        end
-        if not self.open then self.open = { before = self.sel.ranges, primary = self.sel.primary, versions = {} } end
+    -- `changes` are { from, to, text } over the text before any of them. The selection follows them.
+    function History:edit(changes)
         local splices = {}
         for i, c in ipairs(changes) do
             splices[i] = gauchito.splice(c[1], c[2], c[3])
         end
-        local before, primary, v0 = by and by.ranges, by and by.primary, self.buf.version
-        table.insert(self.open.versions, (self.buf:apply(splices)))
-        if by then carry(self.buf, by, before, primary, v0, changes, order, spans) end
-        return spans
+
+        local before, primary = self.sel.ranges, self.sel.primary
+        local version = self.buf:apply(splices)
+        if not version then return end
+
+        if not self.open then self.open = { before = before, primary = primary, versions = {} } end
+        table.insert(self.open.versions, version)
     end
 
     -- A batch made outside `edit`, as a step of its own that started from `before`.
@@ -377,9 +204,8 @@ do
     end
 end
 
--- The file a buffer came from: its path, its stamp when it was last read or written (false for a
--- file that isn't there yet), and the buffer's version then. With these the four states of the
--- book's Files chapter fall out: modified is the version moving, and a change on disk is the stamp.
+-- The file a buffer came from: its path and its stamp when it was last read or written, false for a
+-- file that isn't there yet. A change on disk is another stamp.
 -- Opening, saving and reloading never copy the text into Lua.
 local File = {}
 do
@@ -392,22 +218,19 @@ do
             if stamp ~= 'missing' then return nil, stamp end
             buf, stamp = gauchito.buffer(), false
         end
-        return setmetatable({ path = path, buf = buf, stamp = stamp, saved = buf.version }, File)
+        return setmetatable({ path = path, buf = buf, stamp = stamp }, File)
     end
 
     -- A buffer with no file yet; it gets one on its first save with a path.
-    function File.new(buf) return setmetatable({ buf = buf, stamp = false, saved = buf.version }, File) end
-
-    function File:modified() return self.buf.version ~= self.saved end
+    function File.new(buf) return setmetatable({ buf = buf, stamp = false }, File) end
 
     -- Writes the buffer to `path`, which becomes its path. It is refused with `changed on disk`
     -- when someone else wrote the file since.
     function File:save(path)
-        local version = self.buf.version
         local expected = path == self.path and self.stamp or false
         local stamp, err = coroutine.yield({ 'write', path, self.buf, expected = expected })
         if not stamp then return nil, err end
-        self.path, self.stamp, self.saved = path, stamp, version
+        self.path, self.stamp = path, stamp
         return true
     end
 
@@ -416,7 +239,7 @@ do
         local new, stamp = coroutine.yield({ 'read', self.path, buffer = true })
         if not new then return nil, stamp end
         self.buf:replace(new)
-        self.stamp, self.saved = stamp, self.buf.version
+        self.stamp = stamp
         return true
     end
 end
@@ -446,7 +269,15 @@ local function to(r) return math.max(r.anchor, r.head) end
 local function ranges() return doc.sel.ranges, doc.sel.primary end
 local function head() return doc.sel.ranges[doc.sel.primary].head end
 
-local function set(rs, primary) doc.sel:set(rs, primary) end
+-- micro's cursors go after what is put in at them, as the move of DoTextEvent does.
+local AFTER = { 'right', 'right' }
+
+local function set(rs, primary)
+    for _, r in ipairs(rs) do
+        r.gravity = AFTER
+    end
+    doc.sel:set(rs, primary)
+end
 
 -- Moves every cursor to what `f` answers for it; `extend` keeps the anchor, as shift does.
 local function each(f, extend)
@@ -463,11 +294,19 @@ local function selected() return from(doc.sel.ranges[doc.sel.primary]) ~= to(doc
 ---------------------------------------------------------------------------------------------------
 -- Documents
 
+-- A document says what its last two commands were, `last` and `this`, as Emacs's last-command: up
+-- and down keep their column after one of their own, a typed char joins the undo step of the one
+-- before it, and the view stays where the wheel left it.
 local function new_doc(file)
-    local d = { file = file, buf = file.buf, sel = gauchito.selection(file.buf), left = 0 }
+    local d = { file = file, buf = file.buf, sel = gauchito.selection(file.buf), left = 0, added = {} }
+    d.sel:set({ { anchor = 0, head = 0, gravity = AFTER } })
     d.history = History.new(d.buf, d.sel)
     d.view = View.new(d.buf, { size = screen, tab_width = TABSIZE })
     return d
+end
+
+local function begin(command)
+    doc.last, doc.this = doc.this, command
 end
 
 local function name(d) return d.file.path or 'No name' end
@@ -495,25 +334,29 @@ end
 ---------------------------------------------------------------------------------------------------
 -- Edits. One command is one undo step, and a run of typed chars is one too.
 
-local typing = false
+-- The text's own line break, which every break put into it has to be.
+local function line_break(buf) return buf:line_ending() == 'crlf' and '\r\n' or '\n' end
 
+-- The ranges follow, and are set again where they landed: the ends of one whose text went hold on to
+-- different bytes, and what is put in between them later would part them.
 local function edit(changes)
-    if #changes == 0 then return end
-    doc.history:edit(changes, doc.sel)
-    local rs, primary = ranges()
-    for i, r in ipairs(rs) do
-        rs[i] = { anchor = r.head, head = r.head }
-    end
-    set(rs, primary)
+    doc.history:edit(changes)
+    set(ranges())
 end
 
--- Replaces every selection, or inserts at every cursor.
+-- Replaces every selection, or inserts at every cursor, and leaves each one after its text.
 local function insert(text)
-    local changes = {}
+    local changes, rs, delta = {}, {}, 0
     for i, r in ipairs(doc.sel.ranges) do
-        changes[i] = { from(r), to(r), type(text) == 'function' and text(r) or text }
+        local put = type(text) == 'function' and text(r) or text
+        changes[i] = { from(r), to(r), put }
+        delta = delta + #put - (to(r) - from(r))
+        rs[i] = { anchor = to(r) + delta, head = to(r) + delta }
     end
+
+    local primary = doc.sel.primary
     edit(changes)
+    set(rs, primary)
 end
 
 -- Deletes every selection, or what `span(head)` answers next to each cursor.
@@ -593,12 +436,13 @@ local function paragraph(buf, pos, dir)
 end
 
 -- Up and down keep the column they started from, until something else moves the cursor.
-local goal
-
 local function vertical(lines, extend)
     local buf = doc.buf
     local rs, primary = ranges()
-    goal = goal or {}
+
+    doc.this = 'vertical'
+    if doc.last ~= 'vertical' then doc.goal = {} end
+
     for i, r in ipairs(rs) do
         local pos = r.head
         if not extend and r.anchor ~= r.head then pos = lines < 0 and from(r) or to(r) end
@@ -609,7 +453,7 @@ local function vertical(lines, extend)
         elseif n >= buf:line_count() then
             pos = buf:len()
         else
-            pos, goal[i] = doc.view:move(pos, lines, goal[i])
+            pos, doc.goal[i] = doc.view:move(pos, lines, doc.goal[i])
         end
         rs[i] = { anchor = extend and r.anchor or pos, head = pos }
     end
@@ -653,7 +497,7 @@ local function each_line(f)
             end
         end
     end
-    doc.history:edit(changes, doc.sel)
+    edit(changes)
 end
 
 local function outdent(bol, n)
@@ -671,7 +515,7 @@ local function move_lines(dir)
     local count = buf:line_count() - (buf:ends_with_newline() and 1 or 0)
     local other = dir < 0 and first - 1 or last + 1
     if other < 0 or other >= count then return end
-    local nl = buf:line_ending() == 'crlf' and '\r\n' or '\n'
+    local nl = line_break(buf)
     local a, b = math.min(first, other), math.max(last, other)
     local lines = {}
     for n = a, b do
@@ -683,7 +527,7 @@ local function move_lines(dir)
         table.insert(lines, 1, table.remove(lines))
     end
     local delta = (#buf:line(other) + #nl) * dir
-    doc.history:edit({ { buf:bol(a), buf:eol(b), table.concat(lines, nl) } })
+    edit({ { buf:bol(a), buf:eol(b), table.concat(lines, nl) } })
     set({ { anchor = r.anchor + delta, head = r.head + delta } })
 end
 
@@ -783,16 +627,21 @@ local function tabbar(f)
     end
 end
 
+local function selected_spans(d)
+    local spans = {}
+    for _, r in ipairs(d.sel.ranges) do
+        if from(r) ~= to(r) then table.insert(spans, { from = from(r), to = to(r), style = REVERSE }) end
+    end
+    return spans
+end
+
 local function draw_text(f, gutter)
     local d, buf = doc, doc.buf
     local h = head()
     local col = buf:col_of(h, TABSIZE)
     if col < d.left then d.left = col end
     if col >= d.left + screen.width then d.left = col - screen.width + 1 end
-    local spans = {}
-    for _, r in ipairs(d.sel.ranges) do
-        if from(r) ~= to(r) then table.insert(spans, { from = from(r), to = to(r), style = REVERSE }) end
-    end
+    local spans = selected_spans(d)
     return ui.pane(f, d.view, {
         gutter = gutter,
         left = d.left,
@@ -813,14 +662,18 @@ local function render()
     screen.width, screen.height = math.max(f.w - gutter, 1), rows
     layout.top_y, layout.gutter, layout.rows = top_y, gutter, rows
     -- The wheel scrolls the view and leaves the cursor where it is, until the next key or click.
-    if not doc.scrolled then doc.view:follow(head(), math.min(SCROLLMARGIN, (rows - 1) // 2)) end
+    if doc.this ~= 'scroll' then doc.view:follow(head(), math.min(SCROLLMARGIN, (rows - 1) // 2)) end
     if top_y == 1 then tabbar(f) end
     local cx, cy = draw_text(f:region(0, top_y, f.w, rows), gutter)
     if cy then cy = cy + top_y end
     statusline(f, f.h - 2)
     if prompting then
-        cx, cy = prompting:draw(f:region(0, f.h - 1, f.w, 1))
-        cy = cy + f.h - 1
+        local p = prompting
+        local x = width(p.label)
+        local at = p.sel.ranges[p.sel.primary].head
+        local spans = selected_spans(p)
+        f:text(0, f.h - 1, p.label)
+        cx, cy = f:line(x, f.h - 1, p.buf, 0, 0, TABSIZE, spans, at), f.h - 1
     elseif message then
         f:text(0, f.h - 1, message)
     end
@@ -830,6 +683,40 @@ end
 
 ---------------------------------------------------------------------------------------------------
 -- Input
+
+local commands
+
+-- One command on the current document, as one undo step. One that fails says so and leaves the
+-- editor, and what isn't saved, alone.
+local function run(command, ...)
+    doc.history:commit()
+    begin(command)
+    message = nil
+
+    local ok, err = pcall(commands[command], ...)
+    if not ok then message = tostring(err) end
+    if doc then doc.history:commit() end
+end
+
+-- A key on the current document: the command `map` gives it, or a char to type.
+local function press(key, map)
+    local command = map[keymap.name(key)]
+    if command then
+        run(command)
+    elseif key.ch and not key.ctrl and not key.alt then
+        begin('typing')
+        if doc.last ~= 'typing' then doc.history:commit() end
+        insert(key.ch)
+    end
+end
+
+-- The same on the line of the prompt, which is a document too, as micro's InfoPane is a BufPane.
+local function on_prompt(f, ...)
+    local outer = doc
+    doc = prompting
+    f(...)
+    doc, message = outer, nil
+end
 
 -- micro's ExternallyModified, asked before each event as BufPane.HandleEvent does: the stamp on disk
 -- when it differs from the one held, and nil for a file it can't stat. With reload off, the stamp is
@@ -855,7 +742,7 @@ local function next_event(mouse)
         if event.kind == 'key' then return event end
         if event.kind == 'paste' then
             if mouse then return event end
-            if prompting then prompting:paste(event.text) end
+            if prompting then on_prompt(run, 'Paste', event.text) end
             render()
         elseif event.kind == 'mouse' then
             if mouse and event.action ~= 'move' then return event end
@@ -872,25 +759,103 @@ end
 
 local function next_key() return next_event(false) end
 
--- The infobar: answers the line, or nil on esc. `change` runs on every edit of it.
+-- infodefaults, in Helix's names for keys: what the prompt does itself, and the commands it takes
+-- from the documents.
+local PROMPT_KEYS = keymap.map({
+    { 'ret', 'accept' },
+    { 'esc C-q F10', 'cancel' },
+    { 'up C-p', 'older' },
+    { 'down C-n', 'newer' },
+    { 'tab', 'next' },
+    { 'S-tab', 'previous' },
+})
+
+local LINE_KEYS = keymap.map({
+    { 'left', 'CursorLeft' },
+    { 'right', 'CursorRight' },
+    { 'S-left', 'SelectLeft' },
+    { 'S-right', 'SelectRight' },
+    { 'C-left A-b C-b', 'WordLeft' },
+    { 'C-right A-f C-f', 'WordRight' },
+    { 'S-A-left', 'SelectWordLeft' },
+    { 'S-A-right', 'SelectWordRight' },
+    { 'A-left home', 'StartOfTextToggle' },
+    { 'A-right end A-e C-e', 'EndOfLine' },
+    { 'A-a', 'StartOfText' },
+    { 'S-C-left S-home', 'SelectToStartOfTextToggle' },
+    { 'S-C-right S-end', 'SelectToEndOfLine' },
+    { 'C-up C-home A-up C-a', 'CursorStart' },
+    { 'C-down C-end A-down', 'CursorEnd' },
+    { 'S-C-up C-u', 'SelectToStart' },
+    { 'S-C-down', 'SelectToEnd' },
+    { 'backspace C-h', 'Backspace' },
+    { 'A-backspace C-w C-d', 'DeleteWordLeft' },
+    { 'del', 'Delete' },
+    { 'C-z', 'Undo' },
+    { 'C-y', 'Redo' },
+    { 'C-c', 'Copy' },
+    { 'C-x', 'Cut' },
+    { 'C-k', 'CutLine' },
+    { 'C-v', 'Paste' },
+})
+
+local function rewrite(text)
+    edit({ { 0, doc.buf:len(), text } })
+    set({ { anchor = doc.buf:len(), head = doc.buf:len() } })
+end
+
+-- The infobar: answers the line, or nil on esc. `change` runs on every edit of it, and
+-- `complete(text)` gives what tab cycles through.
 local function prompt(label, opts)
     opts = opts or {}
     histories[label] = histories[label] or {}
-    local p = Prompt.new({
-        label = label,
-        text = opts.text,
-        history = histories[label],
-        complete = opts.complete,
-        change = opts.change,
-    })
-    prompting = p
-    while true do
-        local done = p:feed(next_key())
-        if done then
-            prompting = nil
-            if done == 'accept' then return p.text end
-            return nil
+
+    local p = new_doc(File.new(gauchito.buffer()))
+    local history = histories[label]
+    local at = #history + 1
+    local choices, choice
+
+    local function browse(dir)
+        if at + dir < 1 or at + dir > #history + 1 then return end
+        at = at + dir
+        rewrite(history[at] or '')
+    end
+
+    local function cycle(dir)
+        begin('complete')
+        if doc.last ~= 'complete' then
+            choices, choice = opts.complete and opts.complete(doc.buf:line(0)) or {}, 0
         end
+        if #choices == 0 then return end
+        choice = (choice + dir - 1) % #choices + 1
+        rewrite(choices[choice])
+    end
+
+    p.label, prompting = label, p
+    on_prompt(rewrite, opts.text or '')
+
+    while true do
+        local key = next_key()
+        local action = PROMPT_KEYS[keymap.name(key)]
+        local before = p.buf:line(0)
+
+        if action == 'cancel' then
+            prompting = nil
+            return nil
+        elseif action == 'accept' then
+            prompting = nil
+            if before ~= '' then table.insert(history, before) end
+            return before
+        elseif action == 'older' or action == 'newer' then
+            on_prompt(browse, action == 'older' and -1 or 1)
+        elseif action then
+            on_prompt(cycle, action == 'next' and 1 or -1)
+        else
+            on_prompt(press, key, LINE_KEYS)
+        end
+
+        local text = p.buf:line(0)
+        if opts.change and text ~= before then opts.change(text) end
     end
 end
 
@@ -920,7 +885,9 @@ local function save(path)
     -- eofnewline: a file that doesn't end with a line break gets one.
     local buf = doc.buf
     if buf:len() > 0 and not buf:ends_with_newline() then
-        doc.history:edit({ { buf:len(), buf:len(), buf:line_ending() == 'crlf' and '\r\n' or '\n' } })
+        local rs, primary = ranges()
+        edit({ { buf:len(), buf:len(), line_break(buf) } })
+        set(rs, primary)
     end
     local ok, err = doc.file:save(path or doc.file.path)
     if not ok then
@@ -956,16 +923,20 @@ local function ask_reload(d, stamp)
     if not ok then message = err end
 end
 
+-- Whether the document can go: it has nothing unsaved, or the answer was to save it or to drop it.
+local function can_close()
+    if not modified(doc) then return true end
+    local answer = yes_no('Save changes to ' .. name(doc) .. ' before closing? (y,n,esc)')
+    if answer then return save() end
+    return answer == false
+end
+
 local function quit_doc()
-    if modified(doc) then
-        local answer = yes_no('Save changes to ' .. name(doc) .. ' before closing? (y,n,esc)')
-        if answer == nil then return end
-        if answer and not save() then return end
-    end
-    close(doc)
+    if can_close() then close(doc) end
 end
 
 local function open_in_tab(path, replace)
+    if replace and not can_close() then return end
     local d, err = open(path)
     if not d then
         message = err
@@ -1040,6 +1011,44 @@ local function find()
     last_search = regex
 end
 
+-- One more cursor, which is the primary. `doc.added` keeps the places of the ranges in the order
+-- they were made. Moving and editing keep the ranges sorted as they were, so a place names the same
+-- one until some merge, and then the order is the text's.
+local function add_cursor(r)
+    local rs = ranges()
+    if #doc.added ~= #rs then
+        doc.added = {}
+        for i = 1, #rs do
+            doc.added[i] = i
+        end
+    end
+
+    local place = 1
+    while rs[place] and from(rs[place]) < from(r) do
+        place = place + 1
+    end
+    table.insert(rs, place, r)
+    set(rs, place)
+    if #doc.sel.ranges ~= #rs then return end
+
+    for i, at in ipairs(doc.added) do
+        if at >= place then doc.added[i] = at + 1 end
+    end
+    table.insert(doc.added, place)
+end
+
+local function remove_cursor()
+    local rs = ranges()
+    if #rs == 1 then return end
+
+    local place = #doc.added == #rs and table.remove(doc.added) or #rs
+    table.remove(rs, place)
+    for i, at in ipairs(doc.added) do
+        if at > place then doc.added[i] = at - 1 end
+    end
+    set(rs, #doc.added == #rs and doc.added[#rs] or #rs)
+end
+
 -- Alt-n: the word under the cursor, then the next match of the selection as one more cursor.
 local function spawn_cursor()
     local buf = doc.buf
@@ -1062,11 +1071,36 @@ local function spawn_cursor()
         :gsub('%p', function(c) return (c == '<' or c == '>') and c or '\\' .. c end)
     local s = search(literal, to(r), 1, '')
     if not s or s.from == from(r) then return end
-    table.insert(rs, { anchor = s.from, head = s.to })
-    set(rs, #rs)
+    add_cursor({ anchor = s.from, head = s.to })
 end
 
-local commands
+local function replace_all(arg)
+    local pattern, value = arg:match('^"(.-)"%s+"(.-)"$')
+    if not pattern then
+        pattern, value = arg:match('^(%S+)%s+(%S*)$')
+    end
+    if not pattern then
+        message = 'Usage: replaceall "search" "value"'
+        return
+    end
+    local spans = coroutine.yield({ 'search', doc.buf, '(?m)' .. pattern })
+    local changes = {}
+    for _, s in ipairs(spans or {}) do
+        table.insert(changes, { s.from, s.to, value })
+    end
+    edit(changes)
+    message = 'Replaced ' .. #changes .. ' occurrences of ' .. pattern
+end
+
+-- What the command bar runs, each with the rest of the line.
+local BAR = {
+    ['goto'] = goto_line,
+    open = function(arg) open_in_tab(arg, true) end,
+    quit = quit_doc,
+    replaceall = replace_all,
+    save = function(arg) save(arg ~= '' and arg or nil) end,
+    tab = function(arg) open_in_tab(arg, false) end,
+}
 
 local function command_mode(text)
     local line = prompt('> ', {
@@ -1074,43 +1108,20 @@ local function command_mode(text)
         complete = function(t)
             if t:find('%s') then return {} end
             local out = {}
-            for _, n in ipairs({ 'goto', 'open', 'quit', 'replaceall', 'save', 'tab' }) do
+            for n in pairs(BAR) do
                 if n:sub(1, #t) == t then table.insert(out, n) end
             end
+            table.sort(out)
             return out
         end,
     })
-    if not line then return end
-    local cmd, arg = line:match('^(%S+)%s*(.-)%s*$')
-    if cmd == 'save' then
-        save(arg ~= '' and arg or nil)
-    elseif cmd == 'quit' then
-        quit_doc()
-    elseif cmd == 'open' then
-        open_in_tab(arg, true)
-    elseif cmd == 'tab' then
-        open_in_tab(arg, false)
-    elseif cmd == 'goto' then
-        goto_line(arg)
-    elseif cmd == 'replaceall' then
-        local search_text, value = arg:match('^"(.-)"%s+"(.-)"$')
-        if not search_text then
-            search_text, value = arg:match('^(%S+)%s+(%S*)$')
-        end
-        if not search_text then
-            message = 'Usage: replaceall "search" "value"'
-            return
-        end
-        local spans = coroutine.yield({ 'search', doc.buf, '(?m)' .. search_text })
-        local changes = {}
-        for _, s in ipairs(spans or {}) do
-            table.insert(changes, { s.from, s.to, value })
-        end
-        doc.history:edit(changes, doc.sel)
-        message = 'Replaced ' .. #changes .. ' occurrences of ' .. search_text
-    elseif cmd then
+    local cmd, arg = (line or ''):match('^(%S+)%s*(.-)%s*$')
+    if not cmd then return end
+    if not BAR[cmd] then
         message = 'Unknown command ' .. cmd
+        return
     end
+    BAR[cmd](arg)
 end
 
 commands = {
@@ -1170,7 +1181,7 @@ commands = {
     SelectAll = function() set({ { anchor = 0, head = doc.buf:len() } }) end,
 
     InsertNewline = function()
-        insert(function(r) return '\n' .. indent_of(doc.buf, from(r)) end)
+        insert(function(r) return line_break(doc.buf) .. indent_of(doc.buf, from(r)) end)
     end,
     Backspace = function()
         delete(function(p) return doc.buf:left(p), p end)
@@ -1195,10 +1206,10 @@ commands = {
         local changes = {}
         for _, t in ipairs(targets()) do
             local text = buf:slice(t[1], t[2])
-            if t.line and t[2] == buf:len() and text:sub(-1) ~= '\n' then text = '\n' .. text end
+            if t.line and t[2] == buf:len() and text:sub(-1) ~= '\n' then text = line_break(buf) .. text end
             table.insert(changes, { t[2], t[2], text })
         end
-        doc.history:edit(changes, doc.sel)
+        edit(changes)
     end,
     Copy = function()
         gauchito.clipboard.set(clip_text())
@@ -1218,7 +1229,7 @@ commands = {
     Paste = function(text)
         text = text or gauchito.clipboard.get()
         if text then
-            insert(text)
+            insert((text:gsub('\r\n?', '\n'):gsub('\n', line_break(doc.buf))))
             message = 'Pasted clipboard'
         end
     end,
@@ -1269,13 +1280,7 @@ commands = {
         end
     end,
     SpawnMultiCursor = spawn_cursor,
-    RemoveMultiCursor = function()
-        local rs = ranges()
-        if #rs > 1 then
-            table.remove(rs)
-            set(rs, #rs)
-        end
-    end,
+    RemoveMultiCursor = remove_cursor,
     RemoveAllMultiCursors = function()
         local r = doc.sel.ranges[doc.sel.primary]
         set({ r })
@@ -1350,17 +1355,6 @@ local keys = keymap.map({
     { 'A-c', 'RemoveAllMultiCursors' },
 })
 
-local VERTICAL = {
-    CursorUp = true,
-    CursorDown = true,
-    SelectUp = true,
-    SelectDown = true,
-    CursorPageUp = true,
-    CursorPageDown = true,
-    SelectPageUp = true,
-    SelectPageDown = true,
-}
-
 -- SelectWord and SelectLine, from internal/buffer/cursor.go: what a second and a third click on
 -- one place select, and what a drag after them grows by.
 local function word_start(buf, pos)
@@ -1426,7 +1420,7 @@ local function on_mouse(m)
     if m.action == 'scroll' then
         local rows = m.direction == 'up' and -SCROLLSPEED or m.direction == 'down' and SCROLLSPEED or 0
         doc.view:set_top(math.max(math.min(doc.view:top() + rows, doc.buf:line_count() - 1), 0))
-        doc.scrolled = true
+        begin('scroll')
         return
     end
     if m.button ~= 'left' then return end
@@ -1440,15 +1434,11 @@ local function on_mouse(m)
     local buf = doc.buf
     local n = math.min(doc.view:top() + m.y - layout.top_y, buf:line_count() - 1)
     local pos = buf:byte_of(n, math.max(m.x - layout.gutter, 0) + doc.left, TABSIZE)
-    doc.scrolled, goal = false, nil
-    if typing then
-        doc.history:commit()
-        typing = false
-    end
+    begin('mouse')
+    doc.history:commit()
     local rs, primary = ranges()
     if m.action == 'press' and m.ctrl then
-        table.insert(rs, { anchor = pos, head = pos })
-        set(rs, #rs)
+        add_cursor({ anchor = pos, head = pos })
     elseif m.action == 'press' then
         local count = count_click(pos)
         click.from, click.to = pos, pos
@@ -1462,31 +1452,6 @@ local function on_mouse(m)
     elseif m.action == 'drag' then
         rs[primary].head = pos
         set(rs, primary)
-    end
-end
-
-local function run(command, ...)
-    if not VERTICAL[command] then goal = nil end
-    if typing then
-        doc.history:commit()
-        typing = false
-    end
-    message = nil
-    -- A command that fails says so and leaves the editor, and what isn't saved, alone.
-    local ok, err = pcall(commands[command], ...)
-    if not ok then message = tostring(err) end
-    if doc and not quit then doc.history:commit() end
-end
-
-local function handle(key)
-    doc.scrolled = false
-    local command = keys[keymap.name(key)]
-    if command then
-        run(command)
-    elseif key.ch and not key.ctrl and not key.alt then
-        goal = nil
-        typing = true
-        insert(key.ch)
     end
 end
 
@@ -1510,11 +1475,10 @@ return function()
         if event.kind == 'mouse' then
             on_mouse(event)
         elseif event.kind == 'paste' then
-            -- micro's BufPane takes a paste as its Paste action, with the terminal's line breaks.
-            doc.scrolled = false
-            run('Paste', (event.text:gsub('\r\n?', '\n')))
+            -- micro's BufPane takes a paste as its Paste action.
+            run('Paste', event.text)
         else
-            handle(event)
+            press(event, keys)
         end
         if stamp and not d.closed and not quit then ask_reload(d, stamp) end
     end
