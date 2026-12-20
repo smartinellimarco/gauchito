@@ -1347,11 +1347,18 @@ gauchito.stdio = nil
 --- word boundary. It runs on a worker over a copy of the text that costs a pointer, so the buffer
 --- can change meanwhile; the spans speak about the text as it was asked.
 ---
---- `from` and `to` default to the whole text. Fails with the regex's message when the pattern
---- doesn't parse.
+--- `from` and `to` default to the whole text. `first = n` answers only the first n matches, and it
+--- stops there; `last = n` only the last n, which still reads the whole range, as a regex runs
+--- forward. Both stay in text order, so the match before the cursor is the one of `last = 1` up to
+--- it. Fails with the regex's message when the pattern doesn't parse.
 ---
---- ```lua
---- local spans = coroutine.yield({ 'search', buf, '(?i)hola', head })
+--- Errors: `search: first or last, not both`.
+---
+--- ```lua,check
+--- local buf = gauchito.buffer('uno dos uno dos')
+--- local next = coroutine.yield({ 'search', buf, 'uno', 1, nil, first = 1 })
+--- local before = coroutine.yield({ 'search', buf, 'dos', 0, 12, last = 1 })
+--- assert(next[1].from == 8 and before[1].from == 4)
 --- ```
 ---@class gauchito.SearchRequest
 ---@field [1] "search"
@@ -1359,7 +1366,19 @@ gauchito.stdio = nil
 ---@field [3] string # pattern
 ---@field [4]? integer # from
 ---@field [5]? integer # to
+---@field first? integer # answer only the first this many
+---@field last? integer # answer only the last this many
 ---@answer { from: integer, to: integer }[] hits
+
+--- `text` with a backslash before every char the regex syntax of `search`, `grep` and `match`
+--- gives a meaning to, so it matches itself.
+---
+--- ```lua,check
+--- assert(gauchito.escape('a.b*') == 'a\\.b\\*')
+--- ```
+---@param text string
+---@return string
+function gauchito.escape(text) end
 
 --- Lists the paths under `dir`, relative to it, siblings sorted by name, and a folder ends in `/`.
 --- It answers a [port](../../reference/ports/) at once, and `recv` on it a list of the paths found

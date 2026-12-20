@@ -4549,7 +4549,26 @@
     "intro": "\nRegex search over a buffer, listing and grepping a folder, and fuzzy matching. They run off the\nthread Lua runs on, so the editor keeps answering meanwhile. See [Tools](../../concepts/tools/).",
     "items": [
       {
-        "fields": [],
+        "fields": [
+          {
+            "desc": "answer only the first this many",
+            "name": "first?",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          },
+          {
+            "desc": "answer only the last this many",
+            "name": "last?",
+            "type": [
+              {
+                "text": "integer"
+              }
+            ]
+          }
+        ],
         "id": "search-request",
         "kind": "request",
         "name": "search",
@@ -4598,7 +4617,7 @@
             ]
           }
         ],
-        "prose": "Answers the matches of the regex `pattern` between `from` and `to`, in order, as `{ from, to }`\nspans in bytes. The syntax is Rust's regex crate, Unicode aware: `(?i)` ignores case, `\\b` is a\nword boundary. It runs on a worker over a copy of the text that costs a pointer, so the buffer\ncan change meanwhile; the spans speak about the text as it was asked.\n\n`from` and `to` default to the whole text. Fails with the regex's message when the pattern\ndoesn't parse.\n\n```lua\nlocal spans = coroutine.yield({ 'search', buf, '(?i)hola', head })\n```\n",
+        "prose": "Answers the matches of the regex `pattern` between `from` and `to`, in order, as `{ from, to }`\nspans in bytes. The syntax is Rust's regex crate, Unicode aware: `(?i)` ignores case, `\\b` is a\nword boundary. It runs on a worker over a copy of the text that costs a pointer, so the buffer\ncan change meanwhile; the spans speak about the text as it was asked.\n\n`from` and `to` default to the whole text. `first = n` answers only the first n matches, and it\nstops there; `last = n` only the last n, which still reads the whole range, as a regex runs\nforward. Both stay in text order, so the match before the cursor is the one of `last = 1` up to\nit. Fails with the regex's message when the pattern doesn't parse.\n\nErrors: `search: first or last, not both`.\n\n```lua,check\nlocal buf = gauchito.buffer('uno dos uno dos')\nlocal next = coroutine.yield({ 'search', buf, 'uno', 1, nil, first = 1 })\nlocal before = coroutine.yield({ 'search', buf, 'dos', 0, 12, last = 1 })\nassert(next[1].from == 8 and before[1].from == 4)\n```\n",
         "returns": [
           {
             "desc": "",
@@ -4606,6 +4625,36 @@
             "type": [
               {
                 "text": "{ from: integer, to: integer }[]"
+              }
+            ]
+          }
+        ],
+        "type": null
+      },
+      {
+        "fields": [],
+        "id": "gauchito-escape",
+        "kind": "function",
+        "name": "gauchito.escape",
+        "params": [
+          {
+            "desc": "",
+            "name": "text",
+            "type": [
+              {
+                "text": "string"
+              }
+            ]
+          }
+        ],
+        "prose": "`text` with a backslash before every char the regex syntax of `search`, `grep` and `match`\ngives a meaning to, so it matches itself.\n\n```lua,check\nassert(gauchito.escape('a.b*') == 'a\\\\.b\\\\*')\n```\n",
+        "returns": [
+          {
+            "desc": "",
+            "name": "",
+            "type": [
+              {
+                "text": "string"
               }
             ]
           }

@@ -16,10 +16,9 @@ local LABELS = 'asdfghjklqwertyuiopzxcvbnm'
 
 local function targets(ch, rows)
     local last = math.min(top + rows, buf:line_count()) - 1
-    local escaped = ch:gsub('%p', '\\%0')
     local found = {}
-    for _, hit in ipairs(coroutine.yield({ 'search', buf, escaped, buf:bol(top), buf:eol(last) })) do
-        if #found == #LABELS then break end
+    local hits = coroutine.yield({ 'search', buf, gauchito.escape(ch), buf:bol(top), buf:eol(last), first = #LABELS })
+    for _, hit in ipairs(hits) do
         found[#found + 1] = hit.from
     end
     return found

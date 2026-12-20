@@ -10,8 +10,17 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaRe
     let pattern: String = request.at(3)?;
     let from: Option<usize> = request.at(4)?;
     let to: Option<usize> = request.at(5)?;
+    let first: Option<usize> = request.field("first")?;
+    let last: Option<usize> = request.field("last")?;
 
     request.finish()?;
+
+    let take = match (first, last) {
+        (None, None) => search::Take::All,
+        (Some(n), None) => search::Take::First(n),
+        (None, Some(n)) => search::Take::Last(n),
+        (Some(_), Some(_)) => return Err(LuaError::runtime("search: first or last, not both")),
+    };
 
     let (rope, from, to) = {
         let buf = buf.0.borrow();
@@ -22,7 +31,7 @@ pub(super) fn ask(rt: &ScriptRuntime, co: LuaThread, request: &Request) -> LuaRe
 
     rt.host.work(
         co,
-        move |stop| search::search(&rope, &pattern, from, to, stop),
+        move |stop| search::search(&rope, &pattern, from, to, take, stop),
         |spans| Answer::table(move |lua| spans_table(lua, spans)),
     );
 

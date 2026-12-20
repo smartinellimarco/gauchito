@@ -314,6 +314,7 @@ dependencies = [
  "notify",
  "nucleo-matcher",
  "regex-cursor",
+ "regex-syntax",
  "ropey",
  "rustix",
  "similar",

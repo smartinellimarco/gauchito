@@ -168,11 +168,18 @@ assert(hits[1].from == 3 and hits[1].to == 7 and hits[2].from == 15 and hits[2].
 
 It answers every match of a regular expression, in order, as a list of `{ from, to }` positions.
 Two optional numbers after the pattern limit it to a part of the buffer:
-`{ 'search', buf, 'TODO', from, to }`.
+`{ 'search', buf, 'TODO', from, to }`. `first = 1` answers only the next match and stops there, and
+`last = 1` only the one closest to `to`, which is how a search goes backward.
+
+```lua,check
+local buf = gauchito.buffer('-- TODO one\n-- TODO two\n')
+local before = coroutine.yield({ 'search', buf, 'TODO', 0, 15, last = 1 })
+assert(#before == 1 and before[1].from == 3)
+```
 
 The syntax is that of Rust's regex library, which understands Unicode: `(?i)` at the start ignores
 case, `\b` is a word boundary, `\d` a digit. A pattern that doesn't parse answers `nil` and the
-parser's message.
+parser's message. `gauchito.escape(text)` makes text into a pattern that matches just that text.
 
 The search runs on a copy of the text as it was when you asked (see
 [Stale results](@/concepts/background.md#stale-results)).

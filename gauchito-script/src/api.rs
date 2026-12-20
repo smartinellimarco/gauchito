@@ -146,6 +146,10 @@ pub(crate) fn env(lua: &Lua, argv: Vec<String>, host: Rc<Host>) -> LuaResult<Lua
 
     gauchito.set("matcher", matcher)?;
 
+    let escape = lua.create_function(|_, text: String| Ok(gauchito_core::search::escape(&text)))?;
+
+    gauchito.set("escape", escape)?;
+
     let width = lua.create_function(|lua, text: LuaString| {
         let text = text.to_string_lossy();
 
